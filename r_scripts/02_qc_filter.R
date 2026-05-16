@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 2; STEP_NAME <- "质量控制"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -42,5 +44,19 @@ tryCatch({
   log_step(STEP, STEP_NAME, 90, "Saving filtered object...")
   save_seurat(seurat, pid, "02_filtered.rds")
 
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      min_genes     = params$min_genes,
+      max_genes     = params$max_genes,
+      mt_pct        = params$mt_pct,
+      doubletfinder = isTRUE(params$doubletfinder)
+    ),
+    stats = list(
+      cells_before  = n_before,
+      cells_after   = n_after,
+      retention_pct = round(n_after / n_before * 100, 1)
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("Filtered: %d → %d cells (removed %d).", n_before, n_after, n_before - n_after))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

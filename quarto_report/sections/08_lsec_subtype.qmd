@@ -1,5 +1,15 @@
 ## 肝窦内皮细胞亚群分析 {#sec-lsec-subtype}
 
+```{r}
+#| echo: false
+#| results: asis
+method_box(10,
+  description = "对肝窦内皮细胞（LSEC）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
+  param_labels = c(subtype_resolution = "聚类分辨率"),
+  default_vals = c(subtype_resolution = "0.3")
+)
+```
+
 对肝窦内皮细胞（LSEC）子集进行再聚类，识别 pericentral LSEC、periportal LSEC 等功能亚型及其在疾病状态下的比例变化。
 
 ::: {layout-ncol=2}

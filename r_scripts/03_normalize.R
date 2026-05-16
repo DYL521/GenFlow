@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 3; STEP_NAME <- "标准化"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -32,5 +34,16 @@ tryCatch({
   log_step(STEP, STEP_NAME, 92, "Saving normalized object...")
   save_seurat(seurat, pid, "03_normalized.rds")
 
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      norm_method = params$norm_method,
+      n_hvg       = params$n_hvg
+    ),
+    stats = list(
+      n_hvg_selected = length(VariableFeatures(seurat)),
+      norm_method    = params$norm_method
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("Normalized %d cells, %d HVG selected.", ncol(seurat), params$n_hvg))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

@@ -1,6 +1,8 @@
 suppressPackageStartupMessages({
   library(knitr)
   library(DT)
+  library(jsonlite)
+  library(glue)
 })
 
 # ── 路径工具 ─────────────────────────────────────────────────────────────────
@@ -74,4 +76,141 @@ load_stats <- function() {
   p <- file.path(params$results_dir, "parse_stats.json")
   if (!file.exists(p)) return(list(total_cells = "N/A", n_samples = "N/A", samples = list()))
   jsonlite::fromJSON(p)
+}
+
+# ── 输出格式检测 ──────────────────────────────────────────────────────────────
+
+is_pdf_output <- function() {
+  fmt <- tryCatch(knitr::pandoc_to(), error = function(e) NULL)
+  if (is.null(fmt)) fmt <- knitr::opts_knit$get("rmarkdown.pandoc.to")
+  if (is.null(fmt)) fmt <- Sys.getenv("QUARTO_DOCUMENT_OUTPUT_FORMAT", "")
+  !is.null(fmt) && nchar(fmt) > 0 && fmt %in% c("typst", "latex", "pdf", "beamer", "context")
+}
+
+# ── Audit JSON 读取 ───────────────────────────────────────────────────────────
+
+read_audit <- function(step_n) {
+  path <- file.path(params$results_dir,
+                    sprintf("step_%02d_audit.json", step_n))
+  if (!file.exists(path)) return(NULL)
+  tryCatch(jsonlite::fromJSON(path, simplifyVector = FALSE),
+           error = function(e) NULL)
+}
+
+# ── 方法信息盒（每章节开头调用） ──────────────────────────────────────────────
+
+method_box <- function(step_n, description = NULL,
+                       param_labels = NULL, default_vals = NULL) {
+  audit <- read_audit(step_n)
+  if (is.null(audit)) {
+    if (is_pdf_output()) {
+      cat(sprintf("\n> **方法信息不可用**（step_%02d_audit.json 未找到）\n\n", step_n))
+    } else {
+      cat(sprintf('<div class="method-box-missing">方法信息不可用（Step %d audit 文件未生成）</div>\n', step_n))
+    }
+    return(invisible(NULL))
+  }
+
+  p  <- audit$params_used
+  st <- audit$stats
+  sw <- audit$software
+
+  # ── 方法描述文字 ─────────────────────────────────────────────────────────
+  desc_text <- if (!is.null(description)) {
+    tryCatch(glue::glue(description, .envir = list2env(c(p, st, sw))),
+             error = function(e) description)
+  } else ""
+
+  # ── 参数表 ───────────────────────────────────────────────────────────────
+  if (!is.null(param_labels) && length(p) > 0) {
+    keys <- intersect(names(param_labels), names(p))
+    param_df <- data.frame(
+      `参数`    = param_labels[keys],
+      `R变量名` = keys,
+      `设定值`  = sapply(keys, function(k) as.character(p[[k]])),
+      `默认值`  = if (!is.null(default_vals)) sapply(keys, function(k) {
+                    d <- default_vals[[k]]; if (is.null(d)) "—" else as.character(d)
+                  }) else rep("—", length(keys)),
+      check.names      = FALSE,
+      stringsAsFactors = FALSE
+    )
+  } else {
+    param_df <- NULL
+  }
+
+  # ── 软件版本行 ───────────────────────────────────────────────────────────
+  sw_text <- paste(sapply(names(sw), function(k) sprintf("**%s** %s", k, sw[[k]])),
+                   collapse = " · ")
+  if (!is.null(audit$duration_sec))
+    sw_text <- paste0(sw_text, sprintf(" · 运行时间 %ds", round(audit$duration_sec)))
+  if (!is.null(audit$finished_at))
+    sw_text <- paste0(sw_text, " · ", substr(audit$finished_at, 1, 10))
+
+  # ── 统计卡 ───────────────────────────────────────────────────────────────
+  stat_cards <- ""
+  if (!is.null(st$cells_before) && !is.null(st$cells_after)) {
+    fmt_n <- function(n) format(as.integer(n), big.mark = ",")
+    stat_cards <- sprintf(
+      '<div class="method-stat-cards">
+        <div class="method-stat"><div class="val">%s</div><div class="lbl">过滤前细胞数</div></div>
+        <div class="method-stat"><div class="val">%s</div><div class="lbl">过滤后细胞数</div></div>
+        <div class="method-stat"><div class="val">%s%%</div><div class="lbl">保留率</div></div>
+      </div>',
+      fmt_n(st$cells_before), fmt_n(st$cells_after),
+      round(as.numeric(st$retention_pct), 1)
+    )
+  } else if (!is.null(st$n_clusters)) {
+    stat_cards <- sprintf(
+      '<div class="method-stat-cards">
+        <div class="method-stat"><div class="val">%d</div><div class="lbl">聚类数</div></div>
+        <div class="method-stat"><div class="val">%s</div><div class="lbl">分辨率</div></div>
+      </div>',
+      as.integer(st$n_clusters), as.character(p$resolution)
+    )
+  } else if (!is.null(st$n_subtypes)) {
+    stat_cards <- sprintf(
+      '<div class="method-stat-cards">
+        <div class="method-stat"><div class="val">%d</div><div class="lbl">亚群数</div></div>
+      </div>',
+      as.integer(st$n_subtypes)
+    )
+  }
+
+  # ── 渲染 ─────────────────────────────────────────────────────────────────
+  if (is_pdf_output()) {
+    cat(sprintf("\n::: {.callout-note collapse=\"false\" title=\"🔬 Step %d 分析方法\"}\n", step_n))
+    if (nchar(desc_text) > 0) cat(desc_text, "\n\n")
+    if (!is.null(param_df)) print(knitr::kable(param_df, format = "pipe"))
+    cat(sprintf("\n*%s*\n:::\n\n", sw_text))
+  } else {
+    tbl_html <- if (!is.null(param_df)) {
+      rows <- apply(param_df, 1, function(r) {
+        changed <- !is.null(default_vals) &&
+                   !identical(as.character(r["设定值"]), as.character(r["默认值"]))
+        cls <- if (changed) ' class="param-changed"' else ""
+        sprintf('<tr%s><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>',
+                cls, r["参数"], r["R变量名"], r["设定值"], r["默认值"])
+      })
+      sprintf('<table class="param-table"><thead><tr>
+        <th>参数</th><th>R变量名</th><th>设定值</th><th>默认值</th>
+      </tr></thead><tbody>%s</tbody></table>', paste(rows, collapse = ""))
+    } else ""
+
+    cat(sprintf(
+      '<details class="method-box">
+        <summary>🔬 Step %d 分析方法 & 参数</summary>
+        <div class="method-box-body">
+          %s
+          %s
+          %s
+          <div class="method-sw">%s</div>
+        </div>
+      </details>\n',
+      step_n,
+      if (nchar(desc_text) > 0) sprintf('<p class="method-desc">%s</p>', desc_text) else "",
+      tbl_html,
+      stat_cards,
+      sw_text
+    ))
+  }
 }

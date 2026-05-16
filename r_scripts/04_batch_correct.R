@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(harmony); library(ggplot2); library(patchwork)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 4; STEP_NAME <- "批次矫正 (Harmony)"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -42,5 +44,19 @@ tryCatch({
   seurat@misc$reduction_use <- reduction_use
   save_seurat(seurat, pid, "04_corrected.rds")
 
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      harmony_enable = params$harmony_enable,
+      batch_key      = params$batch_key,
+      n_pcs          = params$n_pcs
+    ),
+    stats = list(
+      method     = reduction_use,
+      n_pcs_used = params$n_pcs,
+      n_batches  = length(unique(seurat@meta.data[[params$batch_key]]))
+    ),
+    started_at = STEP_START,
+    extra_pkgs = "harmony"
+  )
   log_done(STEP, STEP_NAME, sprintf("Reduction: %s. UMAP computed.", reduction_use))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })
