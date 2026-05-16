@@ -32,8 +32,8 @@ const TAG_STYLE: Record<string, { bg: string; color: string }> = {
 }
 
 const EMPTY_GROUPING: Grouping = {
-  groups: [{ name: 'Normal', color: '#00cfaa' }, { name: 'Cirrhosis', color: '#f5a623' }],
-  samples: [], control_group: 'Normal', disease_group: 'Cirrhosis',
+  groups: [{ name: 'Normal', color: '#00cfaa' }, { name: 'Disease', color: '#f5a623' }],
+  samples: [], control_group: 'Normal', disease_group: 'Disease',
 }
 
 export default function NewProjectPage() {
