@@ -10,6 +10,14 @@ from models import ALL_MODELS
 async def lifespan(app: FastAPI):
     client = AsyncIOMotorClient(settings.mongo_uri)
     await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
+    # Clean up zombie 'running' steps left over from a previous crash/restart.
+    # Only sweeps when no worker is alive to own them.
+    try:
+        from services.zombie_sweep import sweep_if_no_workers
+        await sweep_if_no_workers()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning("zombie_sweep on backend start failed: %s", e)
     yield
     client.close()
 
