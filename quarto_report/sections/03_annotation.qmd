@@ -1,0 +1,27 @@
+## 细胞类型注释 {#sec-annotation}
+
+基于经典 marker 基因对各 cluster 进行手动注释，结合 Seurat `FindAllMarkers` 鉴定 cluster 特异性标志基因。
+
+```{r}
+#| fig-cap: "细胞类型注释 UMAP"
+fig("06_umap_annotated")
+```
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "各细胞类型 Marker 基因 DotPlot"
+fig("06_dotplot_markers")
+```
+
+```{r}
+#| fig-cap: "各组细胞类型比例"
+fig("06_celltype_proportion")
+```
+:::
+
+### 细胞类型组成表
+
+```{r}
+tbl("06_celltype_proportion",
+    caption = "各样本细胞类型数量及比例")
+```

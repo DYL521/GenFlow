@@ -1,0 +1,104 @@
+/*-- scss:defaults --*/
+$primary:   #00cfaa;
+$link-color: #00cfaa;
+$font-family-sans-serif: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+
+/*-- scss:rules --*/
+
+/* ── 侧边栏 TOC ─────────────────────────────────────────────── */
+#quarto-sidebar {
+  background: #1a1f36;
+  border-right: none;
+}
+
+.sidebar nav[role="doc-toc"] ul > li > a,
+.sidebar nav[role="doc-toc"] ul > li > ul > li > a {
+  color: #9aaec8;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  transition: all 0.15s;
+}
+
+.sidebar nav[role="doc-toc"] ul > li > a:hover,
+.sidebar nav[role="doc-toc"] ul > li > a.active,
+.sidebar nav[role="doc-toc"] ul > li > ul > li > a:hover,
+.sidebar nav[role="doc-toc"] ul > li > ul > li > a.active {
+  color: #00cfaa;
+  background: rgba(0, 207, 170, 0.08);
+  text-decoration: none;
+}
+
+.sidebar-title {
+  color: #fff !important;
+  font-weight: 700;
+  font-size: 16px;
+  padding: 0 12px 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  margin-bottom: 8px;
+}
+
+/* ── 封面/品牌 ─────────────────────────────────────────────── */
+.genflow-brand {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.genflow-brand span { color: #00cfaa; }
+
+.meta-badges { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.meta-badge {
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  background: rgba(0,207,170,0.12);
+  color: #00a88a;
+  border: 1px solid rgba(0,207,170,0.25);
+}
+
+/* ── 统计卡片 ───────────────────────────────────────────────── */
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin: 24px 0; }
+.stat-card {
+  background: #fff;
+  border: 1px solid #e8eaed;
+  border-radius: 12px;
+  padding: 20px 24px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+}
+.stat-card .value { font-size: 32px; font-weight: 700; line-height: 1.1; }
+.stat-card .label { font-size: 12px; color: #888; margin-top: 4px; }
+.stat-card.green .value  { color: #00cfaa; }
+.stat-card.blue .value   { color: #4d88ff; }
+.stat-card.orange .value { color: #f5a623; }
+.stat-card.red .value    { color: #ff4f6d; }
+
+/* ── 图片 ───────────────────────────────────────────────────── */
+.quarto-figure img {
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  max-width: 100%;
+}
+
+.fig-missing {
+  background: #f8f8f8;
+  border: 1px dashed #ddd;
+  border-radius: 8px;
+  padding: 40px 20px;
+  text-align: center;
+  color: #aaa;
+  font-size: 13px;
+  margin: 12px 0;
+}
+
+/* ── 章节卡片 ───────────────────────────────────────────────── */
+.section-header {
+  border-left: 4px solid #00cfaa;
+  padding-left: 14px;
+  margin: 40px 0 20px;
+}
+
+/* ── DT 表格 ────────────────────────────────────────────────── */
+.dataTables_wrapper { font-size: 13px; }

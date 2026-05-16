@@ -1,0 +1,68 @@
+---
+title: "`r params$project_name`"
+subtitle: "`r paste0(params$disease_group, ' vs ', params$control_group, ' · scRNA-seq 分析报告')`"
+date: today
+date-format: "YYYY年MM月DD日"
+params:
+  project_id:    ""
+  project_name:  "GenFlow 分析报告"
+  figures_dir:   ""
+  tables_dir:    ""
+  results_dir:   ""
+  disease_group: "Disease"
+  control_group: "Control"
+  organism:      "human"
+format:
+  html:
+    embed-resources: true
+    theme: [cosmo, genflow.scss]
+    toc: true
+    toc-location: left
+    toc-title: "目录"
+    number-sections: false
+    fig-width: 8
+    fig-height: 6
+    lang: zh
+  typst:
+    papersize: a4
+    toc: true
+    number-sections: true
+    lang: zh
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup, include=FALSE}
+library(jsonlite)
+source(file.path(dirname(knitr::current_input(dir = TRUE)), "R/utils.R"))
+stats <- load_stats()
+```
+
+<div class="genflow-brand">Gen<span>Flow</span> Report</div>
+<div class="meta-badges">
+  <span class="meta-badge">🧬 `r params$disease_group` vs `r params$control_group`</span>
+  <span class="meta-badge">🔬 scRNA-seq</span>
+  <span class="meta-badge">📅 `r format(Sys.Date(), '%Y-%m-%d')`</span>
+</div>
+
+---
+
+{{< include sections/01_overview.qmd >}}
+
+{{< include sections/02_qc.qmd >}}
+
+{{< include sections/03_annotation.qmd >}}
+
+{{< include sections/04_deg.qmd >}}
+
+{{< include sections/05_enrichment.qmd >}}
+
+{{< include sections/06_cellchat.qmd >}}
+
+{{< include sections/07_ec_subtype.qmd >}}
+
+{{< include sections/08_lsec_subtype.qmd >}}
+
+{{< include sections/09_mac_subtype.qmd >}}

@@ -1,0 +1,47 @@
+## 通路富集分析 {#sec-enrichment}
+
+对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 通路富集分析（clusterProfiler，BH adjusted p < 0.05）。
+
+### 内皮细胞（EC）
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "EC — GO 富集 Top 20"
+fig("08_go_EC")
+```
+
+```{r}
+#| fig-cap: "EC — KEGG 通路 Top 20"
+fig("08_kegg_EC")
+```
+:::
+
+```{r}
+tbl("08_go_EC",   caption = "EC GO 富集结果")
+```
+
+```{r}
+tbl("08_kegg_EC", caption = "EC KEGG 富集结果")
+```
+
+### 巨噬细胞（Macrophage）
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "Macrophage — GO 富集 Top 20"
+fig("08_go_Macrophage")
+```
+
+```{r}
+#| fig-cap: "Macrophage — KEGG 通路 Top 20"
+fig("08_kegg_Macrophage")
+```
+:::
+
+```{r}
+tbl("08_go_Macrophage",   caption = "Macrophage GO 富集结果")
+```
+
+```{r}
+tbl("08_kegg_Macrophage", caption = "Macrophage KEGG 富集结果")
+```

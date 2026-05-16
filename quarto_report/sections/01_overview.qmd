@@ -1,0 +1,36 @@
+## 数据概述 {#sec-overview}
+
+```{r}
+#| output: asis
+cat(sprintf('
+<div class="stat-cards">
+  <div class="stat-card green"><div class="value">%s</div><div class="label">总细胞数</div></div>
+  <div class="stat-card blue"><div class="value">%s</div><div class="label">样本数</div></div>
+  <div class="stat-card orange"><div class="value">%s</div><div class="label">对照组</div></div>
+  <div class="stat-card red"><div class="value">%s</div><div class="label">疾病组</div></div>
+</div>
+',
+  ifelse(is.null(stats$total_cells), "N/A", format(stats$total_cells, big.mark=",")),
+  ifelse(is.null(stats$n_samples),   "N/A", stats$n_samples),
+  params$control_group,
+  params$disease_group
+))
+```
+
+### 样本信息
+
+```{r}
+p <- tbl_path("01_sample_info")
+if (file.exists(p)) {
+  tbl("01_sample_info", caption = "样本分组明细")
+} else {
+  # 从 stats 构建简单表格
+  if (!is.null(stats$samples) && length(stats$samples) > 0) {
+    df <- as.data.frame(stats$samples)
+    DT::datatable(df, rownames = FALSE,
+      options = list(pageLength = 25, dom = "t"))
+  } else {
+    cat('<div class="fig-missing">样本信息暂无</div>\n')
+  }
+}
+```
