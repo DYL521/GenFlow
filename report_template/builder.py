@@ -9,8 +9,13 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
+ASSETS_DIR   = Path(__file__).parent / "assets"
 LOCAL_ROOT = os.environ.get("LOCAL_STORAGE_ROOT", "")
 USE_LOCAL = bool(LOCAL_ROOT) and not os.environ.get("OSS_ACCESS_KEY_ID", "")
+
+def _asset(name: str) -> str:
+    p = ASSETS_DIR / name
+    return p.read_text(encoding="utf-8") if p.exists() else ""
 
 SECTIONS = [
     ("s1_overview",    "数据概述"),
@@ -61,7 +66,15 @@ def render_report(manifest: dict, project_id: str) -> str:
         manifest=manifest,
         sections=section_html,
         section_nav=[(sid, stitle) for sid, stitle in SECTIONS],
-        project_id=project_id
+        project_id=project_id,
+        bootstrap_css=_asset("bootstrap.min.css"),
+        dt_bs_css=_asset("dataTables.bootstrap5.min.css"),
+        fancybox_css=_asset("fancybox.css"),
+        jquery_js=_asset("jquery.min.js"),
+        bootstrap_js=_asset("bootstrap.bundle.min.js"),
+        dt_js=_asset("jquery.dataTables.min.js"),
+        dt_bs_js=_asset("dataTables.bootstrap5.min.js"),
+        fancybox_js=_asset("fancybox.umd.js"),
     )
 
 def save_report(html: str, project_id: str):

@@ -26,7 +26,7 @@ export default function ResultPage() {
 
   return (
     <AuthGuard>
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ height: '100vh', background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {/* Topbar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                       padding: '14px 32px', background: 'var(--bg-panel)',
@@ -63,7 +63,7 @@ export default function ResultPage() {
         </div>
 
         {/* Content */}
-        <div style={{ flex: 1, position: 'relative' }}>
+        <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
           {loading ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
               <Spin size="large" />
@@ -71,7 +71,7 @@ export default function ResultPage() {
           ) : reportUrl ? (
             <iframe
               src={reportUrl}
-              style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none', display: 'block' }}
               title="Analysis Report"
             />
           ) : (

@@ -1,6 +1,6 @@
 'use client'
 import { useState, useCallback } from 'react'
-import { Progress, message, Button } from 'antd'
+import { Progress, message } from 'antd'
 import { InboxOutlined, CheckCircleFilled, LoadingOutlined, CloseCircleFilled } from '@ant-design/icons'
 import { presignUpload, uploadComplete } from '@/lib/api'
 
@@ -78,7 +78,7 @@ export default function FileUploadZone({ projectId, onUploaded }: Props) {
     })
 
     // Upload each sample's files
-    for (const [sampleName, sampleFiles] of groups) {
+    for (const [sampleName, sampleFiles] of Array.from(groups.entries())) {
       setSamples(prev => prev.map(s => s.name === sampleName ? { ...s, status: 'uploading' } : s))
 
       try {

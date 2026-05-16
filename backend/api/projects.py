@@ -29,6 +29,8 @@ class ProjectOut(BaseModel):
     steps_done: int = 0
     steps_total: int = 0
     steps: List[StepSummary] = []
+    result_url: Optional[str] = None
+    error_message: Optional[str] = None
 
 def _out(p: Project) -> ProjectOut:
     steps_summary = [StepSummary(step=s.step, status=s.status) for s in p.steps]
@@ -42,6 +44,8 @@ def _out(p: Project) -> ProjectOut:
         steps_done=sum(1 for s in p.steps if s.status == "done"),
         steps_total=len(p.steps),
         steps=steps_summary,
+        result_url=p.result_url,
+        error_message=p.error_message,
     )
 
 @router.post("", response_model=ProjectOut)
