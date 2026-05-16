@@ -19,6 +19,7 @@ format:
     fig-dpi: 150
     lang: zh
     css: []
+    format-links: false
   typst:
     papersize: a4
     fontsize: 10.5pt
@@ -35,3 +36,9 @@ execute:
   warning: false
   message: false
   cache: false
+
+knitr:
+  opts_chunk:
+    dev: "png"
+    dev.args:
+      bg: "white"

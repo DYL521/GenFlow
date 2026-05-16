@@ -69,6 +69,7 @@ services:
       - ./data:/data/analysis   # shared analysis data (bind-mount host directory)
       - ./r_scripts:/r_scripts:ro
       - ./report_template:/report_template:ro
+      - ./quarto_report:/quarto_report:ro
     depends_on:
       mongo:  { condition: service_healthy }
       redis:  { condition: service_healthy }
