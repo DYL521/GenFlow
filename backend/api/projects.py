@@ -124,6 +124,16 @@ async def delete_sample(
     reset_steps: bool = False,
     user: User = Depends(get_current_user)
 ):
+    """Delete a sample from a project.
+
+    Uses MongoDB's atomic `$pull` to remove the sample from
+    `grouping.samples`. The previous read-modify-write implementation
+    raced badly under parallel batch-delete requests: each handler loaded
+    its own snapshot of `proj.grouping.samples`, removed one entry, and
+    saved the whole list back. Whichever save landed last would resurrect
+    every sample its snapshot still contained — so deleting N samples in
+    parallel ended up only removing one of them.
+    """
     import shutil
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj or proj.user_id != user.id:
@@ -133,30 +143,41 @@ async def delete_sample(
     sample = next((s for s in proj.grouping.samples if s.sample_id == sample_id), None)
     if not sample:
         raise HTTPException(404, "Sample not found")
-
     if proj.status == "running":
         raise HTTPException(400, "分析正在运行中，请等待完成后再删除样本")
+
+    # Best-effort file cleanup before the atomic DB update.
     if settings.local_storage_root and sample.oss_prefix:
         sample_dir = Path(settings.local_storage_root) / sample.oss_prefix.rstrip('/')
         if sample_dir.exists():
             shutil.rmtree(str(sample_dir), ignore_errors=True)
 
-    proj.grouping.samples = [s for s in proj.grouping.samples if s.sample_id != sample_id]
+    # Atomic: pull this one sample, don't touch the rest. Safe under any
+    # number of concurrent batch-delete requests.
+    collection = Project.get_motor_collection()
+    await collection.update_one(
+        {"_id": PydanticObjectId(project_id)},
+        {"$pull": {"grouping.samples": {"sample_id": sample_id}}},
+    )
 
     if reset_steps and proj.steps:
-        for s in proj.steps:
-            if s.status in ("done", "failed", "stale"):
-                s.status = "pending"
-                s.stale = False
-                s.run_count = 0
-                s.started_at = None
-                s.finished_at = None
-                s.error_message = ""
-                s.error_log_key = ""
-                s.outputs = []
-        proj.status = "idle"
+        # Step reset still uses the document-level save; not racy because
+        # there's only one path that mutates step status this way.
+        proj_after = await Project.get(PydanticObjectId(project_id))
+        if proj_after:
+            for s in proj_after.steps:
+                if s.status in ("done", "failed", "stale"):
+                    s.status = "pending"
+                    s.stale = False
+                    s.run_count = 0
+                    s.started_at = None
+                    s.finished_at = None
+                    s.error_message = ""
+                    s.error_log_key = ""
+                    s.outputs = []
+            proj_after.status = "idle"
+            await proj_after.save()
 
-    await proj.save()
     return {"status": "deleted", "sample_id": sample_id}
 
 @router.get("/{project_id}/figures/{filename}")
