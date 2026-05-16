@@ -47,64 +47,71 @@ log = logging.getLogger(__name__)
 ZOMBIE_ERROR = "服务在执行过程中重启，任务被中断，请点击重试。"
 
 
-async def _ensure_beanie(client: AsyncIOMotorClient) -> None:
-    await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
+async def _sweep_with_beanie_ready(should_fail_step, reason: str) -> dict:
+    """Iterate projects and write — caller MUST have beanie initialised.
+
+    Used directly by callers that already own a live motor/beanie binding
+    (e.g. the backend FastAPI lifespan). Creating a second client here and
+    re-initialising beanie against it would silently rebind beanie's
+    global state, and closing that second client in a `finally` would
+    leave the entire app talking to a closed MongoClient — every
+    subsequent request would crash with
+    `pymongo.errors.InvalidOperation: Cannot use MongoClient after close`.
+    """
+    now = datetime.now(timezone.utc)
+    projects_touched = 0
+    steps_failed = 0
+
+    running_projects = await Project.find(
+        {"$or": [{"status": "running"}, {"steps.status": "running"}]}
+    ).to_list()
+
+    for proj in running_projects:
+        changed = False
+        had_running = False
+        still_running = False
+        for step in proj.steps:
+            if step.status != "running":
+                continue
+            had_running = True
+            if should_fail_step(step):
+                step.status = "failed"
+                step.finished_at = now
+                step.error_message = ZOMBIE_ERROR
+                steps_failed += 1
+                changed = True
+            else:
+                still_running = True
+
+        # Demote project to "failed" only if it had running steps AND
+        # none of them survived. Otherwise leave project status alone —
+        # a sibling pod may still be progressing it.
+        if proj.status == "running" and had_running and not still_running:
+            proj.status = "failed"
+            if not proj.error_message:
+                proj.error_message = ZOMBIE_ERROR
+            changed = True
+
+        if changed:
+            await proj.save()
+            projects_touched += 1
+
+    log.warning(
+        "zombie_sweep(%s): %d projects touched, %d steps failed",
+        reason, projects_touched, steps_failed,
+    )
+    return {"projects": projects_touched, "steps": steps_failed, "reason": reason}
 
 
-async def _sweep(should_fail_step, reason: str) -> dict:
-    """Walk every project that has any running state and fail the steps
-    selected by `should_fail_step(step) -> bool`.
-
-    `should_fail_step` is invoked per-step inside the per-project pass so
-    callers can encode hostname / alive-set logic without owning the DB
-    iteration themselves.
+async def _sweep_standalone(should_fail_step, reason: str) -> dict:
+    """Same as _sweep_with_beanie_ready but owns its own client + beanie
+    binding. For callers (celery worker_ready signal) where beanie was
+    never initialised in this process.
     """
     client = AsyncIOMotorClient(settings.mongo_uri)
     try:
-        await _ensure_beanie(client)
-        now = datetime.now(timezone.utc)
-        projects_touched = 0
-        steps_failed = 0
-
-        running_projects = await Project.find(
-            {"$or": [{"status": "running"}, {"steps.status": "running"}]}
-        ).to_list()
-
-        for proj in running_projects:
-            changed = False
-            had_running = False
-            still_running = False
-            for step in proj.steps:
-                if step.status != "running":
-                    continue
-                had_running = True
-                if should_fail_step(step):
-                    step.status = "failed"
-                    step.finished_at = now
-                    step.error_message = ZOMBIE_ERROR
-                    steps_failed += 1
-                    changed = True
-                else:
-                    still_running = True
-
-            # Demote project to "failed" only if it had running steps AND
-            # none of them survived. Otherwise leave project status alone —
-            # a sibling pod may still be progressing it.
-            if proj.status == "running" and had_running and not still_running:
-                proj.status = "failed"
-                if not proj.error_message:
-                    proj.error_message = ZOMBIE_ERROR
-                changed = True
-
-            if changed:
-                await proj.save()
-                projects_touched += 1
-
-        log.warning(
-            "zombie_sweep(%s): %d projects touched, %d steps failed",
-            reason, projects_touched, steps_failed,
-        )
-        return {"projects": projects_touched, "steps": steps_failed, "reason": reason}
+        await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
+        return await _sweep_with_beanie_ready(should_fail_step, reason)
     finally:
         client.close()
 
@@ -130,54 +137,31 @@ def _alive_hostnames(timeout: float) -> Optional[set[str]]:
 async def reconcile_via_ping(timeout: float = 2.0) -> dict:
     """Sweep based on which workers are currently alive in the cluster.
 
-    Steps whose `worker_hostname` is not in the alive set are zombies and
-    get failed. Live workers' tasks are untouched.
-
-    Edge case: if `ping` returns no responses at all, we assume the whole
-    cluster is down and sweep every running step, including legacy rows
-    without ownership data.
+    REQUIRES: beanie already initialised by the caller (FastAPI lifespan).
     """
     alive = _alive_hostnames(timeout=timeout)
 
     if not alive:
-        # cluster fully unreachable: fail everything
-        return await _sweep(lambda s: True, reason="cluster_unreachable")
+        return await _sweep_with_beanie_ready(lambda s: True, reason="cluster_unreachable")
 
     def should_fail(step) -> bool:
-        # No ownership recorded (very old data, or a step that was marked
-        # running before the celery_task_id/worker_hostname columns
-        # existed). Conservatively leave alone when SOME worker is alive
-        # — better to miss a zombie than to false-positive a live task.
+        # Empty worker_hostname = legacy row or just-dispatched not yet
+        # picked up; leave alone when at least one worker is alive.
         if not step.worker_hostname:
             return False
         return step.worker_hostname not in alive
 
-    return await _sweep(should_fail, reason=f"alive={len(alive)}")
+    return await _sweep_with_beanie_ready(should_fail, reason=f"alive={len(alive)}")
 
 
 async def reconcile_for_hostname(hostname: str) -> dict:
-    """Sweep every running step owned by `hostname`.
-
-    Called from the celery worker_ready signal with the just-started
-    worker's own hostname. Because the worker is starting fresh, anything
-    in the DB attributed to it is by definition a leftover.
-
-    Sibling pods' tasks are untouched.
+    """Sweep every running step owned by `hostname`. Opens its own client
+    (called from celery worker_ready where beanie is not yet bound).
     """
     if not hostname:
         log.warning("reconcile_for_hostname called with empty hostname; skipping")
         return {"projects": 0, "steps": 0, "reason": "no_hostname"}
-    return await _sweep(
+    return await _sweep_standalone(
         lambda s: s.worker_hostname == hostname,
         reason=f"worker_ready:{hostname}",
     )
-
-
-# ── Backwards-compatible thin wrappers (older imports may exist) ─────────────
-
-async def sweep_all_running(reason: str = "manual") -> dict:
-    return await _sweep(lambda s: True, reason=reason)
-
-
-async def sweep_if_no_workers(timeout: float = 2.0) -> dict:
-    return await reconcile_via_ping(timeout=timeout)
