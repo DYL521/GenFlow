@@ -8,11 +8,22 @@ import { getProject, type Project } from '@/lib/api'
 
 const OSS_BASE = process.env.NEXT_PUBLIC_OSS_BASE ?? ''
 
+async function downloadPdf(url: string, filename: string) {
+  const res = await fetch(url)
+  const blob = await res.blob()
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 export default function ResultPage() {
   const { id } = useParams<{ id: string }>()
   const router  = useRouter()
   const [project, setProject] = useState<Project | null>(null)
   const [loading, setLoading] = useState(true)
+  const [pdfLoading, setPdfLoading] = useState(false)
 
   useEffect(() => {
     getProject(id).then(setProject).catch(() => {}).finally(() => setLoading(false))
@@ -53,14 +64,16 @@ export default function ResultPage() {
               </Button>
             )}
             {project?.result_url && (
-              <a href={`/api/projects/${id}/report.pdf`}
-                download={`GenFlow_report_${id.slice(0,8)}.pdf`}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6,
-                         padding: '4px 15px', borderRadius: 6, fontSize: 14,
-                         border: '1px solid var(--border)', color: 'var(--text-dim)',
-                         background: 'transparent', textDecoration: 'none' }}>
-                <DownloadOutlined /> 下载 PDF
-              </a>
+              <Button icon={<DownloadOutlined />}
+                loading={pdfLoading}
+                onClick={async () => {
+                  setPdfLoading(true)
+                  await downloadPdf(`/api/projects/${id}/report.pdf`, `GenFlow_report_${id.slice(0,8)}.pdf`)
+                  setPdfLoading(false)
+                }}
+                style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
+                下载 PDF
+              </Button>
             )}
           </div>
         </div>
