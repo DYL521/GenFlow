@@ -53,12 +53,14 @@ export default function ResultPage() {
               </Button>
             )}
             {project?.result_url && (
-              <Button icon={<DownloadOutlined />}
-                href={`/api/projects/${id}/report.pdf`}
+              <a href={`/api/projects/${id}/report.pdf`}
                 download={`GenFlow_report_${id.slice(0,8)}.pdf`}
-                style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
-                下载 PDF
-              </Button>
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6,
+                         padding: '4px 15px', borderRadius: 6, fontSize: 14,
+                         border: '1px solid var(--border)', color: 'var(--text-dim)',
+                         background: 'transparent', textDecoration: 'none' }}>
+                <DownloadOutlined /> 下载 PDF
+              </a>
             )}
           </div>
         </div>

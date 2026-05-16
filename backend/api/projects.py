@@ -107,8 +107,13 @@ async def get_report_pdf(project_id: str):
         pdf_path = Path(settings.local_storage_root) / "projects" / project_id / "report" / "report.pdf"
         if not pdf_path.exists():
             raise HTTPException(404, "PDF report not found — re-run Step 12 with Quarto enabled")
-        return FileResponse(str(pdf_path), media_type="application/pdf",
-                            filename=f"GenFlow_report_{project_id[:8]}.pdf")
+        fname = f"GenFlow_report_{project_id[:8]}.pdf"
+        return FileResponse(
+            str(pdf_path),
+            media_type="application/pdf",
+            filename=fname,
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
     raise HTTPException(501, "OSS PDF serving not implemented here")
 
 @router.get("/{project_id}/figures/{filename}")
