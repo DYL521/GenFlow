@@ -54,6 +54,11 @@ def _out(p: Project) -> ProjectOut:
 @router.post("", response_model=ProjectOut)
 async def create_project(body: ProjectIn, user: User = Depends(get_current_user)):
     proj = Project(user_id=user.id, name=body.name, description=body.description)
+    # Pre-populate the 12-step pipeline. Without this, the frontend's
+    # PATCH /steps/N/params calls during 启动分析 all 404 because
+    # proj.steps is empty — the steps were lazily created later only by
+    # runProject/listSteps, which run AFTER the param updates.
+    proj.init_steps()
     await proj.insert()
     return _out(proj)
 

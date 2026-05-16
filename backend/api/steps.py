@@ -108,14 +108,42 @@ async def update_step_params(
     body: ParamsIn,
     user: User = Depends(get_current_user)
 ):
+    """Update params for a single step.
+
+    Uses MongoDB array filters so that concurrent PATCHes against
+    different steps don't clobber each other. The previous read-modify-
+    write path saved the whole Project document, so 10 parallel requests
+    (one per step, as 启动分析 fires) would each restore the other
+    steps' params from their own stale snapshots — losing nine of every
+    ten edits.
+    """
     proj = await _get_proj(project_id, user)
+    # Self-heal: legacy projects created before init_steps moved into
+    # create_project may have an empty steps array. Initialise here so
+    # the user's "启动分析" round-trip doesn't 404.
+    if not proj.steps:
+        proj.init_steps()
+        await proj.save()
+        proj = await _get_proj(project_id, user)
     step = next((s for s in proj.steps if s.step == step_num), None)
     if not step:
         raise HTTPException(404, "Step not found")
     if step.status == "running":
         raise HTTPException(400, "Cannot update params while step is running")
-    step.params.update(body.params)
-    await proj.save()
+
+    # Atomic: set each provided key under the matching step's params dict.
+    set_doc = {f"steps.$[elem].params.{k}": v for k, v in body.params.items()}
+    if set_doc:
+        collection = Project.get_motor_collection()
+        await collection.update_one(
+            {"_id": PydanticObjectId(project_id)},
+            {"$set": set_doc},
+            array_filters=[{"elem.step": step_num}],
+        )
+
+    # Re-read so the response reflects the merged state, not the stale snapshot.
+    proj = await _get_proj(project_id, user)
+    step = next((s for s in proj.steps if s.step == step_num), None)
     return _step_out(step)
 
 # ── 重置步骤参数为默认值 ─────────────────────────────────────────────────────
