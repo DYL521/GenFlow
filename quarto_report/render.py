@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""
+GenFlow Quarto 报告渲染入口。
+被 r_scripts/12_generate_report.R 调用，替换旧的 builder.py。
+
+用法:
+  python3 render.py --project_id <id> --project_name <name> \
+    --disease_group <d> --control_group <c> \
+    --figures_dir <path> --tables_dir <path> --results_dir <path> \
+    --output_dir <path> [--formats html,typst]
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+QUARTO_CANDIDATES = [
+    "quarto",
+    "/Applications/RStudio.app/Contents/Resources/app/quarto/bin/quarto",
+    "/usr/local/bin/quarto",
+    "/opt/quarto/bin/quarto",
+]
+
+REPORT_QMD = Path(__file__).parent / "report.qmd"
+
+
+def find_quarto() -> str:
+    for q in QUARTO_CANDIDATES:
+        if shutil.which(q) or Path(q).exists():
+            return q
+    raise RuntimeError(
+        "未找到 Quarto 可执行文件。请安装 Quarto: https://quarto.org/docs/get-started/"
+    )
+
+
+def render(args):
+    quarto = find_quarto()
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    formats = [f.strip() for f in args.formats.split(",")]
+
+    # 在临时工作目录中渲染，避免污染源码目录
+    with tempfile.TemporaryDirectory(prefix="genflow_report_") as tmpdir:
+        tmp_qmd = Path(tmpdir) / "report.qmd"
+
+        # 软链接整个 quarto_report 目录到临时目录，保持相对路径
+        report_dir = REPORT_QMD.parent
+        for item in report_dir.iterdir():
+            src = item
+            dst = Path(tmpdir) / item.name
+            if item.is_dir():
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src, dst)
+
+        params = [
+            f"project_id:{args.project_id}",
+            f"project_name:{args.project_name}",
+            f"disease_group:{args.disease_group}",
+            f"control_group:{args.control_group}",
+            f"figures_dir:{args.figures_dir}",
+            f"tables_dir:{args.tables_dir}",
+            f"results_dir:{args.results_dir}",
+        ]
+        if args.organism:
+            params.append(f"organism:{args.organism}")
+
+        for fmt in formats:
+            param_flags = []
+            for p in params:
+                param_flags += ["-P", p]
+
+            cmd = [
+                quarto, "render", str(tmp_qmd),
+                "--to", fmt,
+                "--output-dir", str(output_dir),
+                *param_flags,
+                "--quiet",
+            ]
+
+            print(f"[render.py] quarto render --to {fmt} ...", flush=True)
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0:
+                print(result.stdout)
+                print(result.stderr, file=sys.stderr)
+                raise RuntimeError(f"Quarto render 失败 (format={fmt}): {result.stderr[-500:]}")
+            print(f"[render.py] {fmt} 生成成功 → {output_dir}", flush=True)
+
+    # 统一输出文件名
+    _rename_outputs(output_dir, formats)
+
+
+def _rename_outputs(output_dir: Path, formats: list):
+    """将 Quarto 输出的 report.html / report.pdf 确保文件名一致"""
+    renames = {"html": "index.html", "typst": "report.pdf", "pdf": "report.pdf"}
+    for fmt, target in renames.items():
+        if fmt not in formats:
+            continue
+        # Quarto 输出文件名与 .qmd 同名
+        src_candidates = ["report.html", "report.pdf", "report.typst.pdf"]
+        for src_name in src_candidates:
+            src = output_dir / src_name
+            dst = output_dir / target
+            if src.exists() and src != dst:
+                src.rename(dst)
+                break
+
+
+def main():
+    parser = argparse.ArgumentParser(description="GenFlow Quarto Report Renderer")
+    parser.add_argument("--project_id",    required=True)
+    parser.add_argument("--project_name",  required=True)
+    parser.add_argument("--disease_group", required=True)
+    parser.add_argument("--control_group", required=True)
+    parser.add_argument("--figures_dir",   required=True)
+    parser.add_argument("--tables_dir",    required=True)
+    parser.add_argument("--results_dir",   required=True)
+    parser.add_argument("--output_dir",    required=True)
+    parser.add_argument("--organism",      default="human")
+    parser.add_argument("--formats",       default="html",
+                        help="逗号分隔，如 html,typst")
+    args = parser.parse_args()
+    render(args)
+
+
+if __name__ == "__main__":
+    main()

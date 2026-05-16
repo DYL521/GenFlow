@@ -1,0 +1,17 @@
+## 差异表达分析 {#sec-deg}
+
+在 **`r params$disease_group` vs `r params$control_group`** 比较中，对主要细胞类型（内皮细胞 EC、巨噬细胞 Macrophage）运行拟本量 DEG 分析（Seurat `FindMarkers`，Wilcoxon 检验，log2FC > 0.25，adjusted p < 0.05）。
+
+### 内皮细胞（EC）差异基因
+
+```{r}
+tbl(sprintf("08_deg_EC_%s_vs_%s", params$disease_group, params$control_group),
+    caption = sprintf("EC — %s vs %s 差异基因", params$disease_group, params$control_group))
+```
+
+### 巨噬细胞（Macrophage）差异基因
+
+```{r}
+tbl(sprintf("08_deg_Macrophage_%s_vs_%s", params$disease_group, params$control_group),
+    caption = sprintf("Macrophage — %s vs %s 差异基因", params$disease_group, params$control_group))
+```

@@ -1,0 +1,37 @@
+project:
+  type: default
+  output-dir: _output
+
+format:
+  html:
+    embed-resources: true
+    self-contained: true
+    theme: [cosmo, genflow.scss]
+    toc: true
+    toc-location: left
+    toc-depth: 2
+    toc-title: "目录"
+    number-sections: false
+    code-fold: true
+    code-summary: "显示代码"
+    fig-width: 8
+    fig-height: 6
+    fig-dpi: 150
+    lang: zh
+    css: []
+  typst:
+    papersize: a4
+    fontsize: 10.5pt
+    margin:
+      x: 2cm
+      y: 2.5cm
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    lang: zh
+
+execute:
+  echo: false
+  warning: false
+  message: false
+  cache: false

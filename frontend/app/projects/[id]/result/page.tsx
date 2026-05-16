@@ -54,9 +54,10 @@ export default function ResultPage() {
             )}
             {project?.result_url && (
               <Button icon={<DownloadOutlined />}
-                href={`${OSS_BASE}/projects/${id}/results.zip`}
+                href={`/api/projects/${id}/report.pdf`}
+                download={`GenFlow_report_${id.slice(0,8)}.pdf`}
                 style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
-                完整结果包 (ZIP)
+                下载 PDF
               </Button>
             )}
           </div>

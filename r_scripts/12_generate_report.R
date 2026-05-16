@@ -3,41 +3,56 @@ suppressPackageStartupMessages(library(jsonlite))
 STEP <- 12; STEP_NAME <- "报告生成"
 
 tryCatch({
-  args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
+  args   <- parse_args()
+  pid    <- args$project_id
+  params <- load_params(args$params)
 
-  log_step(STEP, STEP_NAME, 10, "Collecting analysis outputs from OSS...")
+  log_step(STEP, STEP_NAME, 10, "Resolving output paths...")
 
-  # Collect stats
-  stats_tmp <- file.path(tempdir(), "parse_stats.json")
-  oss_download(sprintf("projects/%s/results/parse_stats.json", pid), stats_tmp)
-  stats <- fromJSON(stats_tmp)
+  local_root    <- Sys.getenv("LOCAL_STORAGE_ROOT", unset = "/data/analysis")
+  figures_dir   <- file.path(local_root, "projects", pid, "figures")
+  tables_dir    <- file.path(local_root, "projects", pid, "tables")
+  results_dir   <- file.path(local_root, "projects", pid, "results")
+  output_dir    <- file.path(local_root, "projects", pid, "report")
 
-  manifest <- list(
-    project_id    = pid,
-    params        = params,
-    stats         = stats,
-    figures_base  = sprintf("projects/%s/figures", pid),
-    tables_base   = sprintf("projects/%s/tables", pid),
-    oss_endpoint  = Sys.getenv("OSS_ENDPOINT"),
-    oss_bucket    = Sys.getenv("OSS_BUCKET")
+  # render.py と report.qmd は quarto_report/ にある
+  r_scripts_dir <- Sys.getenv("R_SCRIPTS_DIR", unset = getwd())
+  render_py     <- file.path(dirname(r_scripts_dir), "quarto_report", "render.py")
+  if (!file.exists(render_py)) render_py <- "/app/quarto_report/render.py"
+
+  grouping       <- params$grouping
+  disease_group  <- if (!is.null(grouping$disease_group)) grouping$disease_group else "Disease"
+  control_group  <- if (!is.null(grouping$control_group)) grouping$control_group else "Control"
+  project_name   <- if (!is.null(params$title))           params$title           else pid
+  organism       <- if (!is.null(params$organism))        params$organism        else "human"
+
+  log_step(STEP, STEP_NAME, 30, "Calling Quarto report renderer...")
+
+  cmd <- sprintf(
+    paste(
+      "python3 %s",
+      "--project_id %s",
+      "--project_name '%s'",
+      "--disease_group %s",
+      "--control_group %s",
+      "--figures_dir %s",
+      "--tables_dir %s",
+      "--results_dir %s",
+      "--output_dir %s",
+      "--organism %s",
+      "--formats html,typst"
+    ),
+    render_py, pid,
+    gsub("'", "\\'", project_name),   # 转义单引号
+    disease_group, control_group,
+    figures_dir, tables_dir, results_dir,
+    output_dir, organism
   )
 
-  manifest_tmp <- file.path(tempdir(), "manifest.json")
-  writeLines(toJSON(manifest, auto_unbox = TRUE, pretty = TRUE), manifest_tmp)
-
-  log_step(STEP, STEP_NAME, 50, "Calling Python report builder...")
-  # R_SCRIPTS_DIR env: /path/to/r_scripts → builder.py is ../report_template/builder.py
-  r_scripts_dir <- Sys.getenv("R_SCRIPTS_DIR", unset = getwd())
-  builder_path <- file.path(dirname(r_scripts_dir), "report_template", "builder.py")
-  if (!file.exists(builder_path)) {
-    builder_path <- "/app/report_template/builder.py"
-  }
-
-  cmd <- sprintf("python3 %s --manifest %s --project_id %s",
-                 builder_path, manifest_tmp, pid)
   ret <- system(cmd, intern = FALSE)
-  if (ret != 0) stop("Report builder failed")
+  if (ret != 0) stop("Quarto render.py 调用失败，请检查日志")
 
-  file.remove(manifest_tmp)
-  log_done(STEP, STEP_NAME, sprintf("Report generated: projects/%s/report/index.html", pid))
+  log_done(STEP, STEP_NAME,
+    sprintf("报告已生成: projects/%s/report/index.html + report.pdf", pid))
+
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

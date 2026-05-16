@@ -96,6 +96,21 @@ async def get_report(project_id: str):
         return HTMLResponse(content=report_path.read_text(encoding="utf-8"))
     raise HTTPException(501, "OSS report serving not implemented here — use result_url")
 
+@router.get("/{project_id}/report.pdf")
+async def get_report_pdf(project_id: str):
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if proj.status != "completed":
+        raise HTTPException(400, "Report not ready")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        pdf_path = Path(settings.local_storage_root) / "projects" / project_id / "report" / "report.pdf"
+        if not pdf_path.exists():
+            raise HTTPException(404, "PDF report not found — re-run Step 12 with Quarto enabled")
+        return FileResponse(str(pdf_path), media_type="application/pdf",
+                            filename=f"GenFlow_report_{project_id[:8]}.pdf")
+    raise HTTPException(501, "OSS PDF serving not implemented here")
+
 @router.get("/{project_id}/figures/{filename}")
 async def get_figure(project_id: str, filename: str):
     if not _SAFE_FILENAME.match(filename):

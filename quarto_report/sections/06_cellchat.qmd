@@ -1,0 +1,37 @@
+## 细胞通讯分析 {#sec-cellchat}
+
+使用 **CellChat v2** 对 `r params$control_group` 和 `r params$disease_group` 两组分别构建细胞通讯网络，通过比较分析识别疾病状态下增强或减弱的信号通路。
+
+### 交互数量对比
+
+```{r}
+#| fig-cap: "各细胞类型间交互数量（左：对照组，右：疾病组）"
+fig("07_cellchat_compare_count")
+```
+
+### 差异通讯网络
+
+```{r}
+#| fig-cap: "差异通讯网络（红：疾病组增强，蓝：对照组增强）"
+fig("07_cellchat_diff_network")
+```
+
+### 配体-受体互作
+
+```{r}
+#| fig-cap: "显著配体-受体对 Bubble Plot"
+fig("07_cellchat_bubble")
+```
+
+### 信号通路强度散点图
+
+```{r}
+#| fig-cap: "各信号通路在两组间的强度变化"
+fig("07_cellchat_pathway_scatter")
+```
+
+### 通路信号明细
+
+```{r}
+tbl("07_cellchat_pathways", caption = "CellChat 显著信号通路汇总")
+```

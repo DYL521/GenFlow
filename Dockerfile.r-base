@@ -61,3 +61,17 @@ RUN R -e "tryCatch( \
     remotes::install_github('mojaveazure/seurat-disk', upgrade='never'), \
     error=function(e) message('SeuratDisk skipped: ', e$message) \
   )"
+
+# ── Layer 8: Quarto report packages ───────────────────────────────────────────
+RUN R -e "install.packages(c('DT','knitr','rmarkdown','glue','gt'), \
+    repos='https://cran.r-project.org')"
+
+# ── Layer 9: Quarto CLI ────────────────────────────────────────────────────────
+# ARM64 (Apple Silicon / AWS Graviton) と AMD64 の両方に対応
+RUN ARCH=$(dpkg --print-architecture) && \
+    QUARTO_VER="1.6.42" && \
+    curl -fsSL "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VER}/quarto-${QUARTO_VER}-linux-${ARCH}.deb" \
+         -o /tmp/quarto.deb && \
+    dpkg -i /tmp/quarto.deb && \
+    rm /tmp/quarto.deb && \
+    quarto check
