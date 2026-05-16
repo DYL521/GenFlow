@@ -58,14 +58,32 @@ def render(args):
             else:
                 shutil.copy2(src, dst)
 
+        # Copy figures/tables/results into tmpdir so Typst can access them
+        # (Typst sandboxes file access to the project root by default)
+        local_figures = Path(tmpdir) / "figures"
+        local_tables  = Path(tmpdir) / "tables"
+        local_results = Path(tmpdir) / "results"
+        if Path(args.figures_dir).exists():
+            shutil.copytree(args.figures_dir, local_figures, dirs_exist_ok=True)
+        else:
+            local_figures.mkdir()
+        if Path(args.tables_dir).exists():
+            shutil.copytree(args.tables_dir, local_tables, dirs_exist_ok=True)
+        else:
+            local_tables.mkdir()
+        if Path(args.results_dir).exists():
+            shutil.copytree(args.results_dir, local_results, dirs_exist_ok=True)
+        else:
+            local_results.mkdir()
+
         params = [
             f"project_id:{args.project_id}",
             f"project_name:{args.project_name}",
             f"disease_group:{args.disease_group}",
             f"control_group:{args.control_group}",
-            f"figures_dir:{args.figures_dir}",
-            f"tables_dir:{args.tables_dir}",
-            f"results_dir:{args.results_dir}",
+            f"figures_dir:{local_figures}",
+            f"tables_dir:{local_tables}",
+            f"results_dir:{local_results}",
         ]
         if args.organism:
             params.append(f"organism:{args.organism}")
