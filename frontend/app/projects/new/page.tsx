@@ -5,16 +5,10 @@ import { Steps, Button, Input, Form, message, Spin } from 'antd'
 import AuthGuard from '@/components/AuthGuard'
 import FileUploadZone from '@/components/FileUploadZone'
 import SampleGroupingTable from '@/components/SampleGroupingTable'
-import ParameterForm, { type Params } from '@/components/ParameterForm'
-import { createProject, updateGrouping, runProject, type Grouping } from '@/lib/api'
+import StepParamAccordion, { DEFAULT_STEP_PARAMS, type StepParams } from '@/components/StepParamAccordion'
+import { createProject, updateGrouping, updateStepParams, runProject, type Grouping } from '@/lib/api'
 import dayjs from 'dayjs'
 
-const DEFAULT_PARAMS: Params = {
-  min_genes: 200, max_genes: 6000, mt_pct: 25, norm_method: 'LogNormalize',
-  n_hvg: 2000, harmony_enable: true, n_pcs: 30, resolution: 0.5,
-  species: 'human', cellchat_enable: true,
-  subtype_targets: ['EC', 'LSEC', 'Macrophage'],
-}
 
 const PIPELINE_STEPS = [
   { num: 1,  name: '数据解析',       tag: 'core' },
@@ -49,7 +43,7 @@ export default function NewProjectPage() {
     groups: [{ name: 'Normal', color: '#00cfaa' }, { name: 'Cirrhosis', color: '#f5a623' }],
     samples: [], control_group: 'Normal', disease_group: 'Cirrhosis',
   })
-  const [params, setParams] = useState<Params>(DEFAULT_PARAMS)
+  const [stepParams, setStepParams] = useState<StepParams>(DEFAULT_STEP_PARAMS)
   const [submitting, setSubmitting] = useState(false)
 
   // Auto-create project on mount so upload zone is immediately available
@@ -108,6 +102,15 @@ export default function NewProjectPage() {
     if (!projectId) return
     setSubmitting(true)
     try {
+      const STEP_KEY_MAP: Record<string, number> = {
+        step2: 2, step3: 3, step4: 4, step5: 5,
+        step6: 6, step7: 7, step8: 8, step9: 9, step10: 10, step11: 11,
+      }
+      await Promise.all(
+        Object.entries(STEP_KEY_MAP).map(([k, n]) =>
+          updateStepParams(projectId, n, stepParams[k as keyof StepParams] as Record<string, unknown>)
+        )
+      )
       await runProject(projectId)
       router.push(`/projects/${projectId}/progress`)
     } catch { message.error('启动分析失败') }
@@ -186,7 +189,7 @@ export default function NewProjectPage() {
           {/* Step 2: Parameters */}
           {step === 2 && (
             <div>
-              <ParameterForm value={params} onChange={setParams} />
+              <StepParamAccordion value={stepParams} onChange={setStepParams} />
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 40 }}>
                 <Button onClick={() => setStep(1)} style={{ color: 'var(--text-dim)' }}>上一步</Button>
                 <Button type="primary"
@@ -235,7 +238,7 @@ export default function NewProjectPage() {
                   {' · '}{grouping.samples.length} 个样本
                 </div>
                 <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-dim)' }}>
-                  标准化: {params.norm_method} · 分辨率: {params.resolution} · 物种: {params.species}
+                  标准化: {stepParams.step3.norm_method} · 分辨率: {stepParams.step5.resolution}
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
