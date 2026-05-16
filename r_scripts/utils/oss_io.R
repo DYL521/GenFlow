@@ -12,11 +12,13 @@ oss_download <- function(oss_key, local_path) {
     if (!ok) stop(sprintf("Local copy failed: %s -> %s", src, local_path))
     invisible(local_path)
   } else {
-    cmd <- sprintf(
-      "python3 -c \"import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],os.environ['OSS_BUCKET']); b.get_object_to_file('%s','%s')\"",
-      oss_key, local_path
+    py_code <- paste0(
+      "import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],",
+      "os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],",
+      "os.environ['OSS_BUCKET']); b.get_object_to_file(",
+      deparse(oss_key), ",", deparse(local_path), ")"
     )
-    ret <- system(cmd, intern = FALSE)
+    ret <- system2("python3", args = c("-c", py_code), stdout = FALSE, stderr = FALSE)
     if (ret != 0) stop(sprintf("OSS download failed: %s", oss_key))
     invisible(local_path)
   }
@@ -30,11 +32,13 @@ oss_upload <- function(local_path, oss_key) {
     if (!ok) stop(sprintf("Local copy failed: %s -> %s", local_path, dest))
     invisible(oss_key)
   } else {
-    cmd <- sprintf(
-      "python3 -c \"import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],os.environ['OSS_BUCKET']); b.put_object_from_file('%s','%s')\"",
-      oss_key, local_path
+    py_code <- paste0(
+      "import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],",
+      "os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],",
+      "os.environ['OSS_BUCKET']); b.put_object_from_file(",
+      deparse(oss_key), ",", deparse(local_path), ")"
     )
-    ret <- system(cmd, intern = FALSE)
+    ret <- system2("python3", args = c("-c", py_code), stdout = FALSE, stderr = FALSE)
     if (ret != 0) stop(sprintf("OSS upload failed: %s -> %s", local_path, oss_key))
     invisible(oss_key)
   }
@@ -47,11 +51,13 @@ oss_list <- function(prefix) {
     files <- list.files(local_prefix_dir, full.names = FALSE)
     file.path(prefix, files)
   } else {
-    cmd <- sprintf(
-      "python3 -c \"import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],os.environ['OSS_BUCKET']); [print(obj.key) for obj in oss2.ObjectIterator(b,prefix='%s')]\"",
-      prefix
+    py_code <- paste0(
+      "import oss2,os; b=oss2.Bucket(oss2.Auth(os.environ['OSS_ACCESS_KEY_ID'],",
+      "os.environ['OSS_ACCESS_KEY_SECRET']),os.environ['OSS_ENDPOINT'],",
+      "os.environ['OSS_BUCKET']); ",
+      "[print(obj.key) for obj in oss2.ObjectIterator(b,prefix=", deparse(prefix), ")]"
     )
-    keys <- system(cmd, intern = TRUE)
+    keys <- system2("python3", args = c("-c", py_code), stdout = TRUE)
     keys
   }
 }

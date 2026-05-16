@@ -29,7 +29,7 @@ class CompleteIn(BaseModel):
 
 
 def _sign_key(key: str) -> str:
-    sig = hmac.new(settings.jwt_secret.encode(), key.encode(), hashlib.sha256).digest()
+    sig = hmac.new(settings.get_upload_key().encode(), key.encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(sig).decode()
 
 
