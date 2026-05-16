@@ -1,5 +1,18 @@
 ## 细胞通讯分析 {#sec-cellchat}
 
+```{r}
+#| echo: false
+#| results: asis
+method_box(7,
+  description = "使用 CellChat 分析细胞间通讯网络（Secreted Signaling 数据库）。分别对对照组和疾病组构建网络后进行比较分析。",
+  param_labels = c(
+    database  = "配体-受体数据库",
+    min_cells = "最小细胞数"
+  ),
+  default_vals = c(database = "human", min_cells = "10")
+)
+```
+
 使用 **CellChat v2** 对 `r params$control_group` 和 `r params$disease_group` 两组分别构建细胞通讯网络，通过比较分析识别疾病状态下增强或减弱的信号通路。
 
 ### 交互数量对比

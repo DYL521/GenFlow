@@ -1,5 +1,15 @@
 ## 巨噬细胞亚群分析 {#sec-mac-subtype}
 
+```{r}
+#| echo: false
+#| results: asis
+method_box(11,
+  description = "对巨噬细胞（Macrophage）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
+  param_labels = c(subtype_resolution = "聚类分辨率"),
+  default_vals = c(subtype_resolution = "0.35")
+)
+```
+
 对巨噬细胞（Macrophage）子集进行再聚类，识别 Kupffer 细胞、单核来源巨噬细胞（monocyte-derived macrophage）、炎症型巨噬细胞等亚型及其在疾病状态下的功能变化。
 
 ::: {layout-ncol=2}
