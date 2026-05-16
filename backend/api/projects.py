@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import HTMLResponse, FileResponse
@@ -8,6 +9,8 @@ from models.project import Project, GroupingConfig
 from models.user import User
 from services.jwt_service import get_current_user
 from config import settings
+
+_SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
 
 router = APIRouter()
 
@@ -80,11 +83,16 @@ async def get_report(project_id: str):
 
 @router.get("/{project_id}/figures/{filename}")
 async def get_figure(project_id: str, filename: str):
+    if not _SAFE_FILENAME.match(filename):
+        raise HTTPException(400, "Invalid filename")
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
         raise HTTPException(404, "Project not found")
     if settings.local_storage_root and not settings.oss_access_key_id:
-        fig_path = Path(settings.local_storage_root) / "projects" / project_id / "figures" / filename
+        storage_root = Path(settings.local_storage_root).resolve()
+        fig_path = (storage_root / "projects" / project_id / "figures" / filename).resolve()
+        if not str(fig_path).startswith(str(storage_root)):
+            raise HTTPException(403, "Access denied")
         if not fig_path.exists():
             raise HTTPException(404, "Figure not found")
         return FileResponse(str(fig_path))

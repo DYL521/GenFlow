@@ -9,6 +9,10 @@ from models.user import User
 
 bearer = HTTPBearer()
 
+def decode_token(token: str) -> dict:
+    """解码并验证 JWT，失败时抛出 JWTError。供 WebSocket 等非 HTTP 场景使用。"""
+    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+
 def create_token(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(

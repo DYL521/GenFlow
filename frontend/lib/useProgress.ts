@@ -25,7 +25,9 @@ export function useProgress(projectId: string) {
 
   useEffect(() => {
     if (!projectId) return
-    const ws = new WebSocket(`${WS_BASE}/ws/projects/${projectId}/progress`)
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+    if (!token) return
+    const ws = new WebSocket(`${WS_BASE}/ws/projects/${projectId}/progress?token=${encodeURIComponent(token)}`)
     wsRef.current = ws
 
     ws.onopen  = () => setConnected(true)
