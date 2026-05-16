@@ -78,6 +78,8 @@ async def update_grouping(
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj or proj.user_id != user.id:
         raise HTTPException(status_code=404, detail="Project not found")
+    if proj.status == "running":
+        raise HTTPException(400, "分析正在运行中，请等待完成后再修改分组配置")
     proj.grouping = body
     await proj.save()
     return {"id": str(proj.id), "grouping": proj.grouping}
@@ -127,6 +129,8 @@ async def delete_sample(
     if not sample:
         raise HTTPException(404, "Sample not found")
 
+    if proj.status == "running":
+        raise HTTPException(400, "分析正在运行中，请等待完成后再删除样本")
     if settings.local_storage_root and sample.oss_prefix:
         sample_dir = Path(settings.local_storage_root) / sample.oss_prefix.rstrip('/')
         if sample_dir.exists():

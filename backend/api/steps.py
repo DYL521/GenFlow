@@ -153,6 +153,10 @@ async def run_step(
         raise HTTPException(400, "Step is already running")
     if step.status not in ("ready", "failed", "done", "stale", "pending") and not body.force:
         raise HTTPException(400, f"Step is not runnable (status: {step.status})")
+    # Block if another step is already running
+    other_running = next((s for s in proj.steps if s.step != step_num and s.status == "running"), None)
+    if other_running and not body.force:
+        raise HTTPException(400, f"Step {other_running.step}（{other_running.name}）正在运行中，请等待完成后再启动新步骤")
     # Validate grouping exists before running any step
     if not proj.grouping or not proj.grouping.samples:
         raise HTTPException(400, "请先上传样本数据并完成分组配置后再运行此步骤")

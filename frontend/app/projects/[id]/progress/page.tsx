@@ -89,9 +89,9 @@ function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   )
 }
 
-function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps }: {
+function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps, projectRunning }: {
   step: PipelineStep; projectId: string; expertMode: boolean; onUpdated: () => void
-  project: Project | null; allSteps: PipelineStep[]
+  project: Project | null; allSteps: PipelineStep[]; projectRunning: boolean
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -111,8 +111,11 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps 
 
   const saveParams = async () => {
     setSaving(true)
-    try { await updateStepParams(projectId, step.step, params); setDirty(false); message.success('参数已保存') }
-    catch { message.error('保存失败') }
+    try {
+      await updateStepParams(projectId, step.step, params)
+      setDirty(false)
+      message.success(projectRunning ? '参数已保存（将在下次运行时生效）' : '参数已保存')
+    } catch { message.error('保存失败') }
     setSaving(false)
   }
 
@@ -146,7 +149,8 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps 
     setRunning(false)
   }
 
-  const canRun = ['ready', 'failed', 'stale'].includes(step.status) || (step.status === 'pending' && step.step === 1)
+  const canRun = !projectRunning &&
+    (['ready', 'failed', 'stale'].includes(step.status) || (step.status === 'pending' && step.step === 1))
   const sm = STATUS_META[step.status] ?? STATUS_META.pending
 
   return (
@@ -170,6 +174,10 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {step.status === 'running' ? (
           <Button icon={<LoadingOutlined />} disabled>运行中…</Button>
+        ) : projectRunning ? (
+          <Tooltip title="流水线正在运行中，请等待当前步骤完成">
+            <Button icon={<LoadingOutlined spin />} disabled>流水线运行中</Button>
+          </Tooltip>
         ) : (
           <>
             {canRun && (
@@ -298,6 +306,10 @@ export default function ProgressPage() {
   }, [steps, refresh])
 
   const handleDeleteSample = (sampleId: string, sampleName: string) => {
+    if (isRunning) {
+      message.warning('分析正在运行中，请等待完成后再删除样本')
+      return
+    }
     const anyDone = steps.some(s => ['done', 'failed', 'stale'].includes(s.status))
     const stepsDoneCount = steps.filter(s => s.status === 'done').length
 
@@ -454,7 +466,7 @@ export default function ProgressPage() {
             {selectedStep ? (
               <StepDetail key={selectedStep.step} step={selectedStep}
                 projectId={id} expertMode={expertMode} onUpdated={refresh}
-                project={project} allSteps={steps} />
+                project={project} allSteps={steps} projectRunning={isRunning} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}
@@ -471,6 +483,18 @@ export default function ProgressPage() {
         width={420}
         styles={{ body: { padding: '16px 24px' } }}
       >
+        {isRunning && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 10,
+            background: 'rgba(250,140,22,0.1)', border: '1px solid rgba(250,140,22,0.35)',
+            borderRadius: 8, padding: '10px 14px', marginBottom: 16,
+          }}>
+            <LoadingOutlined spin style={{ color: '#fa8c16', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, color: '#fa8c16' }}>
+              分析正在运行中，完成后才能删除样本
+            </span>
+          </div>
+        )}
         {(!project?.grouping || project.grouping.samples.length === 0) ? (
           <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-dim)', fontSize: 13 }}>
             暂无样本数据
@@ -496,14 +520,17 @@ export default function ProgressPage() {
                     </div>
                   )}
                 </div>
-                <Button
-                  danger size="small" icon={<DeleteOutlined />}
-                  loading={deletingId === s.sample_id}
-                  onClick={() => handleDeleteSample(s.sample_id, s.name)}
-                  style={{ flexShrink: 0 }}
-                >
-                  删除
-                </Button>
+                <Tooltip title={isRunning ? '分析运行中，无法删除' : undefined}>
+                  <Button
+                    danger size="small" icon={<DeleteOutlined />}
+                    disabled={isRunning}
+                    loading={deletingId === s.sample_id}
+                    onClick={() => handleDeleteSample(s.sample_id, s.name)}
+                    style={{ flexShrink: 0 }}
+                  >
+                    删除
+                  </Button>
+                </Tooltip>
               </div>
             ))}
           </div>
