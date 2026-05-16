@@ -9,7 +9,7 @@ import {
   PlayCircleOutlined, ReloadOutlined, DownloadOutlined,
   FileOutlined, PictureOutlined, FileTextOutlined, TableOutlined,
   LeftOutlined, CheckCircleFilled, CloseCircleFilled,
-  LoadingOutlined, ClockCircleOutlined,
+  LoadingOutlined, ClockCircleOutlined, UploadOutlined, WarningOutlined,
 } from '@ant-design/icons'
 import AuthGuard from '@/components/AuthGuard'
 import { useProgress } from '@/lib/useProgress'
@@ -324,6 +324,22 @@ export default function ProgressPage() {
             </Button>
           </div>
         </div>
+
+        {/* 未配置数据提示 */}
+        {project && !project.grouping && (
+          <div style={{ background: '#2a1a00', borderBottom: '1px solid #5c3a00',
+            padding: '10px 24px', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+            <WarningOutlined style={{ color: '#fa8c16', fontSize: 16 }} />
+            <span style={{ color: '#fa8c16', fontSize: 13 }}>
+              尚未上传样本数据和配置分组——请先完成项目设置后再运行分析
+            </span>
+            <Button size="small" icon={<UploadOutlined />}
+              onClick={() => router.push('/projects/new')}
+              style={{ marginLeft: 8, background: '#5c3a00', border: '1px solid #8c5a00', color: '#fa8c16' }}>
+              上传数据 / 新建项目
+            </Button>
+          </div>
+        )}
 
         {/* 双栏 */}
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
