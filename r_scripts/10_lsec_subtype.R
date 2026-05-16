@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 10; STEP_NAME <- "LSEC 亚群分析"
+STEP_START <- Sys.time()
 
 LSEC_SUBTYPES <- list(
   "Zone 1 LSEC"  = c("FCN2","FCN3","C1QB","C1QC","CLEC1B"),
@@ -66,5 +68,13 @@ tryCatch({
   save_csv(prop_df, pid, "10_lsec_proportion.csv")
 
   save_seurat(sub, pid, "10_lsec_subtype.rds")
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(subtype_resolution = 0.3),
+    stats = list(
+      n_subtypes    = length(unique(sub$lsec_subtype)),
+      subtype_names = unique(sub$lsec_subtype)
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("LSEC subtypes: %s.", paste(unique(sub$lsec_subtype), collapse=", ")))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

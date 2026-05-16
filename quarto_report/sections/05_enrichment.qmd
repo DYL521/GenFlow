@@ -1,5 +1,19 @@
 ## 通路富集分析 {#sec-enrichment}
 
+```{r}
+#| echo: false
+#| results: asis
+method_box(8,
+  description = "使用 clusterProfiler 对差异基因进行 GO（BP）和 KEGG 通路富集分析。物种：{p$organism}，p 值阈值：{p$pvalue_cutoff}，q 值阈值：{p$qvalue_cutoff}。",
+  param_labels = c(
+    organism      = "物种",
+    pvalue_cutoff = "p 值阈值",
+    qvalue_cutoff = "q 值阈值"
+  ),
+  default_vals = c(organism = "human", pvalue_cutoff = "0.05", qvalue_cutoff = "0.2")
+)
+```
+
 对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 通路富集分析（clusterProfiler，BH adjusted p < 0.05）。
 
 ### 内皮细胞（EC）

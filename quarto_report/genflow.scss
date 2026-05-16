@@ -102,3 +102,87 @@ $font-family-sans-serif: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-seri
 
 /* ── DT 表格 ────────────────────────────────────────────────── */
 .dataTables_wrapper { font-size: 13px; }
+
+/* ── Method Box ─────────────────────────────────────────────── */
+details.method-box {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+  overflow: hidden;
+
+  summary {
+    background: #f0fdf9;
+    padding: .6rem 1rem;
+    font-weight: 600;
+    color: #065f46;
+    cursor: pointer;
+    user-select: none;
+    &:hover { background: #dcfce7; }
+  }
+}
+
+.method-box-body {
+  padding: 1rem;
+  background: #fff;
+}
+
+.method-desc {
+  font-size: .9rem;
+  line-height: 1.7;
+  color: #374151;
+  margin-bottom: .75rem;
+}
+
+table.param-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+  margin-bottom: .75rem;
+
+  th {
+    background: #f8fafc;
+    color: #64748b;
+    font-weight: 600;
+    padding: .35rem .75rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+  }
+  td {
+    padding: .35rem .75rem;
+    border-bottom: 1px solid #f1f5f9;
+    color: #374151;
+    code { color: #6366f1; background: #eef2ff; padding: 1px 5px; border-radius: 3px; }
+  }
+  tr.param-changed td:nth-child(3) { color: #d97706; font-weight: 600; }
+}
+
+.method-stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: .5rem;
+  margin-bottom: .75rem;
+
+  .method-stat {
+    background: #f0fdf9;
+    border-radius: 6px;
+    padding: .5rem;
+    text-align: center;
+    .val { font-size: 1.1rem; font-weight: 700; color: #065f46; }
+    .lbl { font-size: .72rem; color: #9ca3af; margin-top: 2px; }
+  }
+}
+
+.method-sw {
+  font-size: .75rem;
+  color: #6b7280;
+  background: #f8fafc;
+  border-radius: 4px;
+  padding: .4rem .7rem;
+}
+
+.method-box-missing {
+  color: #9ca3af;
+  font-size: .82rem;
+  font-style: italic;
+  margin-bottom: 1rem;
+}

@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 9; STEP_NAME <- "EC 亚群分析"
+STEP_START <- Sys.time()
 
 # EC subtype markers (matching M202506240211 Fig)
 EC_SUBTYPES <- list(
@@ -71,5 +73,13 @@ tryCatch({
   save_csv(prop_df, pid, "09_ec_proportion.csv")
 
   save_seurat(sub, pid, "09_ec_subtype.rds")
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(subtype_resolution = 0.4),
+    stats = list(
+      n_subtypes    = length(unique(sub$ec_subtype)),
+      subtype_names = unique(sub$ec_subtype)
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("EC subtypes: %s.", paste(unique(sub$ec_subtype), collapse=", ")))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 11; STEP_NAME <- "Mac 亚群分析"
+STEP_START <- Sys.time()
 
 MAC_SUBTYPES <- list(
   "Kupffer Cell"      = c("VSIG4","TIMD4","MARCO","CD163","CLEC4F"),
@@ -67,5 +69,13 @@ tryCatch({
   save_csv(prop_df, pid, "11_mac_proportion.csv")
 
   save_seurat(sub, pid, "11_mac_subtype.rds")
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(subtype_resolution = 0.35),
+    stats = list(
+      n_subtypes    = length(unique(sub$mac_subtype)),
+      subtype_names = unique(sub$mac_subtype)
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("Mac subtypes: %s.", paste(unique(sub$mac_subtype), collapse=", ")))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })
