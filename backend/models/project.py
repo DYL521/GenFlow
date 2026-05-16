@@ -38,6 +38,8 @@ class PipelineStep(BaseModel):
     finished_at: Optional[datetime] = None
     run_count: int = 0
     stale: bool = False          # 上游重跑后可能过时
+    celery_task_id: str = ""     # 当前/最近一次执行的 celery task id
+    worker_hostname: str = ""    # 持有该步骤的 worker，例: "celery@<pod>"
 
 # 每步的默认参数定义（用于初始化和前端展示）
 STEP_DEFAULT_PARAMS: dict = {

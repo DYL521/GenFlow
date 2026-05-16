@@ -1,29 +1,39 @@
-"""Zombie task sweeper.
+"""Zombie task sweeper — multi-pod aware.
 
-When the backend or the celery worker is killed mid-pipeline, the DB still
-shows steps with status="running". On the next restart these become
-"zombies" — the UI shows them as running forever and no retry button is
-available.
+When a backend or celery worker pod is killed mid-pipeline, DB rows with
+status="running" become permanent zombies — the UI shows them running
+forever and no retry button is offered.
 
-This module provides two entry points:
+Key design constraint: in a multi-pod / multi-replica deployment, a single
+pod restart MUST NOT fail tasks owned by sibling pods. We track ownership
+by recording on each running step:
 
-  • sweep_all_running()   — unconditionally fails every "running" step.
-        Used by the worker on startup: a freshly-started worker cannot
-        possibly own any in-flight task, so anything marked running is
-        guaranteed to be a leftover.
+    step.celery_task_id   — the Celery task id currently executing it
+    step.worker_hostname  — e.g. "celery@analysis-worker-7d4f-abc"
 
-  • sweep_if_no_workers() — pings celery; only sweeps when no worker
-        responds. Used by the backend on startup: if a worker is healthy
-        and actively processing, we must not falsely fail its live tasks.
+Two entry points:
 
-Both produce identical DB writes once they decide to sweep: each running
-step is set to status="failed" with a clear error_message so the user can
-hit the existing "运行此步" retry button.
+  reconcile_via_ping()    Called at backend startup (and could be periodic).
+        Pings the celery cluster, learns the set of alive worker hostnames,
+        and fails only steps whose owner worker is NOT in that set.
+        If celery is completely unreachable (no replies), assumes the whole
+        cluster is down and fails everything.
+
+  reconcile_for_hostname(hostname)
+        Called from the worker_ready signal with that worker's own
+        hostname. A freshly started worker cannot own any in-flight task,
+        so every running step attributed to it is by definition a zombie.
+        Sibling workers' tasks are untouched.
+
+Both leave step.status="failed" with a clear error_message so the existing
+"运行此步" retry button on the progress page handles the rest — no
+frontend changes needed.
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Iterable, Optional
 
 from motor.motor_asyncio import AsyncIOMotorClient
 from beanie import init_beanie
@@ -38,12 +48,17 @@ ZOMBIE_ERROR = "服务在执行过程中重启，任务被中断，请点击重�
 
 
 async def _ensure_beanie(client: AsyncIOMotorClient) -> None:
-    """Idempotent beanie init (safe to call when already initialised)."""
     await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
 
 
-async def _do_sweep(reason: str) -> dict:
-    """Perform the actual DB sweep. Returns a summary dict for logging/tests."""
+async def _sweep(should_fail_step, reason: str) -> dict:
+    """Walk every project that has any running state and fail the steps
+    selected by `should_fail_step(step) -> bool`.
+
+    `should_fail_step` is invoked per-step inside the per-project pass so
+    callers can encode hostname / alive-set logic without owning the DB
+    iteration themselves.
+    """
     client = AsyncIOMotorClient(settings.mongo_uri)
     try:
         await _ensure_beanie(client)
@@ -51,28 +66,36 @@ async def _do_sweep(reason: str) -> dict:
         projects_touched = 0
         steps_failed = 0
 
-        # find every project that has at least one running step OR is itself
-        # marked running — both states need cleanup
         running_projects = await Project.find(
             {"$or": [{"status": "running"}, {"steps.status": "running"}]}
         ).to_list()
 
         for proj in running_projects:
             changed = False
+            had_running = False
+            still_running = False
             for step in proj.steps:
-                if step.status == "running":
+                if step.status != "running":
+                    continue
+                had_running = True
+                if should_fail_step(step):
                     step.status = "failed"
                     step.finished_at = now
                     step.error_message = ZOMBIE_ERROR
                     steps_failed += 1
                     changed = True
-            # If the project was marked running, downgrade it so the UI does
-            # not block other actions (delete, re-run, etc.).
-            if proj.status == "running":
+                else:
+                    still_running = True
+
+            # Demote project to "failed" only if it had running steps AND
+            # none of them survived. Otherwise leave project status alone —
+            # a sibling pod may still be progressing it.
+            if proj.status == "running" and had_running and not still_running:
                 proj.status = "failed"
                 if not proj.error_message:
                     proj.error_message = ZOMBIE_ERROR
                 changed = True
+
             if changed:
                 await proj.save()
                 projects_touched += 1
@@ -86,29 +109,75 @@ async def _do_sweep(reason: str) -> dict:
         client.close()
 
 
-async def sweep_all_running(reason: str = "worker_restart") -> dict:
-    """Unconditionally fail every 'running' step. Safe at worker startup."""
-    return await _do_sweep(reason)
+def _alive_hostnames(timeout: float) -> Optional[set[str]]:
+    """Return set of alive worker hostnames, or None if broker/ping fails."""
+    try:
+        from tasks.celery_app import celery_app
+        replies = celery_app.control.ping(timeout=timeout)
+    except Exception as e:
+        log.warning("celery ping raised: %s", e)
+        return None
+    if replies is None:
+        return None
+    alive: set[str] = set()
+    for entry in replies:
+        # entry shape: {"celery@host": {"ok": "pong"}}
+        for hostname in entry.keys():
+            alive.add(hostname)
+    return alive
+
+
+async def reconcile_via_ping(timeout: float = 2.0) -> dict:
+    """Sweep based on which workers are currently alive in the cluster.
+
+    Steps whose `worker_hostname` is not in the alive set are zombies and
+    get failed. Live workers' tasks are untouched.
+
+    Edge case: if `ping` returns no responses at all, we assume the whole
+    cluster is down and sweep every running step, including legacy rows
+    without ownership data.
+    """
+    alive = _alive_hostnames(timeout=timeout)
+
+    if not alive:
+        # cluster fully unreachable: fail everything
+        return await _sweep(lambda s: True, reason="cluster_unreachable")
+
+    def should_fail(step) -> bool:
+        # No ownership recorded (very old data, or a step that was marked
+        # running before the celery_task_id/worker_hostname columns
+        # existed). Conservatively leave alone when SOME worker is alive
+        # — better to miss a zombie than to false-positive a live task.
+        if not step.worker_hostname:
+            return False
+        return step.worker_hostname not in alive
+
+    return await _sweep(should_fail, reason=f"alive={len(alive)}")
+
+
+async def reconcile_for_hostname(hostname: str) -> dict:
+    """Sweep every running step owned by `hostname`.
+
+    Called from the celery worker_ready signal with the just-started
+    worker's own hostname. Because the worker is starting fresh, anything
+    in the DB attributed to it is by definition a leftover.
+
+    Sibling pods' tasks are untouched.
+    """
+    if not hostname:
+        log.warning("reconcile_for_hostname called with empty hostname; skipping")
+        return {"projects": 0, "steps": 0, "reason": "no_hostname"}
+    return await _sweep(
+        lambda s: s.worker_hostname == hostname,
+        reason=f"worker_ready:{hostname}",
+    )
+
+
+# ── Backwards-compatible thin wrappers (older imports may exist) ─────────────
+
+async def sweep_all_running(reason: str = "manual") -> dict:
+    return await _sweep(lambda s: True, reason=reason)
 
 
 async def sweep_if_no_workers(timeout: float = 2.0) -> dict:
-    """Sweep only when no celery worker responds to a ping.
-
-    Used by the backend on startup. If workers are alive we assume their
-    in-flight tasks are real and leave them alone.
-    """
-    from tasks.celery_app import celery_app  # local import: avoid cycle
-
-    try:
-        # ping returns None on timeout, [] when no workers, or [{worker: pong}]
-        replies = celery_app.control.ping(timeout=timeout)
-    except Exception as e:  # broker down, etc.
-        log.warning("zombie_sweep: celery ping failed (%s), sweeping anyway", e)
-        replies = None
-
-    alive = bool(replies)
-    if alive:
-        log.info("zombie_sweep: %d worker(s) alive, skipping sweep", len(replies or []))
-        return {"projects": 0, "steps": 0, "reason": "workers_alive"}
-
-    return await _do_sweep("no_workers_on_backend_start")
+    return await reconcile_via_ping(timeout=timeout)

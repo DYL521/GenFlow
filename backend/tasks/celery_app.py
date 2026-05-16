@@ -33,18 +33,23 @@ celery_app.conf.update(
 
 @worker_ready.connect
 def _sweep_zombies_on_worker_start(sender=None, **kwargs):
-    """On worker startup, any DB row still marked 'running' is a leftover
-    from the previous worker instance — fail it so the user can retry."""
+    """On worker startup, fail only the DB steps owned by THIS worker's
+    hostname. A freshly-started worker cannot own any in-flight task, so
+    those records are guaranteed leftovers. Sibling pods' active tasks are
+    left alone — this is what makes multi-pod safe.
+    """
     log = logging.getLogger(__name__)
     try:
         # /app is the worker's CWD but is NOT on sys.path under `celery -A`,
         # so explicit insertion is required for `import services...`.
         if _APP_DIR not in sys.path:
             sys.path.insert(0, _APP_DIR)
-        from services.zombie_sweep import sweep_all_running
+        # `sender` is the WorkController; `.hostname` is "celery@<host>".
+        hostname = getattr(sender, "hostname", None) or kwargs.get("hostname", "")
+        from services.zombie_sweep import reconcile_for_hostname
         loop = asyncio.new_event_loop()
         try:
-            summary = loop.run_until_complete(sweep_all_running("worker_ready"))
+            summary = loop.run_until_complete(reconcile_for_hostname(hostname))
             log.warning("zombie_sweep on worker start: %s", summary)
         finally:
             loop.close()

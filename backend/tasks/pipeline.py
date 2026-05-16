@@ -176,12 +176,14 @@ def step_run(self: Task, project_id: str, step_num: int):
     _, step_name, script = step_def
 
     try:
-        # 标记为 running
+        # 标记为 running，并记录 task ownership 以便多 pod 下精准清扫僵尸状态
         now = datetime.now(timezone.utc)
         loop.run_until_complete(_update_step(
             project_id, step_num,
             status="running", started_at=now, stale=False,
             run_count=_get_run_count(loop, project_id, step_num) + 1,
+            celery_task_id=self.request.id or "",
+            worker_hostname=self.request.hostname or "",
         ))
         _pub(redis, project_id, step_num, step_name, "running", 0, f"Starting {step_name}...")
 
@@ -285,12 +287,14 @@ def pipeline_run(self: Task, project_id: str):
             if status == "skipped":
                 continue
 
-            # 标记 running
+            # 标记 running，并记录 task ownership 以便多 pod 下精准清扫
             now = datetime.now(timezone.utc)
             rc = _get_run_count(loop, project_id, step_num)
             loop.run_until_complete(_update_step(
                 project_id, step_num,
                 status="running", started_at=now, stale=False, run_count=rc + 1,
+                celery_task_id=self.request.id or "",
+                worker_hostname=self.request.hostname or "",
             ))
             _pub(redis, project_id, step_num, step_name, "running", 0, f"Starting {step_name}...")
 
