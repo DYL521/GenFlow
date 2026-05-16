@@ -1,94 +1,391 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { Button } from 'antd'
+import {
+  Button, Spin, Tag, Tooltip, Switch, Input, InputNumber,
+  Select, message, Popconfirm, Divider, Badge,
+} from 'antd'
+import {
+  PlayCircleOutlined, ReloadOutlined, DownloadOutlined,
+  FileOutlined, PictureOutlined, FileTextOutlined, TableOutlined,
+  LeftOutlined, CheckCircleFilled, CloseCircleFilled,
+  LoadingOutlined, ClockCircleOutlined, UploadOutlined, WarningOutlined,
+} from '@ant-design/icons'
 import AuthGuard from '@/components/AuthGuard'
-import ProgressPanel from '@/components/ProgressPanel'
 import { useProgress } from '@/lib/useProgress'
-import { getProject, type Project } from '@/lib/api'
+import {
+  getProject, listSteps, updateStepParams, resetStepParams,
+  runStep, runProject, stepFileUrl, recommendParams,
+  type Project, type PipelineStep, type ParamSchema,
+} from '@/lib/api'
+
+const STATUS_META: Record<string, { color: string; icon: React.ReactNode; label: string }> = {
+  pending: { color: '#555',    icon: <ClockCircleOutlined />,  label: '等待中' },
+  ready:   { color: '#1677ff', icon: <PlayCircleOutlined />,   label: '就绪' },
+  running: { color: '#fa8c16', icon: <LoadingOutlined spin />,  label: '运行中' },
+  done:    { color: '#52c41a', icon: <CheckCircleFilled />,    label: '完成' },
+  failed:  { color: '#ff4d4f', icon: <CloseCircleFilled />,    label: '失败' },
+  skipped: { color: '#888',    icon: <ClockCircleOutlined />,  label: '跳过' },
+}
+
+const FILE_ICON: Record<string, React.ReactNode> = {
+  rds: <FileOutlined />, png: <PictureOutlined />, pdf: <FileTextOutlined />,
+  csv: <TableOutlined />, html: <FileTextOutlined />, log: <FileTextOutlined />,
+}
+
+const fmtSize = (b: number) => b < 1048576 ? `${(b/1024).toFixed(1)} KB` : `${(b/1048576).toFixed(1)} MB`
+const fmtDur  = (s?: number) => !s ? '' : s < 60 ? `${s.toFixed(0)}s` : `${Math.floor(s/60)}m ${Math.floor(s%60)}s`
+
+function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
+  schema: ParamSchema[]; value: Record<string, unknown>
+  onChange: (k: string, v: unknown) => void; expertMode: boolean
+  recommendations?: Record<string, unknown>
+}) {
+  const shown = expertMode ? schema : schema.slice(0, 3)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {shown.map(p => {
+        const rec = recommendations?.[p.key]
+        return (
+          <div key={p.key}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{p.label}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {rec !== undefined && (
+                  <Tooltip title={`系统建议值：${rec}`}>
+                    <span
+                      onClick={() => onChange(p.key, rec)}
+                      style={{ fontSize: 10, background: 'rgba(0,207,170,0.15)', color: 'var(--accent)',
+                               borderRadius: 4, padding: '1px 6px', cursor: 'pointer', userSelect: 'none' }}>
+                      建议 {String(rec)}
+                    </span>
+                  </Tooltip>
+                )}
+                <Tooltip title={p.desc}><span style={{ fontSize: 11, color: 'var(--accent)', cursor: 'help' }}>?</span></Tooltip>
+              </div>
+            </div>
+            {p.type === 'bool' ? (
+              <Switch checked={!!value[p.key]} onChange={v => onChange(p.key, v)} size="small" />
+            ) : p.type === 'select' ? (
+              <Select value={value[p.key] as string} onChange={v => onChange(p.key, v)}
+                options={p.options?.map(o => ({ label: o, value: o }))} size="small" style={{ width: '100%' }} />
+            ) : p.type === 'int' ? (
+              <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
+                size="small" style={{ width: '100%' }} precision={0} />
+            ) : p.type === 'float' ? (
+              <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
+                size="small" style={{ width: '100%' }} step={0.05} />
+            ) : (
+              <Input value={(value[p.key] as string) ?? ''} onChange={e => onChange(p.key, e.target.value)} size="small" />
+            )}
+          </div>
+        )
+      })}
+      {!expertMode && schema.length > 3 && (
+        <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>专家模式可查看全部 {schema.length} 个参数</div>
+      )}
+    </div>
+  )
+}
+
+function StepDetail({ step, projectId, expertMode, onUpdated }: {
+  step: PipelineStep; projectId: string; expertMode: boolean; onUpdated: () => void
+}) {
+  const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
+  const [saving, setSaving]   = useState(false)
+  const [running, setRunning] = useState(false)
+  const [dirty, setDirty]     = useState(false)
+  const [recs, setRecs]       = useState<Record<string, unknown>>({})
+
+  useEffect(() => { setParams({ ...step.params }); setDirty(false) }, [step.step, step.params])
+  useEffect(() => {
+    if (step.param_schema.length === 0) return
+    recommendParams(projectId, step.step)
+      .then(r => setRecs(r.recommendations))
+      .catch(() => setRecs({}))
+  }, [projectId, step.step, step.param_schema.length])
+
+  const handleChange = (k: string, v: unknown) => { setParams(p => ({ ...p, [k]: v })); setDirty(true) }
+
+  const saveParams = async () => {
+    setSaving(true)
+    try { await updateStepParams(projectId, step.step, params); setDirty(false); message.success('参数已保存') }
+    catch { message.error('保存失败') }
+    setSaving(false)
+  }
+
+  const handleReset = async () => {
+    try {
+      const u = await resetStepParams(projectId, step.step) as PipelineStep
+      setParams({ ...u.params }); setDirty(false); message.success('已重置'); onUpdated()
+    } catch { message.error('重置失败') }
+  }
+
+  const handleRun = async (force = false) => {
+    if (dirty) { message.warning('请先保存参数'); return }
+    setRunning(true)
+    try { await runStep(projectId, step.step, force); message.success(`步骤 ${step.step} 已加入队列`); onUpdated() }
+    catch (e: unknown) {
+      message.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '启动失败')
+    }
+    setRunning(false)
+  }
+
+  const canRun = ['ready', 'failed', 'stale'].includes(step.status) || (step.status === 'pending' && step.step === 1)
+  const sm = STATUS_META[step.status] ?? STATUS_META.pending
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 17, fontWeight: 700 }}>Step {step.step}. {step.name}</span>
+          {step.stale && <Tag color="orange" style={{ fontSize: 11 }}>上游已更新</Tag>}
+        </div>
+        <Tag icon={sm.icon} color={sm.color} style={{ fontSize: 12, padding: '2px 10px' }}>
+          {sm.label}{step.duration_seconds ? ` · ${fmtDur(step.duration_seconds)}` : ''}
+        </Tag>
+      </div>
+
+      {step.run_count > 0 && (
+        <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+          已运行 {step.run_count} 次{step.started_at ? ` · 最近: ${new Date(step.started_at).toLocaleString()}` : ''}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {step.status === 'running' ? (
+          <Button icon={<LoadingOutlined />} disabled>运行中…</Button>
+        ) : (
+          <>
+            {canRun && (
+              <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => handleRun(false)} loading={running}
+                style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: '#030d0a' }}>
+                {step.status === 'done' ? '重新运行' : '运行此步'}
+              </Button>
+            )}
+            {step.status === 'done' && (
+              <Popconfirm title="重跑将标记下游步骤为过时，是否继续？" onConfirm={() => handleRun(true)}>
+                <Button icon={<ReloadOutlined />} size="small">强制重跑</Button>
+              </Popconfirm>
+            )}
+          </>
+        )}
+        {dirty && <Button type="primary" ghost onClick={saveParams} loading={saving}>保存参数</Button>}
+        <Button size="small" onClick={handleReset} style={{ marginLeft: 'auto' }}>重置默认</Button>
+      </div>
+
+      {step.status === 'failed' && step.error_message && (
+        <div style={{ background: '#2a0a0a', border: '1px solid #5c1a1a', borderRadius: 6, padding: 12 }}>
+          <div style={{ color: '#ff7875', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>错误摘要</div>
+          <pre style={{ color: '#ffa39e', fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 150, overflow: 'auto', margin: 0 }}>
+            {step.error_message}
+          </pre>
+          {step.error_log_key && (
+            <a href={stepFileUrl(projectId, step.step, step.error_log_key)} download
+              style={{ display: 'block', marginTop: 8, fontSize: 12, color: '#ff7875' }}>
+              <DownloadOutlined /> 下载完整日志
+            </a>
+          )}
+        </div>
+      )}
+
+      <Divider style={{ margin: '4px 0' }} />
+
+      {step.param_schema.length > 0 && (
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 10 }}>参数配置</div>
+          <ParamEditor schema={step.param_schema} value={params} onChange={handleChange} expertMode={expertMode} recommendations={recs} />
+        </div>
+      )}
+
+      {step.outputs.length > 0 && (
+        <>
+          <Divider style={{ margin: '4px 0' }} />
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 8 }}>
+              输出文件 ({step.outputs.length})
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {step.outputs.map(f => (
+                <div key={f.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  background: 'var(--bg)', borderRadius: 4, padding: '6px 10px', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span style={{ color: 'var(--accent)', flexShrink: 0 }}>{FILE_ICON[f.file_type] ?? <FileOutlined />}</span>
+                    <span style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.filename}</span>
+                    <span style={{ fontSize: 11, color: 'var(--text-dim)', flexShrink: 0 }}>{fmtSize(f.size_bytes)}</span>
+                  </div>
+                  <a href={stepFileUrl(projectId, step.step, f.key)} download={f.filename}
+                    style={{ color: 'var(--text-dim)', flexShrink: 0, marginLeft: 8 }}><DownloadOutlined /></a>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {step.inputs.length > 0 && (
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 8 }}>输入文件</div>
+          {step.inputs.map(f => (
+            <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.6,
+              background: 'var(--bg)', borderRadius: 4, padding: '6px 10px', border: '1px solid var(--border)', marginBottom: 6 }}>
+              <FileOutlined style={{ color: 'var(--text-dim)' }} />
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{f.filename}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function ProgressPage() {
   const { id } = useParams<{ id: string }>()
-  const router = useRouter()
-  const { steps, logs, connected } = useProgress(id)
-  const [project, setProject] = useState<Project | null>(null)
+  const router  = useRouter()
+  const [project, setProject]       = useState<Project | null>(null)
+  const [steps, setSteps]           = useState<PipelineStep[]>([])
+  const [selected, setSelected]     = useState<number>(1)
+  const [expertMode, setExpertMode] = useState(false)
+  const [launching, setLaunching]   = useState(false)
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const { steps: liveEvents } = useProgress(id)
 
-  const fetchProject = useCallback(() => {
-    getProject(id).then(setProject).catch(() => {})
+  const refresh = useCallback(async () => {
+    try {
+      const [proj, ss] = await Promise.all([getProject(id), listSteps(id)])
+      setProject(proj); setSteps(ss)
+    } catch { /* ignore */ }
   }, [id])
 
-  useEffect(() => {
-    fetchProject()
-    // Poll every 10s for status updates
-    const interval = setInterval(fetchProject, 10000)
-    return () => clearInterval(interval)
-  }, [fetchProject])
+  useEffect(() => { refresh() }, [refresh])
 
   useEffect(() => {
-    if (project?.status === 'completed') {
-      setTimeout(() => router.push(`/projects/${id}/result`), 1500)
+    if (!Object.keys(liveEvents).length) return
+    setSteps(prev => prev.map(s => {
+      const ev = liveEvents[s.step]; if (!ev) return s
+      return { ...s,
+        status: ev.status === 'running' ? 'running' : ev.status === 'done' ? 'done' : ev.status === 'failed' ? 'failed' : s.status,
+        error_message: ev.status === 'failed' ? ev.message : s.error_message,
+      }
+    }))
+  }, [liveEvents])
+
+  useEffect(() => {
+    const running = steps.some(s => s.status === 'running')
+    if (running && !pollingRef.current) {
+      pollingRef.current = setInterval(refresh, 5000)
+    } else if (!running && pollingRef.current) {
+      clearInterval(pollingRef.current); pollingRef.current = null; refresh()
     }
-  }, [project?.status, id, router])
+    return () => { if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null } }
+  }, [steps, refresh])
 
-  const doneCount = Object.values(steps).filter(s => s.status === 'done').length
-  const totalPct  = Math.round(doneCount / 12 * 100)
-  const currentStep = Object.values(steps).find(s => s.status === 'running')
+  const handleRunAll = async () => {
+    setLaunching(true)
+    try { await runProject(id); message.success('全流程已启动'); setTimeout(refresh, 1000) }
+    catch (e: unknown) {
+      message.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '启动失败')
+    }
+    setLaunching(false)
+  }
+
+  const selectedStep  = steps.find(s => s.step === selected)
+  const isRunning     = steps.some(s => s.status === 'running')
+  const allDone       = steps.length > 0 && steps.every(s => ['done', 'skipped'].includes(s.status))
+  const overallStatus = isRunning ? 'running' : steps.some(s => s.status === 'failed') ? 'failed' : allDone ? 'done' : 'pending'
 
   return (
     <AuthGuard>
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '32px 40px' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32 }}>
-          <div>
-            <div style={{ fontFamily: 'Syne, sans-serif', fontSize: 22, fontWeight: 800, marginBottom: 6 }}>
-              {project?.name ?? '分析中...'}
-            </div>
-            {project?.grouping && (
-              <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>
-                <span style={{ color: '#f5a623', fontWeight: 600 }}>{project.grouping.disease_group}</span>
-                {' vs '}
-                <span style={{ color: '#00cfaa', fontWeight: 600 }}>{project.grouping.control_group}</span>
-                {' · '}{project.grouping.samples.length} 个样本
-              </div>
-            )}
-            {currentStep && (
-              <div style={{ marginTop: 8, fontSize: 12, color: '#4d88ff' }}>
-                正在执行: Step {currentStep.step} · {currentStep.step_name}
-              </div>
-            )}
-            {project?.status === 'completed' && (
-              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--accent)' }}>
-                ✓ 分析完成，正在跳转结果页...
-              </div>
-            )}
-            {project?.status === 'failed' && (
-              <div style={{ marginTop: 8, fontSize: 13, color: '#ff4f6d' }}>
-                ✗ 分析失败: {project.error_message}
-              </div>
-            )}
-          </div>
+      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)', overflow: 'hidden' }}>
 
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 36, fontWeight: 800, color: 'var(--accent)', lineHeight: 1 }}>
-              {totalPct}%
+        {/* 顶栏 */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          padding: '12px 24px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Button icon={<LeftOutlined />} size="small" onClick={() => router.push('/dashboard')}
+              style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }} />
+            <span style={{ fontWeight: 700, fontSize: 15 }}>{project?.name ?? '分析流程'}</span>
+            <Tag color={STATUS_META[overallStatus]?.color ?? '#555'}>{STATUS_META[overallStatus]?.label ?? ''}</Tag>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-dim)' }}>
+              <span>专家模式</span>
+              <Switch size="small" checked={expertMode} onChange={setExpertMode} />
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {doneCount}/12 步完成
-            </div>
-            <div style={{ fontSize: 11, color: connected ? 'var(--accent)' : 'var(--text-dim)', marginTop: 6 }}>
-              {connected ? '● 实时连接' : '○ 连接中...'}
-            </div>
+            {allDone && (
+              <Button onClick={() => router.push(`/projects/${id}/result`)}
+                style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontWeight: 600 }}>
+                查看报告
+              </Button>
+            )}
+            <Button type="primary" icon={<PlayCircleOutlined />} loading={launching}
+              disabled={isRunning} onClick={handleRunAll}>
+              {isRunning ? '运行中…' : '运行全流程'}
+            </Button>
           </div>
         </div>
 
-        <ProgressPanel steps={steps} logs={logs} />
+        {/* 未配置数据提示 */}
+        {project && !project.grouping && (
+          <div style={{ background: '#2a1a00', borderBottom: '1px solid #5c3a00',
+            padding: '10px 24px', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+            <WarningOutlined style={{ color: '#fa8c16', fontSize: 16 }} />
+            <span style={{ color: '#fa8c16', fontSize: 13 }}>
+              尚未上传样本数据和配置分组——请先完成项目设置后再运行分析
+            </span>
+            <Button size="small" icon={<UploadOutlined />}
+              onClick={() => router.push('/projects/new')}
+              style={{ marginLeft: 8, background: '#5c3a00', border: '1px solid #8c5a00', color: '#fa8c16' }}>
+              上传数据 / 新建项目
+            </Button>
+          </div>
+        )}
 
-        <div style={{ marginTop: 24 }}>
-          <Button onClick={() => router.push('/dashboard')}
-            style={{ color: 'var(--text-dim)', border: '1px solid var(--border)', background: 'transparent' }}>
-            ← 返回项目列表
-          </Button>
+        {/* 双栏 */}
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+
+          {/* 左栏 */}
+          <div style={{ width: 220, flexShrink: 0, background: 'var(--bg-panel)',
+            borderRight: '1px solid var(--border)', overflowY: 'auto', padding: '12px 0' }}>
+            {steps.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+            ) : steps.map(s => {
+              const sm = STATUS_META[s.status] ?? STATUS_META.pending
+              const active = s.step === selected
+              return (
+                <div key={s.step} onClick={() => setSelected(s.step)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px',
+                    cursor: 'pointer', background: active ? 'var(--bg)' : 'transparent',
+                    borderLeft: `2px solid ${active ? 'var(--accent)' : 'transparent'}`, transition: 'all 0.15s' }}>
+                  <span style={{ color: sm.color, fontSize: 14, flexShrink: 0 }}>{sm.icon}</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 12, fontWeight: active ? 600 : 400,
+                      color: active ? 'var(--text)' : 'var(--text-dim)',
+                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {s.step}. {s.name}
+                    </div>
+                    {s.stale && <div style={{ fontSize: 10, color: '#fa8c16' }}>上游已更新</div>}
+                    {s.duration_seconds != null && s.status === 'done' && (
+                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{fmtDur(s.duration_seconds)}</div>
+                    )}
+                  </div>
+                  {s.status === 'running' && <Badge status="processing" style={{ flexShrink: 0 }} />}
+                </div>
+              )
+            })}
+          </div>
+
+          {/* 右栏 */}
+          <div style={{ flex: 1, overflowY: 'auto', padding: 28 }}>
+            {selectedStep ? (
+              <StepDetail key={selectedStep.step} step={selectedStep}
+                projectId={id} expertMode={expertMode} onUpdated={refresh} />
+            ) : (
+              <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
+            )}
+          </div>
         </div>
+
       </div>
     </AuthGuard>
   )

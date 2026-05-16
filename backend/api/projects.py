@@ -18,6 +18,10 @@ class ProjectIn(BaseModel):
     name: str
     description: str = ""
 
+class StepSummary(BaseModel):
+    step: int
+    status: str
+
 class ProjectOut(BaseModel):
     id: str
     name: str
@@ -25,15 +29,26 @@ class ProjectOut(BaseModel):
     status: str
     grouping: Optional[GroupingConfig] = None
     created_at: str
+    steps_done: int = 0
+    steps_total: int = 0
+    steps: List[StepSummary] = []
+    result_url: Optional[str] = None
+    error_message: Optional[str] = None
 
 def _out(p: Project) -> ProjectOut:
+    steps_summary = [StepSummary(step=s.step, status=s.status) for s in p.steps]
     return ProjectOut(
         id=str(p.id),
         name=p.name,
         description=p.description,
         status=p.status,
         grouping=p.grouping,
-        created_at=p.created_at.isoformat()
+        created_at=p.created_at.isoformat(),
+        steps_done=sum(1 for s in p.steps if s.status == "done"),
+        steps_total=len(p.steps),
+        steps=steps_summary,
+        result_url=p.result_url,
+        error_message=p.error_message,
     )
 
 @router.post("", response_model=ProjectOut)
@@ -98,14 +113,3 @@ async def get_figure(project_id: str, filename: str):
         return FileResponse(str(fig_path))
     raise HTTPException(501, "OSS figure serving not implemented")
 
-from tasks.pipeline import pipeline_run
-
-@router.post("/{project_id}/run")
-async def run_project(project_id: str, user: User = Depends(get_current_user)):
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj or proj.user_id != user.id:
-        raise HTTPException(404, "Project not found")
-    if proj.status == "running":
-        raise HTTPException(400, "Project already running")
-    pipeline_run.apply_async(args=[project_id], queue="analysis")
-    return {"status": "queued", "project_id": project_id}

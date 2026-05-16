@@ -4,10 +4,9 @@ name: genflow
 x-backend-env: &backend-env
   env_file: ./backend/.env
 
-# ─── Named volume for analysis data (shared between API + workers) ─────────────
+# ─── Named volumes ────────────────────────────────────────────────────────────
 volumes:
   mongo_data:
-  analysis_data:
 
 services:
   # ── Infrastructure ────────────────────────────────────────────────────────────
@@ -46,7 +45,7 @@ services:
     <<: *backend-env
     volumes:
       - ./backend:/app
-      - analysis_data:/data/analysis
+      - ./data:/data/analysis
     depends_on:
       mongo:  { condition: service_healthy }
       redis:  { condition: service_healthy }
@@ -66,8 +65,8 @@ services:
     restart: unless-stopped
     <<: *backend-env
     volumes:
-      - analysis_data:/data/analysis
-      # Dev overrides — remove in production to use baked-in copies
+      - ./backend:/app          # live code reload (no rebuild for Python changes)
+      - ./data:/data/analysis   # shared analysis data (bind-mount host directory)
       - ./r_scripts:/r_scripts:ro
       - ./report_template:/report_template:ro
     depends_on:

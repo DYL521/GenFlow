@@ -50,19 +50,32 @@ export type Grouping   = {
   control_group: string | null
   disease_group: string | null
 }
-export type StepProgress = {
-  step: number; name: string; status: string
-  progress_pct: number; message: string
-  started_at?: string; finished_at?: string
+export type FileRef = {
+  key: string; filename: string; size_bytes: number; file_type: string
 }
+export type ParamSchema = {
+  key: string; label: string; type: 'int' | 'float' | 'bool' | 'str' | 'select'
+  desc: string; options?: string[]
+}
+export type PipelineStep = {
+  step: number; name: string
+  status: 'pending' | 'ready' | 'running' | 'done' | 'failed' | 'skipped'
+  params: Record<string, unknown>
+  inputs: FileRef[]; outputs: FileRef[]
+  error_message: string; error_log_key: string
+  started_at?: string; finished_at?: string
+  run_count: number; stale: boolean
+  param_schema: ParamSchema[]
+  duration_seconds?: number
+}
+export type StepSummary = { step: number; status: string }
 export type Project = {
   id: string; name: string; description: string
   status: 'pending' | 'running' | 'completed' | 'failed'
   grouping: Grouping | null
-  steps: StepProgress[]
-  result_url?: string
-  error_message?: string
-  created_at: string
+  steps: StepSummary[]
+  steps_done: number; steps_total: number
+  result_url?: string; error_message?: string; created_at: string
 }
 
 export const listProjects  = () => api.get<Project[]>('/api/projects').then(r => r.data)
@@ -71,8 +84,23 @@ export const createProject = (name: string, description = '') =>
   api.post<Project>('/api/projects', { name, description }).then(r => r.data)
 export const updateGrouping = (id: string, grouping: Grouping) =>
   api.patch(`/api/projects/${id}/grouping`, grouping).then(r => r.data)
+// Steps
+export const listSteps = (id: string) =>
+  api.get<{ steps: PipelineStep[] }>(`/api/projects/${id}/steps`).then(r => r.data.steps)
+export const getStep = (id: string, step: number) =>
+  api.get<PipelineStep>(`/api/projects/${id}/steps/${step}`).then(r => r.data)
+export const updateStepParams = (id: string, step: number, params: Record<string, unknown>) =>
+  api.patch(`/api/projects/${id}/steps/${step}/params`, { params }).then(r => r.data)
+export const resetStepParams = (id: string, step: number) =>
+  api.post(`/api/projects/${id}/steps/${step}/reset-params`).then(r => r.data)
+export const runStep = (id: string, step: number, force = false) =>
+  api.post(`/api/projects/${id}/steps/${step}/run`, { force }).then(r => r.data)
 export const runProject = (id: string) =>
   api.post(`/api/projects/${id}/run`).then(r => r.data)
+export const stepFileUrl = (id: string, step: number, key: string) =>
+  `/api/projects/${id}/steps/${step}/files/${key}`
+export const recommendParams = (id: string, step: number) =>
+  api.get<{ recommendations: Record<string, unknown>; source: string }>(`/api/projects/${id}/steps/${step}/recommend`).then(r => r.data)
 
 // Upload
 export const presignUpload = (project_id: string, sample_name: string, filename: string) =>
