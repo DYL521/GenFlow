@@ -1,6 +1,6 @@
 'use client'
-import { Input, Select, Button, Tag } from 'antd'
-import { PlusOutlined, DeleteOutlined } from '@ant-design/icons'
+import { Input, Select, Button, Tag, Tooltip } from 'antd'
+import { PlusOutlined, DeleteOutlined, StopOutlined } from '@ant-design/icons'
 import type { Grouping } from '@/lib/api'
 
 interface Props {
@@ -29,6 +29,14 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
     const samples = value.samples.map(s => s.sample_id === sampleId ? { ...s, group: groupName } : s)
     onChange({ ...value, samples })
   }
+
+  const excludeSample = (sampleId: string) => {
+    const samples = value.samples.map(s => s.sample_id === sampleId ? { ...s, group: '' } : s)
+    onChange({ ...value, samples })
+  }
+
+  const activeSamples  = value.samples.filter(s => s.group)
+  const excludedSamples = value.samples.filter(s => !s.group)
 
   return (
     <div>
@@ -64,38 +72,83 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
       {/* Sample assignment table */}
       {value.samples.length > 0 && (
         <div style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>样本分配</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>样本分配</div>
+            {excludedSamples.length > 0 && (
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                <StopOutlined style={{ marginRight: 4 }} />
+                {excludedSamples.length} 个样本已排除，不参与本次分析
+              </span>
+            )}
+          </div>
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px', padding: '10px 16px',
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px 80px', padding: '10px 16px',
                           borderBottom: '1px solid var(--border)', fontSize: 12,
                           color: 'var(--text-dim)', fontWeight: 600 }}>
-              <span>样本名称</span><span>分组</span>
+              <span>样本名称</span><span>分组</span><span>状态</span>
             </div>
-            {value.samples.map(s => (
-              <div key={s.sample_id} style={{ display: 'grid', gridTemplateColumns: '1fr 200px',
-                                              padding: '10px 16px', borderBottom: '1px solid var(--border)',
-                                              alignItems: 'center' }}>
-                <span style={{ fontSize: 13, fontFamily: 'monospace' }}>{s.name}</span>
-                <Select
-                  value={s.group || undefined}
-                  placeholder="选择分组"
-                  style={{ width: '100%' }}
-                  size="small"
-                  onChange={v => assignSample(s.sample_id, v)}
-                >
-                  {value.groups.map(g => (
-                    <Select.Option key={g.name} value={g.name}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: '50%',
-                                       background: g.color, display: 'inline-block' }} />
-                        {g.name}
-                      </span>
-                    </Select.Option>
-                  ))}
-                </Select>
-              </div>
-            ))}
+            {value.samples.map(s => {
+              const excluded = !s.group
+              const groupColor = value.groups.find(g => g.name === s.group)?.color
+              return (
+                <div key={s.sample_id} style={{
+                  display: 'grid', gridTemplateColumns: '1fr 200px 80px',
+                  padding: '10px 16px', borderBottom: '1px solid var(--border)',
+                  alignItems: 'center',
+                  opacity: excluded ? 0.5 : 1,
+                  background: excluded ? 'rgba(0,0,0,0.02)' : undefined,
+                  transition: 'opacity 0.2s',
+                }}>
+                  <span style={{
+                    fontSize: 13, fontFamily: 'monospace',
+                    textDecoration: excluded ? 'line-through' : undefined,
+                    color: excluded ? 'var(--text-dim)' : undefined,
+                  }}>
+                    {s.name}
+                  </span>
+                  <Select
+                    value={s.group || undefined}
+                    placeholder="选择分组"
+                    style={{ width: '100%' }}
+                    size="small"
+                    allowClear
+                    onClear={() => excludeSample(s.sample_id)}
+                    onChange={v => assignSample(s.sample_id, v)}
+                  >
+                    {value.groups.map(g => (
+                      <Select.Option key={g.name} value={g.name}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ width: 8, height: 8, borderRadius: '50%',
+                                         background: g.color, display: 'inline-block' }} />
+                          {g.name}
+                        </span>
+                      </Select.Option>
+                    ))}
+                  </Select>
+                  <div style={{ paddingLeft: 8 }}>
+                    {excluded ? (
+                      <Tooltip title="此样本将被排除在本次分析之外，可随时重新分配分组启用">
+                        <Tag icon={<StopOutlined />} color="default"
+                          style={{ fontSize: 10, cursor: 'help', margin: 0 }}>
+                          已排除
+                        </Tag>
+                      </Tooltip>
+                    ) : (
+                      <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
+                                     background: groupColor, verticalAlign: 'middle' }} />
+                    )}
+                  </div>
+                </div>
+              )
+            })}
           </div>
+          {excludedSamples.length > 0 && (
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-dim)',
+                          padding: '8px 12px', background: 'rgba(0,0,0,0.03)',
+                          borderRadius: 6, border: '1px solid var(--border)' }}>
+              💡 已排除的样本会保留在项目中，可在后续分析中重新分配分组并重跑流水线
+            </div>
+          )}
         </div>
       )}
 
@@ -127,13 +180,18 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
             </div>
           ) : null
         })}
-        {value.samples.filter(s => !s.group).length > 0 && (
+        {excludedSamples.length > 0 && (
           <div style={{ flex: 1, background: 'var(--border)', display: 'flex',
                         alignItems: 'center', justifyContent: 'center',
                         fontSize: 11, color: 'var(--text-dim)' }}>
-            未分配 ×{value.samples.filter(s => !s.group).length}
+            已排除 ×{excludedSamples.length}
           </div>
         )}
+      </div>
+
+      <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+        参与分析：{activeSamples.length} 个样本
+        {excludedSamples.length > 0 && `，已排除：${excludedSamples.length} 个`}
       </div>
     </div>
   )

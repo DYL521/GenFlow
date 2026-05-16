@@ -3,19 +3,20 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import {
   Button, Spin, Tag, Tooltip, Switch, Input, InputNumber,
-  Select, message, Popconfirm, Divider, Badge,
+  Select, message, Popconfirm, Divider, Badge, Drawer, Modal,
 } from 'antd'
 import {
   PlayCircleOutlined, ReloadOutlined, DownloadOutlined,
   FileOutlined, PictureOutlined, FileTextOutlined, TableOutlined,
   LeftOutlined, CheckCircleFilled, CloseCircleFilled,
   LoadingOutlined, ClockCircleOutlined, UploadOutlined, WarningOutlined,
+  DatabaseOutlined, DeleteOutlined, ExclamationCircleOutlined,
 } from '@ant-design/icons'
 import AuthGuard from '@/components/AuthGuard'
 import { useProgress } from '@/lib/useProgress'
 import {
   getProject, listSteps, updateStepParams, resetStepParams,
-  runStep, runProject, stepFileUrl, recommendParams,
+  runStep, runProject, stepFileUrl, recommendParams, deleteSample,
   type Project, type PipelineStep, type ParamSchema,
 } from '@/lib/api'
 
@@ -88,8 +89,9 @@ function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   )
 }
 
-function StepDetail({ step, projectId, expertMode, onUpdated }: {
+function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps, projectRunning }: {
   step: PipelineStep; projectId: string; expertMode: boolean; onUpdated: () => void
+  project: Project | null; allSteps: PipelineStep[]; projectRunning: boolean
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -109,8 +111,11 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
 
   const saveParams = async () => {
     setSaving(true)
-    try { await updateStepParams(projectId, step.step, params); setDirty(false); message.success('参数已保存') }
-    catch { message.error('保存失败') }
+    try {
+      await updateStepParams(projectId, step.step, params)
+      setDirty(false)
+      message.success(projectRunning ? '参数已保存（将在下次运行时生效）' : '参数已保存')
+    } catch { message.error('保存失败') }
     setSaving(false)
   }
 
@@ -123,6 +128,19 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
 
   const handleRun = async (force = false) => {
     if (dirty) { message.warning('请先保存参数'); return }
+    if (!force) {
+      if (!project?.grouping || project.grouping.samples.length === 0) {
+        message.error('请先上传样本数据并完成分组配置后再运行分析')
+        return
+      }
+      if (step.step > 1) {
+        const prev = allSteps.find(s => s.step === step.step - 1)
+        if (prev && !['done', 'skipped'].includes(prev.status)) {
+          message.error(`请先完成 Step ${step.step - 1}（${prev.name}）再运行此步`)
+          return
+        }
+      }
+    }
     setRunning(true)
     try { await runStep(projectId, step.step, force); message.success(`步骤 ${step.step} 已加入队列`); onUpdated() }
     catch (e: unknown) {
@@ -131,7 +149,8 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
     setRunning(false)
   }
 
-  const canRun = ['ready', 'failed', 'stale'].includes(step.status) || (step.status === 'pending' && step.step === 1)
+  const canRun = !projectRunning &&
+    (['ready', 'failed', 'stale'].includes(step.status) || (step.status === 'pending' && step.step === 1))
   const sm = STATUS_META[step.status] ?? STATUS_META.pending
 
   return (
@@ -155,6 +174,10 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {step.status === 'running' ? (
           <Button icon={<LoadingOutlined />} disabled>运行中…</Button>
+        ) : projectRunning ? (
+          <Tooltip title="流水线正在运行中，请等待当前步骤完成">
+            <Button icon={<LoadingOutlined spin />} disabled>流水线运行中</Button>
+          </Tooltip>
         ) : (
           <>
             {canRun && (
@@ -242,11 +265,13 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
 export default function ProgressPage() {
   const { id } = useParams<{ id: string }>()
   const router  = useRouter()
-  const [project, setProject]       = useState<Project | null>(null)
-  const [steps, setSteps]           = useState<PipelineStep[]>([])
-  const [selected, setSelected]     = useState<number>(1)
-  const [expertMode, setExpertMode] = useState(false)
-  const [launching, setLaunching]   = useState(false)
+  const [project, setProject]           = useState<Project | null>(null)
+  const [steps, setSteps]               = useState<PipelineStep[]>([])
+  const [selected, setSelected]         = useState<number>(1)
+  const [expertMode, setExpertMode]     = useState(false)
+  const [launching, setLaunching]       = useState(false)
+  const [sampleDrawer, setSampleDrawer] = useState(false)
+  const [deletingId, setDeletingId]     = useState<string | null>(null)
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const { steps: liveEvents } = useProgress(id)
 
@@ -280,7 +305,64 @@ export default function ProgressPage() {
     return () => { if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null } }
   }, [steps, refresh])
 
+  const handleDeleteSample = (sampleId: string, sampleName: string) => {
+    if (isRunning) {
+      message.warning('分析正在运行中，请等待完成后再删除样本')
+      return
+    }
+    const anyDone = steps.some(s => ['done', 'failed', 'stale'].includes(s.status))
+    const stepsDoneCount = steps.filter(s => s.status === 'done').length
+
+    const doDelete = async (resetSteps: boolean) => {
+      setDeletingId(sampleId)
+      try {
+        await deleteSample(id, sampleId, resetSteps)
+        message.success(`已删除样本 ${sampleName}`)
+        await refresh()
+      } catch {
+        message.error('删除失败，请重试')
+      } finally {
+        setDeletingId(null)
+      }
+    }
+
+    if (!anyDone) {
+      Modal.confirm({
+        title: `删除样本 "${sampleName}"`,
+        content: '将从项目中移除该样本的所有文件，此操作不可撤销。',
+        okText: '确认删除', cancelText: '取消',
+        okButtonProps: { danger: true },
+        onOk: () => doDelete(false),
+      })
+    } else {
+      Modal.confirm({
+        title: `删除样本 "${sampleName}"`,
+        icon: <ExclamationCircleOutlined style={{ color: '#fa8c16' }} />,
+        content: (
+          <div>
+            <p>已有 <strong>{stepsDoneCount}</strong> 个步骤运行完成，删除此样本后相关分析结果将不再准确。</p>
+            <p style={{ color: '#fa8c16', fontSize: 13 }}>建议同时重置所有步骤，以便重新运行完整分析。</p>
+          </div>
+        ),
+        okText: '删除并重置步骤', cancelText: '取消',
+        okButtonProps: { danger: true },
+        onOk: () => doDelete(true),
+        footer: (_, { OkBtn, CancelBtn }) => (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <CancelBtn />
+            <Button danger onClick={() => { Modal.destroyAll(); doDelete(false) }}>仅删除文件</Button>
+            <OkBtn />
+          </div>
+        ),
+      })
+    }
+  }
+
   const handleRunAll = async () => {
+    if (!project?.grouping || project.grouping.samples.length === 0) {
+      message.error('请先上传样本数据并完成分组配置后再运行分析')
+      return
+    }
     setLaunching(true)
     try { await runProject(id); message.success('全流程已启动'); setTimeout(refresh, 1000) }
     catch (e: unknown) {
@@ -312,6 +394,10 @@ export default function ProgressPage() {
               <span>专家模式</span>
               <Switch size="small" checked={expertMode} onChange={setExpertMode} />
             </div>
+            <Button icon={<DatabaseOutlined />} size="small" onClick={() => setSampleDrawer(true)}
+              style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
+              管理样本
+            </Button>
             {allDone && (
               <Button onClick={() => router.push(`/projects/${id}/result`)}
                 style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontWeight: 600 }}>
@@ -379,7 +465,8 @@ export default function ProgressPage() {
           <div style={{ flex: 1, overflowY: 'auto', padding: 28 }}>
             {selectedStep ? (
               <StepDetail key={selectedStep.step} step={selectedStep}
-                projectId={id} expertMode={expertMode} onUpdated={refresh} />
+                projectId={id} expertMode={expertMode} onUpdated={refresh}
+                project={project} allSteps={steps} projectRunning={isRunning} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}
@@ -387,6 +474,68 @@ export default function ProgressPage() {
         </div>
 
       </div>
+
+      {/* 管理样本抽屉 */}
+      <Drawer
+        title="管理样本"
+        open={sampleDrawer}
+        onClose={() => setSampleDrawer(false)}
+        width={420}
+        styles={{ body: { padding: '16px 24px' } }}
+      >
+        {isRunning && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 10,
+            background: 'rgba(250,140,22,0.1)', border: '1px solid rgba(250,140,22,0.35)',
+            borderRadius: 8, padding: '10px 14px', marginBottom: 16,
+          }}>
+            <LoadingOutlined spin style={{ color: '#fa8c16', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, color: '#fa8c16' }}>
+              分析正在运行中，完成后才能删除样本
+            </span>
+          </div>
+        )}
+        {(!project?.grouping || project.grouping.samples.length === 0) ? (
+          <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-dim)', fontSize: 13 }}>
+            暂无样本数据
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
+              共 {project.grouping.samples.length} 个样本
+            </div>
+            {project.grouping.samples.map(s => (
+              <div key={s.sample_id} style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: '10px 14px', background: 'var(--bg-card)',
+                border: '1px solid var(--border)', borderRadius: 8,
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {s.name}
+                  </div>
+                  {s.group && (
+                    <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
+                      分组：{s.group}
+                    </div>
+                  )}
+                </div>
+                <Tooltip title={isRunning ? '分析运行中，无法删除' : undefined}>
+                  <Button
+                    danger size="small" icon={<DeleteOutlined />}
+                    disabled={isRunning}
+                    loading={deletingId === s.sample_id}
+                    onClick={() => handleDeleteSample(s.sample_id, s.name)}
+                    style={{ flexShrink: 0 }}
+                  >
+                    删除
+                  </Button>
+                </Tooltip>
+              </div>
+            ))}
+          </div>
+        )}
+      </Drawer>
     </AuthGuard>
   )
 }

@@ -238,7 +238,11 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
     if step:
         defaults.update(step.params)
     if proj.grouping:
-        defaults["grouping"] = proj.grouping.model_dump()
+        g = proj.grouping.model_dump()
+        all_samples = g.get("samples", [])
+        g["samples"] = [s for s in all_samples if s.get("group")]
+        g["excluded_samples"] = [s for s in all_samples if not s.get("group")]
+        defaults["grouping"] = g
     if step_num == 12 and not defaults.get("title"):
         defaults["title"] = proj.name
     mongo.close()

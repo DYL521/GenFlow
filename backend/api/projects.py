@@ -78,6 +78,8 @@ async def update_grouping(
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj or proj.user_id != user.id:
         raise HTTPException(status_code=404, detail="Project not found")
+    if proj.status == "running":
+        raise HTTPException(400, "分析正在运行中，请等待完成后再修改分组配置")
     proj.grouping = body
     await proj.save()
     return {"id": str(proj.id), "grouping": proj.grouping}
@@ -115,6 +117,47 @@ async def get_report_pdf(project_id: str):
             headers={"Content-Disposition": f'attachment; filename="{fname}"'},
         )
     raise HTTPException(501, "OSS PDF serving not implemented here")
+
+@router.delete("/{project_id}/samples/{sample_id}")
+async def delete_sample(
+    project_id: str, sample_id: str,
+    reset_steps: bool = False,
+    user: User = Depends(get_current_user)
+):
+    import shutil
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj or proj.user_id != user.id:
+        raise HTTPException(404, "Project not found")
+    if not proj.grouping:
+        raise HTTPException(404, "Sample not found")
+    sample = next((s for s in proj.grouping.samples if s.sample_id == sample_id), None)
+    if not sample:
+        raise HTTPException(404, "Sample not found")
+
+    if proj.status == "running":
+        raise HTTPException(400, "分析正在运行中，请等待完成后再删除样本")
+    if settings.local_storage_root and sample.oss_prefix:
+        sample_dir = Path(settings.local_storage_root) / sample.oss_prefix.rstrip('/')
+        if sample_dir.exists():
+            shutil.rmtree(str(sample_dir), ignore_errors=True)
+
+    proj.grouping.samples = [s for s in proj.grouping.samples if s.sample_id != sample_id]
+
+    if reset_steps and proj.steps:
+        for s in proj.steps:
+            if s.status in ("done", "failed", "stale"):
+                s.status = "pending"
+                s.stale = False
+                s.run_count = 0
+                s.started_at = None
+                s.finished_at = None
+                s.error_message = ""
+                s.error_log_key = ""
+                s.outputs = []
+        proj.status = "idle"
+
+    await proj.save()
+    return {"status": "deleted", "sample_id": sample_id}
 
 @router.get("/{project_id}/figures/{filename}")
 async def get_figure(project_id: str, filename: str):

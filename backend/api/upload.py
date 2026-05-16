@@ -2,6 +2,7 @@ import hmac
 import hashlib
 import base64
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel
@@ -42,7 +43,8 @@ async def presign(body: PresignIn, user: User = Depends(get_current_user)):
 
     if settings.local_storage_root and not settings.oss_access_key_id:
         sig = _sign_key(key)
-        return {"upload_url": f"/api/upload/local?key={key}&sig={sig}", "oss_key": key}
+        encoded_key = quote(key, safe='/')
+        return {"upload_url": f"/api/upload/local?key={encoded_key}&sig={sig}", "oss_key": key}
 
     url = oss_client.presign_put(key)
     return {"upload_url": url, "oss_key": key}

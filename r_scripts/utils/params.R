@@ -1,5 +1,7 @@
 suppressPackageStartupMessages(library(jsonlite))
 
+`%||%` <- function(x, y) if (!is.null(x)) x else y
+
 parse_args <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   result <- list()

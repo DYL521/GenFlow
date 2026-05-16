@@ -2,10 +2,11 @@
 
 ```{r}
 #| output: asis
+n_excluded <- if (!is.null(stats$n_excluded) && stats$n_excluded > 0) stats$n_excluded else 0
 cat(sprintf('
 <div class="stat-cards">
   <div class="stat-card green"><div class="value">%s</div><div class="label">总细胞数</div></div>
-  <div class="stat-card blue"><div class="value">%s</div><div class="label">样本数</div></div>
+  <div class="stat-card blue"><div class="value">%s</div><div class="label">参与分析样本数</div></div>
   <div class="stat-card orange"><div class="value">%s</div><div class="label">对照组</div></div>
   <div class="stat-card red"><div class="value">%s</div><div class="label">疾病组</div></div>
 </div>
@@ -15,25 +16,50 @@ cat(sprintf('
   params$control_group,
   params$disease_group
 ))
+if (n_excluded > 0) {
+  cat(sprintf(
+    '<div class="excluded-notice">⚠ 本次分析排除了 <strong>%d</strong> 个样本（未分配分组），详见下方样本明细表。</div>\n',
+    n_excluded
+  ))
+}
 ```
 
-### 样本信息
+### 样本明细
 
 ```{r}
+#| output: asis
 p <- tbl_path("01_sample_info")
 if (file.exists(p)) {
-  tbl("01_sample_info", caption = "样本分组明细")
-} else {
-  if (!is.null(stats$samples) && length(stats$samples) > 0) {
-    df <- as.data.frame(stats$samples)
-    if (is_pdf_output()) {
-      knitr::kable(df, caption = "样本分组明细", format = "pipe")
-    } else {
-      DT::datatable(df, rownames = FALSE,
-        options = list(pageLength = 25, dom = "t"))
-    }
+  df <- read.csv(p, check.names = FALSE, encoding = "UTF-8")
+  # 高亮排除样本行
+  if (requireNamespace("DT", quietly = TRUE)) {
+    DT::datatable(
+      df, rownames = FALSE, caption = "样本分组明细（含已排除样本）",
+      options = list(pageLength = 50, dom = "t"),
+      class = "compact stripe"
+    ) |>
+      DT::formatStyle(
+        "状态",
+        target = "row",
+        backgroundColor = DT::styleEqual("已排除", "rgba(0,0,0,0.04)"),
+        color            = DT::styleEqual("已排除", "#999"),
+        textDecoration   = DT::styleEqual("已排除", "line-through")
+      )
   } else {
-    if (is_pdf_output()) cat("\n> 样本信息暂无\n\n") else cat('<div class="fig-missing">样本信息暂无</div>\n')
+    knitr::kable(df, caption = "样本分组明细（含已排除样本）")
   }
+} else if (!is.null(stats$samples) && length(stats$samples) > 0) {
+  active_df <- do.call(rbind, lapply(stats$samples, function(s)
+    data.frame(样本名称=s$name, 分组=s$group,
+               细胞数=format(s$cells, big.mark=","), 状态="参与分析",
+               stringsAsFactors=FALSE)))
+  excl_df <- if (!is.null(stats$excluded_samples) && length(stats$excluded_samples) > 0) {
+    do.call(rbind, lapply(stats$excluded_samples, function(s)
+      data.frame(样本名称=s$name, 分组="—", 细胞数="—", 状态="已排除",
+                 stringsAsFactors=FALSE)))
+  } else NULL
+  knitr::kable(rbind(active_df, excl_df), caption = "样本分组明细")
+} else {
+  cat('<div class="fig-missing">样本信息暂无</div>\n')
 }
 ```

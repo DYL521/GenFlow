@@ -76,18 +76,53 @@ tryCatch({
                     add.cell.ids = names(seurat_list))
   }
 
+  excluded <- grouping$excluded_samples %||% list()
+
   # Basic stats
   stats <- list(
-    total_cells  = ncol(merged),
-    total_genes  = nrow(merged),
-    n_samples    = length(seurat_list),
-    samples      = lapply(seurat_list, function(s) list(
+    total_cells     = ncol(merged),
+    total_genes     = nrow(merged),
+    n_samples       = length(seurat_list),
+    n_excluded      = length(excluded),
+    samples         = lapply(seurat_list, function(s) list(
       name  = unique(s$sample),
-      cells = ncol(s)
+      group = unique(s$group),
+      cells = ncol(s),
+      used  = TRUE
+    )),
+    excluded_samples = lapply(excluded, function(s) list(
+      name  = s$name,
+      group = "",
+      cells = NA,
+      used  = FALSE
     ))
   )
 
-  log_step(STEP, STEP_NAME, 95, "Saving merged object and stats...")
+  log_step(STEP, STEP_NAME, 93, "Writing sample info table...")
+  # Build sample_info CSV (used + excluded) for report
+  active_df <- do.call(rbind, lapply(seurat_list, function(s) data.frame(
+    样本名称 = unique(s$sample),
+    分组     = unique(s$group),
+    细胞数   = ncol(s),
+    状态     = "参与分析",
+    stringsAsFactors = FALSE
+  )))
+  excluded_df <- if (length(excluded) > 0) {
+    do.call(rbind, lapply(excluded, function(s) data.frame(
+      样本名称 = s$name,
+      分组     = "—",
+      细胞数   = NA_integer_,
+      状态     = "已排除",
+      stringsAsFactors = FALSE
+    )))
+  } else NULL
+  sample_info <- rbind(active_df, excluded_df)
+  si_tmp <- file.path(tempdir(), "01_sample_info.csv")
+  write.csv(sample_info, si_tmp, row.names = FALSE, fileEncoding = "UTF-8")
+  oss_upload(si_tmp, sprintf("projects/%s/results/01_sample_info.csv", pid))
+  file.remove(si_tmp)
+
+  log_step(STEP, STEP_NAME, 97, "Saving merged object and stats...")
   save_seurat(merged, pid, "01_parsed.rds")
 
   stats_tmp <- file.path(tempdir(), "parse_stats.json")
@@ -95,7 +130,11 @@ tryCatch({
   oss_upload(stats_tmp, sprintf("projects/%s/results/parse_stats.json", pid))
   file.remove(stats_tmp)
 
-  log_done(STEP, STEP_NAME, sprintf("Loaded %d cells from %d samples.", stats$total_cells, stats$n_samples))
+  log_done(STEP, STEP_NAME, sprintf(
+    "Loaded %d cells from %d samples%s.",
+    stats$total_cells, stats$n_samples,
+    if (length(excluded) > 0) sprintf("（排除 %d 个样本）", length(excluded)) else ""
+  ))
 }, error = function(e) {
   log_error(STEP, STEP_NAME, conditionMessage(e))
   quit(status = 1)

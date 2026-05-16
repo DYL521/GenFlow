@@ -5,10 +5,9 @@ import { Steps, Button, Input, Form, message, Spin } from 'antd'
 import AuthGuard from '@/components/AuthGuard'
 import FileUploadZone from '@/components/FileUploadZone'
 import SampleGroupingTable from '@/components/SampleGroupingTable'
-import StepParamAccordion, { DEFAULT_STEP_PARAMS, type StepParams } from '@/components/StepParamAccordion'
-import { createProject, updateGrouping, updateStepParams, runProject, type Grouping } from '@/lib/api'
+import StepParamAccordion, { DEFAULT_STEP_PARAMS, validateParams, type StepParams } from '@/components/StepParamAccordion'
+import { createProject, getProject, updateGrouping, updateStepParams, runProject, type Grouping } from '@/lib/api'
 import dayjs from 'dayjs'
-
 
 const PIPELINE_STEPS = [
   { num: 1,  name: '数据解析',       tag: 'core' },
@@ -32,31 +31,66 @@ const TAG_STYLE: Record<string, { bg: string; color: string }> = {
   out:  { bg: 'rgba(0,207,170,0.15)',   color: '#00cfaa' },
 }
 
+const EMPTY_GROUPING: Grouping = {
+  groups: [{ name: 'Normal', color: '#00cfaa' }, { name: 'Cirrhosis', color: '#f5a623' }],
+  samples: [], control_group: 'Normal', disease_group: 'Cirrhosis',
+}
+
 export default function NewProjectPage() {
   const router = useRouter()
-  const [step, setStep] = useState(0)
-  const [projectId, setProjectId] = useState<string | null>(null)
+  const [step, setStep]             = useState(0)
+  const [projectId, setProjectId]   = useState<string | null>(null)
   const [projectName, setProjectName] = useState(`分析-${dayjs().format('YYYYMMDD-HHmm')}`)
   const [initializing, setInitializing] = useState(true)
   const initialized = useRef(false)
-  const [grouping, setGrouping] = useState<Grouping>({
-    groups: [{ name: 'Normal', color: '#00cfaa' }, { name: 'Cirrhosis', color: '#f5a623' }],
-    samples: [], control_group: 'Normal', disease_group: 'Cirrhosis',
-  })
+  const [grouping, setGrouping]     = useState<Grouping>(EMPTY_GROUPING)
+  const [existingSamples, setExistingSamples] = useState<{ name: string; sampleId: string }[]>([])
   const [stepParams, setStepParams] = useState<StepParams>(DEFAULT_STEP_PARAMS)
   const [submitting, setSubmitting] = useState(false)
 
-  // Auto-create project on mount so upload zone is immediately available
   useEffect(() => {
     if (initialized.current) return
     initialized.current = true
+
+    const params = new URLSearchParams(window.location.search)
+    const existingId = params.get('id')
+
+    if (existingId) {
+      // Resume an existing in-progress project
+      getProject(existingId)
+        .then(proj => {
+          setProjectId(proj.id)
+          setProjectName(proj.name)
+          if (proj.grouping && proj.grouping.samples.length > 0) {
+            setGrouping(proj.grouping)
+            setExistingSamples(
+              proj.grouping.samples.map(s => ({ name: s.name, sampleId: s.sample_id }))
+            )
+          }
+        })
+        .catch(() => {
+          // Project gone or access denied — start fresh
+          message.warning('原项目不可访问，已新建项目')
+          startFresh()
+        })
+        .finally(() => setInitializing(false))
+    } else {
+      startFresh()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startFresh = () => {
     const name = `分析-${dayjs().format('YYYYMMDD-HHmm')}`
     setProjectName(name)
     createProject(name)
-      .then(proj => { setProjectId(proj.id) })
+      .then(proj => {
+        setProjectId(proj.id)
+        // Write ID into URL so refresh restores state
+        window.history.replaceState(null, '', `/projects/new?id=${proj.id}`)
+      })
       .catch(() => message.error('初始化项目失败，请刷新重试'))
       .finally(() => setInitializing(false))
-  }, [])
+  }
 
   const handleSampleUploaded = (name: string, id: string) => {
     setGrouping(prev => {
@@ -66,7 +100,6 @@ export default function NewProjectPage() {
     })
   }
 
-  // Update project name (debounce via blur)
   const handleNameBlur = async () => {
     if (!projectId || !projectName.trim()) return
     try {
@@ -85,11 +118,13 @@ export default function NewProjectPage() {
 
   const saveGroupingAndNext = async () => {
     if (!projectId) return
-    const unassigned = grouping.samples.filter(s => !s.group).length
-    if (unassigned > 0) { message.error(`还有 ${unassigned} 个样本未分配分组`); return }
+    const activeSamples = grouping.samples.filter(s => s.group)
+    const excludedCount = grouping.samples.length - activeSamples.length
+    if (activeSamples.length === 0) { message.error('至少需要为一个样本分配分组'); return }
     if (!grouping.control_group || !grouping.disease_group) {
       message.error('请设置比较方向（对照组 vs 疾病组）'); return
     }
+    if (excludedCount > 0) message.info(`${excludedCount} 个样本已排除，将不参与本次分析`)
     setSubmitting(true)
     try {
       await updateGrouping(projectId, grouping)
@@ -98,8 +133,20 @@ export default function NewProjectPage() {
     finally { setSubmitting(false) }
   }
 
+  const goToConfirm = () => {
+    const issues = validateParams(stepParams)
+    const errCount = Object.values(issues).reduce((n, arr) => n + arr.filter(i => i.level === 'error').length, 0)
+    if (errCount > 0) { message.error(`参数存在 ${errCount} 个错误，请修正后再继续`); return }
+    setStep(3)
+  }
+
   const startAnalysis = async () => {
     if (!projectId) return
+    const activeSamples = grouping.samples.filter(s => s.group)
+    if (activeSamples.length === 0) { message.error('至少需要为一个样本分配分组'); return }
+    if (!grouping.control_group || !grouping.disease_group) {
+      message.error('请设置比较方向（对照组 vs 疾病组）'); return
+    }
     setSubmitting(true)
     try {
       const STEP_KEY_MAP: Record<string, number> = {
@@ -148,7 +195,14 @@ export default function NewProjectPage() {
                   <div style={{ marginTop: 12 }}>正在初始化项目…</div>
                 </div>
               ) : projectId ? (
-                <FileUploadZone projectId={projectId} onUploaded={handleSampleUploaded} />
+                <FileUploadZone
+                  projectId={projectId}
+                  existingSamples={existingSamples}
+                  onUploaded={handleSampleUploaded}
+                  onRemoved={sampleId => setGrouping(prev => ({
+                    ...prev, samples: prev.samples.filter(s => s.sample_id !== sampleId)
+                  }))}
+                />
               ) : (
                 <div style={{ textAlign: 'center', padding: 48, border: '2px dashed var(--border)',
                               borderRadius: 12, color: 'var(--text-dim)', fontSize: 14 }}>
@@ -194,7 +248,7 @@ export default function NewProjectPage() {
                 <Button onClick={() => setStep(1)} style={{ color: 'var(--text-dim)' }}>上一步</Button>
                 <Button type="primary"
                   style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontWeight: 600 }}
-                  onClick={() => setStep(3)}>
+                  onClick={goToConfirm}>
                   下一步
                 </Button>
               </div>
@@ -235,7 +289,15 @@ export default function NewProjectPage() {
                   <strong style={{ color: '#f5a623' }}>{grouping.disease_group}</strong>
                   {' '}vs{' '}
                   <strong style={{ color: '#00cfaa' }}>{grouping.control_group}</strong>
-                  {' · '}{grouping.samples.length} 个样本
+                  {' · '}
+                  <span style={{ color: 'var(--accent)' }}>
+                    {grouping.samples.filter(s => s.group).length} 个样本参与分析
+                  </span>
+                  {grouping.samples.filter(s => !s.group).length > 0 && (
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>
+                      （{grouping.samples.filter(s => !s.group).length} 个已排除）
+                    </span>
+                  )}
                 </div>
                 <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-dim)' }}>
                   标准化: {stepParams.step3.norm_method} · 分辨率: {stepParams.step5.resolution}
