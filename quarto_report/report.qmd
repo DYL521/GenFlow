@@ -36,6 +36,11 @@ execute:
 
 ```{r setup, include=FALSE}
 library(jsonlite)
+# Use png device — avoids X11/Cairo dependency on headless macOS/Linux
+options(bitmapType = "cairo")
+if (.Platform$OS.type == "unix" && Sys.info()["sysname"] == "Darwin") {
+  options(bitmapType = "quartz")
+}
 source(file.path(dirname(knitr::current_input(dir = TRUE)), "R/utils.R"))
 stats <- load_stats()
 ```
