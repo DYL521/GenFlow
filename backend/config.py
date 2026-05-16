@@ -29,6 +29,11 @@ class Settings(BaseSettings):
 
     local_storage_root: str = ""
 
+    # Upload limits
+    max_file_size_gb: int = 5
+    max_samples_per_project: int = 50
+    max_files_per_upload: int = 300
+
     def get_cors_origins(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 

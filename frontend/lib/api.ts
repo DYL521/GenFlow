@@ -116,3 +116,11 @@ export const uploadComplete = (
 
 export const deleteSample = (projectId: string, sampleId: string, resetSteps = false) =>
   api.delete(`/api/projects/${projectId}/samples/${sampleId}`, { params: { reset_steps: resetSteps } }).then(r => r.data)
+
+export type SystemConfig = {
+  max_file_size_gb: number
+  max_samples_per_project: number
+  max_files_per_upload: number
+}
+export const getSystemConfig = () =>
+  api.get<SystemConfig>('/api/admin/config').then(r => r.data)

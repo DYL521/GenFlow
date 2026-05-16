@@ -32,9 +32,11 @@ from api.projects import router as projects_router
 from api.upload import router as upload_router
 from api.ws import router as ws_router
 from api.steps import router as steps_router
+from api.admin import router as admin_router
 
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
 app.include_router(steps_router, prefix="/api/projects", tags=["steps"])
 app.include_router(upload_router, prefix="/api/upload", tags=["upload"])
 app.include_router(ws_router, tags=["ws"])
+app.include_router(admin_router, prefix="/api/admin", tags=["admin"])

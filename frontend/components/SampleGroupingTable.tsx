@@ -1,5 +1,6 @@
 'use client'
-import { Input, Select, Button, Tag, Tooltip } from 'antd'
+import { useState } from 'react'
+import { Input, Select, Button, Tag, Tooltip, Checkbox } from 'antd'
 import { PlusOutlined, DeleteOutlined, StopOutlined } from '@ant-design/icons'
 import type { Grouping } from '@/lib/api'
 
@@ -11,6 +12,9 @@ interface Props {
 const PRESET_COLORS = ['#00cfaa', '#f5a623', '#4d88ff', '#ff4f6d', '#a855f7', '#f97316']
 
 export default function SampleGroupingTable({ value, onChange }: Props) {
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchGroup, setBatchGroup] = useState<string>('')
+
   const update = (patch: Partial<Grouping>) => onChange({ ...value, ...patch })
 
   const addGroup = () => {
@@ -35,7 +39,44 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
     onChange({ ...value, samples })
   }
 
-  const activeSamples  = value.samples.filter(s => s.group)
+  const toggleSelect = (sampleId: string) => {
+    setSelected(prev => {
+      const n = new Set(prev)
+      if (n.has(sampleId)) { n.delete(sampleId) } else { n.add(sampleId) }
+      return n
+    })
+  }
+
+  const allSelected = value.samples.length > 0 && value.samples.every(s => selected.has(s.sample_id))
+  const someSelected = value.samples.some(s => selected.has(s.sample_id))
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelected(new Set())
+    } else {
+      setSelected(new Set(value.samples.map(s => s.sample_id)))
+    }
+  }
+
+  const assignBatch = () => {
+    if (!batchGroup) return
+    const samples = value.samples.map(s =>
+      selected.has(s.sample_id) ? { ...s, group: batchGroup } : s
+    )
+    onChange({ ...value, samples })
+    setSelected(new Set())
+    setBatchGroup('')
+  }
+
+  const excludeBatch = () => {
+    const samples = value.samples.map(s =>
+      selected.has(s.sample_id) ? { ...s, group: '' } : s
+    )
+    onChange({ ...value, samples })
+    setSelected(new Set())
+  }
+
+  const activeSamples   = value.samples.filter(s => s.group)
   const excludedSamples = value.samples.filter(s => !s.group)
 
   return (
@@ -81,29 +122,79 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
               </span>
             )}
           </div>
+
+          {/* Batch action bar */}
+          {someSelected && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8,
+                          padding: '8px 12px', background: 'var(--bg-card)',
+                          border: '1px solid var(--accent)', borderRadius: 8 }}>
+              <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, minWidth: 60 }}>
+                已选 {selected.size} 个
+              </span>
+              <Select
+                value={batchGroup || undefined}
+                placeholder="选择目标分组"
+                size="small"
+                style={{ width: 160 }}
+                onChange={v => setBatchGroup(v)}
+              >
+                {value.groups.map(g => (
+                  <Select.Option key={g.name} value={g.name}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%',
+                                     background: g.color, display: 'inline-block' }} />
+                      {g.name}
+                    </span>
+                  </Select.Option>
+                ))}
+              </Select>
+              <Button type="primary" size="small" disabled={!batchGroup} onClick={assignBatch}
+                style={{ background: batchGroup ? 'var(--accent)' : undefined,
+                         border: 'none', color: batchGroup ? '#030d0a' : undefined, fontWeight: 600 }}>
+                批量分配
+              </Button>
+              <Button size="small" danger onClick={excludeBatch}>
+                批量排除
+              </Button>
+              <Button size="small" onClick={() => setSelected(new Set())}
+                style={{ marginLeft: 'auto', color: 'var(--text-dim)' }}>
+                取消选择
+              </Button>
+            </div>
+          )}
+
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px 80px', padding: '10px 16px',
+            {/* Header */}
+            <div style={{ display: 'grid', gridTemplateColumns: '40px 1fr 200px 80px', padding: '10px 16px',
                           borderBottom: '1px solid var(--border)', fontSize: 12,
-                          color: 'var(--text-dim)', fontWeight: 600 }}>
+                          color: 'var(--text-dim)', fontWeight: 600, alignItems: 'center' }}>
+              <Checkbox
+                indeterminate={someSelected && !allSelected}
+                checked={allSelected}
+                onChange={toggleSelectAll}
+              />
               <span>样本名称</span><span>分组</span><span>状态</span>
             </div>
             {value.samples.map(s => {
               const excluded = !s.group
               const groupColor = value.groups.find(g => g.name === s.group)?.color
+              const isSelected = selected.has(s.sample_id)
               return (
                 <div key={s.sample_id} style={{
-                  display: 'grid', gridTemplateColumns: '1fr 200px 80px',
+                  display: 'grid', gridTemplateColumns: '40px 1fr 200px 80px',
                   padding: '10px 16px', borderBottom: '1px solid var(--border)',
                   alignItems: 'center',
-                  opacity: excluded ? 0.5 : 1,
-                  background: excluded ? 'rgba(0,0,0,0.02)' : undefined,
-                  transition: 'opacity 0.2s',
+                  opacity: excluded ? 0.6 : 1,
+                  background: isSelected ? 'rgba(0,207,170,0.06)' : excluded ? 'rgba(0,0,0,0.02)' : undefined,
+                  transition: 'background 0.15s, opacity 0.2s',
                 }}>
+                  <Checkbox checked={isSelected} onChange={() => toggleSelect(s.sample_id)} />
                   <span style={{
                     fontSize: 13, fontFamily: 'monospace',
                     textDecoration: excluded ? 'line-through' : undefined,
                     color: excluded ? 'var(--text-dim)' : undefined,
-                  }}>
+                    cursor: 'pointer',
+                  }} onClick={() => toggleSelect(s.sample_id)}>
                     {s.name}
                   </span>
                   <Select
