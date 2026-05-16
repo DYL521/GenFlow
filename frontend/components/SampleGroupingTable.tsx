@@ -1,7 +1,7 @@
 'use client'
-import { useState } from 'react'
-import { Input, Select, Button, Tag, Tooltip, Checkbox } from 'antd'
-import { PlusOutlined, DeleteOutlined, StopOutlined } from '@ant-design/icons'
+import { useEffect, useState } from 'react'
+import { Input, Select, Button, Tag, Tooltip, Checkbox, message } from 'antd'
+import { PlusOutlined, DeleteOutlined, StopOutlined, SearchOutlined, LockOutlined } from '@ant-design/icons'
 import type { Grouping } from '@/lib/api'
 
 interface Props {
@@ -14,12 +14,45 @@ const PRESET_COLORS = ['#00cfaa', '#f5a623', '#4d88ff', '#ff4f6d', '#a855f7', '#
 export default function SampleGroupingTable({ value, onChange }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [batchGroup, setBatchGroup] = useState<string>('')
+  const [search, setSearch] = useState('')
 
   const update = (patch: Partial<Grouping>) => onChange({ ...value, ...patch })
+
+  // ── Auto-default & keep comparison direction valid ────────────────────────
+  // Whenever the group list (or names) change, ensure disease_group and
+  // control_group are (a) actual existing group names and (b) distinct,
+  // defaulting each to "the next available group".
+  const groupNamesKey = value.groups.map(g => g.name).join('|')
+  useEffect(() => {
+    const names = value.groups.map(g => g.name)
+    if (names.length < 2) return
+    let disease = value.disease_group ?? ''
+    let control = value.control_group ?? ''
+    if (!names.includes(disease)) disease = names[0]
+    if (!names.includes(control) || control === disease) {
+      control = names.find(n => n !== disease) ?? ''
+    }
+    if (disease !== value.disease_group || control !== value.control_group) {
+      onChange({ ...value, disease_group: disease, control_group: control })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupNamesKey])
 
   const addGroup = () => {
     const color = PRESET_COLORS[value.groups.length % PRESET_COLORS.length]
     update({ groups: [...value.groups, { name: `Group ${value.groups.length + 1}`, color }] })
+  }
+
+  const renameGroup = (i: number, newName: string) => {
+    const oldName = value.groups[i].name
+    const groups = [...value.groups]
+    groups[i] = { ...groups[i], name: newName }
+    // Migrate sample assignments and comparison-direction refs from oldName → newName
+    const samples = value.samples.map(s => s.group === oldName ? { ...s, group: newName } : s)
+    const patch: Partial<Grouping> = { groups, samples }
+    if (value.disease_group === oldName) patch.disease_group = newName
+    if (value.control_group === oldName) patch.control_group = newName
+    onChange({ ...value, ...patch })
   }
 
   const delGroup = (i: number) => {
@@ -39,7 +72,8 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
     onChange({ ...value, samples })
   }
 
-  const toggleSelect = (sampleId: string) => {
+  const toggleSelect = (sampleId: string, isAssigned: boolean) => {
+    if (isAssigned) return  // ← 已分配的不可勾选
     setSelected(prev => {
       const n = new Set(prev)
       if (n.has(sampleId)) { n.delete(sampleId) } else { n.add(sampleId) }
@@ -47,33 +81,53 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
     })
   }
 
-  const allSelected = value.samples.length > 0 && value.samples.every(s => selected.has(s.sample_id))
-  const someSelected = value.samples.some(s => selected.has(s.sample_id))
+  // ── Search / filtering ────────────────────────────────────────────────────
+  const keyword = search.trim().toLowerCase()
+  const visibleSamples = keyword
+    ? value.samples.filter(s => s.name.toLowerCase().includes(keyword))
+    : value.samples
+  // The pool eligible for batch operations = visible AND not yet assigned.
+  const selectablePool = visibleSamples.filter(s => !s.group)
+  const allPoolSelected = selectablePool.length > 0 && selectablePool.every(s => selected.has(s.sample_id))
+  const somePoolSelected = selectablePool.some(s => selected.has(s.sample_id))
+  const someSelected = selected.size > 0
 
   const toggleSelectAll = () => {
-    if (allSelected) {
-      setSelected(new Set())
+    if (allPoolSelected) {
+      setSelected(prev => {
+        const n = new Set(prev); selectablePool.forEach(s => n.delete(s.sample_id)); return n
+      })
     } else {
-      setSelected(new Set(value.samples.map(s => s.sample_id)))
+      setSelected(prev => {
+        const n = new Set(prev); selectablePool.forEach(s => n.add(s.sample_id)); return n
+      })
     }
   }
 
   const assignBatch = () => {
     if (!batchGroup) return
+    // Defensive: filter out any sample that already has a group, in case the
+    // selection got stale before the click landed.
+    const targetIds = new Set(
+      value.samples.filter(s => selected.has(s.sample_id) && !s.group).map(s => s.sample_id)
+    )
+    const skipped = selected.size - targetIds.size
+    if (targetIds.size === 0) {
+      message.warning('选中的样本都已分配，无可分配项')
+      setSelected(new Set())
+      return
+    }
     const samples = value.samples.map(s =>
-      selected.has(s.sample_id) ? { ...s, group: batchGroup } : s
+      targetIds.has(s.sample_id) ? { ...s, group: batchGroup } : s
     )
     onChange({ ...value, samples })
     setSelected(new Set())
     setBatchGroup('')
-  }
-
-  const excludeBatch = () => {
-    const samples = value.samples.map(s =>
-      selected.has(s.sample_id) ? { ...s, group: '' } : s
+    message.success(
+      skipped > 0
+        ? `已分配 ${targetIds.size} 个样本到 ${batchGroup}（${skipped} 个已分配，已跳过）`
+        : `已分配 ${targetIds.size} 个样本到 ${batchGroup}`
     )
-    onChange({ ...value, samples })
-    setSelected(new Set())
   }
 
   const activeSamples   = value.samples.filter(s => s.group)
@@ -90,11 +144,7 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
             <Input
               value={g.name}
               style={{ width: 160, background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text)' }}
-              onChange={e => {
-                const groups = [...value.groups]
-                groups[i] = { ...groups[i], name: e.target.value }
-                update({ groups })
-              }}
+              onChange={e => renameGroup(i, e.target.value)}
             />
             <Tag style={{ background: `${g.color}20`, color: g.color, border: 'none', borderRadius: 12 }}>
               {value.samples.filter(s => s.group === g.name).length} 个样本
@@ -123,13 +173,32 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
             )}
           </div>
 
-          {/* Batch action bar */}
+          {/* Search box — only show when there's enough samples to be worth filtering */}
+          {value.samples.length >= 5 && (
+            <Input
+              prefix={<SearchOutlined style={{ color: 'var(--text-dim)' }} />}
+              placeholder="按样本名搜索…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              allowClear
+              size="small"
+              style={{
+                marginBottom: 8,
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border)',
+                color: 'var(--text)',
+                borderRadius: 8,
+              }}
+            />
+          )}
+
+          {/* Batch action bar (only operates on unassigned) */}
           {someSelected && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8,
                           padding: '8px 12px', background: 'var(--bg-card)',
                           border: '1px solid var(--accent)', borderRadius: 8 }}>
               <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, minWidth: 60 }}>
-                已选 {selected.size} 个
+                已选 {selected.size} 个未分配
               </span>
               <Select
                 value={batchGroup || undefined}
@@ -153,9 +222,6 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
                          border: 'none', color: batchGroup ? '#030d0a' : undefined, fontWeight: 600 }}>
                 批量分配
               </Button>
-              <Button size="small" danger onClick={excludeBatch}>
-                批量排除
-              </Button>
               <Button size="small" onClick={() => setSelected(new Set())}
                 style={{ marginLeft: 'auto', color: 'var(--text-dim)' }}>
                 取消选择
@@ -168,15 +234,26 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
             <div style={{ display: 'grid', gridTemplateColumns: '40px 1fr 200px 80px', padding: '10px 16px',
                           borderBottom: '1px solid var(--border)', fontSize: 12,
                           color: 'var(--text-dim)', fontWeight: 600, alignItems: 'center' }}>
-              <Checkbox
-                indeterminate={someSelected && !allSelected}
-                checked={allSelected}
-                onChange={toggleSelectAll}
-              />
+              <Tooltip title={selectablePool.length === 0 ? '没有可分配的样本' : `全选未分配（${selectablePool.length} 个）`}>
+                <Checkbox
+                  indeterminate={somePoolSelected && !allPoolSelected}
+                  checked={allPoolSelected}
+                  disabled={selectablePool.length === 0}
+                  onChange={toggleSelectAll}
+                />
+              </Tooltip>
               <span>样本名称</span><span>分组</span><span>状态</span>
             </div>
-            {value.samples.map(s => {
+
+            {visibleSamples.length === 0 && (
+              <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: 13 }}>
+                {keyword ? `未找到匹配 "${keyword}" 的样本` : '暂无样本'}
+              </div>
+            )}
+
+            {visibleSamples.map(s => {
               const excluded = !s.group
+              const isAssigned = !excluded
               const groupColor = value.groups.find(g => g.name === s.group)?.color
               const isSelected = selected.has(s.sample_id)
               return (
@@ -188,13 +265,20 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
                   background: isSelected ? 'rgba(0,207,170,0.06)' : excluded ? 'rgba(0,0,0,0.02)' : undefined,
                   transition: 'background 0.15s, opacity 0.2s',
                 }}>
-                  <Checkbox checked={isSelected} onChange={() => toggleSelect(s.sample_id)} />
+                  <Tooltip title={isAssigned ? '已分配，不可批量再分配' : ''} placement="right">
+                    <Checkbox
+                      checked={isSelected}
+                      disabled={isAssigned}
+                      onChange={() => toggleSelect(s.sample_id, isAssigned)}
+                    />
+                  </Tooltip>
                   <span style={{
                     fontSize: 13, fontFamily: 'monospace',
                     textDecoration: excluded ? 'line-through' : undefined,
                     color: excluded ? 'var(--text-dim)' : undefined,
-                    cursor: 'pointer',
-                  }} onClick={() => toggleSelect(s.sample_id)}>
+                    cursor: isAssigned ? 'default' : 'pointer',
+                  }} onClick={() => toggleSelect(s.sample_id, isAssigned)}>
+                    {isAssigned && <LockOutlined style={{ marginRight: 4, fontSize: 10, color: 'var(--text-dim)' }} />}
                     {s.name}
                   </span>
                   <Select
@@ -243,17 +327,43 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
         </div>
       )}
 
-      {/* Comparison direction */}
+      {/* Comparison direction — two pickers cannot share a value */}
       <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 24 }}>
         <span style={{ fontSize: 14, fontWeight: 600 }}>比较方向</span>
-        <Select value={value.disease_group ?? undefined} placeholder="疾病组" style={{ width: 160 }}
-          onChange={v => update({ disease_group: v })}>
-          {value.groups.map(g => <Select.Option key={g.name} value={g.name}>{g.name}</Select.Option>)}
+        <Select
+          value={value.disease_group || undefined}
+          placeholder="疾病组"
+          style={{ width: 160 }}
+          onChange={v => {
+            // If the new disease_group equals current control_group, bump
+            // control_group to the next available group.
+            const patch: Partial<Grouping> = { disease_group: v }
+            if (v === value.control_group) {
+              patch.control_group = value.groups.map(g => g.name).find(n => n !== v) ?? ''
+            }
+            onChange({ ...value, ...patch })
+          }}
+        >
+          {value.groups
+            .filter(g => g.name !== value.control_group)
+            .map(g => <Select.Option key={g.name} value={g.name}>{g.name}</Select.Option>)}
         </Select>
         <span style={{ color: 'var(--text-dim)' }}>vs</span>
-        <Select value={value.control_group ?? undefined} placeholder="对照组" style={{ width: 160 }}
-          onChange={v => update({ control_group: v })}>
-          {value.groups.map(g => <Select.Option key={g.name} value={g.name}>{g.name}</Select.Option>)}
+        <Select
+          value={value.control_group || undefined}
+          placeholder="对照组"
+          style={{ width: 160 }}
+          onChange={v => {
+            const patch: Partial<Grouping> = { control_group: v }
+            if (v === value.disease_group) {
+              patch.disease_group = value.groups.map(g => g.name).find(n => n !== v) ?? ''
+            }
+            onChange({ ...value, ...patch })
+          }}
+        >
+          {value.groups
+            .filter(g => g.name !== value.disease_group)
+            .map(g => <Select.Option key={g.name} value={g.name}>{g.name}</Select.Option>)}
         </Select>
       </div>
 
