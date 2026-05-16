@@ -85,10 +85,14 @@ export default function NewProjectPage() {
 
   const saveGroupingAndNext = async () => {
     if (!projectId) return
-    const unassigned = grouping.samples.filter(s => !s.group).length
-    if (unassigned > 0) { message.error(`还有 ${unassigned} 个样本未分配分组`); return }
+    const activeSamples = grouping.samples.filter(s => s.group)
+    const excludedCount = grouping.samples.length - activeSamples.length
+    if (activeSamples.length === 0) { message.error('至少需要为一个样本分配分组'); return }
     if (!grouping.control_group || !grouping.disease_group) {
       message.error('请设置比较方向（对照组 vs 疾病组）'); return
+    }
+    if (excludedCount > 0) {
+      message.info(`${excludedCount} 个样本已排除，将不参与本次分析`)
     }
     setSubmitting(true)
     try {
@@ -251,7 +255,15 @@ export default function NewProjectPage() {
                   <strong style={{ color: '#f5a623' }}>{grouping.disease_group}</strong>
                   {' '}vs{' '}
                   <strong style={{ color: '#00cfaa' }}>{grouping.control_group}</strong>
-                  {' · '}{grouping.samples.length} 个样本
+                  {' · '}
+                  <span style={{ color: 'var(--accent)' }}>
+                    {grouping.samples.filter(s => s.group).length} 个样本参与分析
+                  </span>
+                  {grouping.samples.filter(s => !s.group).length > 0 && (
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>
+                      （{grouping.samples.filter(s => !s.group).length} 个已排除）
+                    </span>
+                  )}
                 </div>
                 <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-dim)' }}>
                   标准化: {stepParams.step3.norm_method} · 分辨率: {stepParams.step5.resolution}
