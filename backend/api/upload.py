@@ -64,24 +64,69 @@ async def local_upload(request: Request, key: str, sig: str):
 
 @router.post("/complete")
 async def upload_complete(body: CompleteIn, user: User = Depends(get_current_user)):
+    """Register a freshly-uploaded sample on the project.
+
+    Uses a server-side aggregation pipeline update so that N concurrent
+    completes (which happen routinely during multi-sample uploads) all
+    land atomically. The previous read-modify-write path lost samples:
+    each handler loaded its own snapshot of grouping.samples, appended
+    its own entry, and saved the whole document back — last writer won,
+    so out of N parallel completes only 1 entry survived.
+    """
     proj = await Project.get(PydanticObjectId(body.project_id))
     if not proj or proj.user_id != user.id:
         raise HTTPException(404, "Project not found")
 
-    if proj.grouping is None:
-        from models.project import GroupingConfig
-        proj.grouping = GroupingConfig()
-
-    existing = next((s for s in proj.grouping.samples if s.sample_id == body.sample_id), None)
     oss_prefix = f"projects/{body.project_id}/input/{body.sample_name}/"
-    if existing:
-        existing.oss_prefix = oss_prefix
-    else:
-        proj.grouping.samples.append(SampleMeta(
-            sample_id=body.sample_id,
-            name=body.sample_name,
-            group="",
-            oss_prefix=oss_prefix
-        ))
-    await proj.save()
+    new_sample = {
+        "sample_id": body.sample_id,
+        "name": body.sample_name,
+        "group": "",
+        "oss_prefix": oss_prefix,
+    }
+
+    collection = Project.get_motor_collection()
+    pipeline = [
+        # 1) ensure grouping object exists
+        {"$set": {
+            "grouping": {
+                "$ifNull": [
+                    "$grouping",
+                    {"groups": [], "samples": [], "control_group": None, "disease_group": None},
+                ]
+            }
+        }},
+        # 2) ensure grouping.samples is an array
+        {"$set": {
+            "grouping.samples": {"$ifNull": ["$grouping.samples", []]}
+        }},
+        # 3) upsert the sample by sample_id
+        {"$set": {
+            "grouping.samples": {
+                "$cond": {
+                    "if": {"$in": [body.sample_id, "$grouping.samples.sample_id"]},
+                    # exists: merge new oss_prefix into matching entry
+                    "then": {
+                        "$map": {
+                            "input": "$grouping.samples",
+                            "as": "s",
+                            "in": {
+                                "$cond": [
+                                    {"$eq": ["$$s.sample_id", body.sample_id]},
+                                    {"$mergeObjects": ["$$s", {"oss_prefix": oss_prefix}]},
+                                    "$$s",
+                                ]
+                            },
+                        }
+                    },
+                    # missing: append
+                    "else": {"$concatArrays": ["$grouping.samples", [new_sample]]},
+                }
+            }
+        }},
+    ]
+    await collection.update_one(
+        {"_id": PydanticObjectId(body.project_id)},
+        pipeline,
+    )
     return {"status": "ok", "oss_key": body.oss_key}
