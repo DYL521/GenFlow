@@ -161,7 +161,10 @@ export default function NewProjectPage() {
                   <div style={{ marginTop: 12 }}>正在初始化项目…</div>
                 </div>
               ) : projectId ? (
-                <FileUploadZone projectId={projectId} onUploaded={handleSampleUploaded} />
+                <FileUploadZone projectId={projectId} onUploaded={handleSampleUploaded}
+                  onRemoved={sampleId => setGrouping(prev => ({
+                    ...prev, samples: prev.samples.filter(s => s.sample_id !== sampleId)
+                  }))} />
               ) : (
                 <div style={{ textAlign: 'center', padding: 48, border: '2px dashed var(--border)',
                               borderRadius: 12, color: 'var(--text-dim)', fontSize: 14 }}>

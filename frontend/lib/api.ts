@@ -113,3 +113,6 @@ export const uploadComplete = (
 ) => api.post('/api/upload/complete', {
   project_id, sample_name, sample_id, oss_key, file_type: 'auto'
 }).then(r => r.data)
+
+export const deleteSample = (projectId: string, sampleId: string, resetSteps = false) =>
+  api.delete(`/api/projects/${projectId}/samples/${sampleId}`, { params: { reset_steps: resetSteps } }).then(r => r.data)
