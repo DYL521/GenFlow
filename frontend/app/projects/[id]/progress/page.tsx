@@ -15,7 +15,7 @@ import AuthGuard from '@/components/AuthGuard'
 import { useProgress } from '@/lib/useProgress'
 import {
   getProject, listSteps, updateStepParams, resetStepParams,
-  runStep, runProject, stepFileUrl,
+  runStep, runProject, stepFileUrl, recommendParams,
   type Project, type PipelineStep, type ParamSchema,
 } from '@/lib/api'
 
@@ -36,35 +36,51 @@ const FILE_ICON: Record<string, React.ReactNode> = {
 const fmtSize = (b: number) => b < 1048576 ? `${(b/1024).toFixed(1)} KB` : `${(b/1048576).toFixed(1)} MB`
 const fmtDur  = (s?: number) => !s ? '' : s < 60 ? `${s.toFixed(0)}s` : `${Math.floor(s/60)}m ${Math.floor(s%60)}s`
 
-function ParamEditor({ schema, value, onChange, expertMode }: {
+function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   schema: ParamSchema[]; value: Record<string, unknown>
   onChange: (k: string, v: unknown) => void; expertMode: boolean
+  recommendations?: Record<string, unknown>
 }) {
   const shown = expertMode ? schema : schema.slice(0, 3)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {shown.map(p => (
-        <div key={p.key}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{p.label}</span>
-            <Tooltip title={p.desc}><span style={{ fontSize: 11, color: 'var(--accent)', cursor: 'help' }}>?</span></Tooltip>
+      {shown.map(p => {
+        const rec = recommendations?.[p.key]
+        return (
+          <div key={p.key}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{p.label}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {rec !== undefined && (
+                  <Tooltip title={`系统建议值：${rec}`}>
+                    <span
+                      onClick={() => onChange(p.key, rec)}
+                      style={{ fontSize: 10, background: 'rgba(0,207,170,0.15)', color: 'var(--accent)',
+                               borderRadius: 4, padding: '1px 6px', cursor: 'pointer', userSelect: 'none' }}>
+                      建议 {String(rec)}
+                    </span>
+                  </Tooltip>
+                )}
+                <Tooltip title={p.desc}><span style={{ fontSize: 11, color: 'var(--accent)', cursor: 'help' }}>?</span></Tooltip>
+              </div>
+            </div>
+            {p.type === 'bool' ? (
+              <Switch checked={!!value[p.key]} onChange={v => onChange(p.key, v)} size="small" />
+            ) : p.type === 'select' ? (
+              <Select value={value[p.key] as string} onChange={v => onChange(p.key, v)}
+                options={p.options?.map(o => ({ label: o, value: o }))} size="small" style={{ width: '100%' }} />
+            ) : p.type === 'int' ? (
+              <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
+                size="small" style={{ width: '100%' }} precision={0} />
+            ) : p.type === 'float' ? (
+              <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
+                size="small" style={{ width: '100%' }} step={0.05} />
+            ) : (
+              <Input value={(value[p.key] as string) ?? ''} onChange={e => onChange(p.key, e.target.value)} size="small" />
+            )}
           </div>
-          {p.type === 'bool' ? (
-            <Switch checked={!!value[p.key]} onChange={v => onChange(p.key, v)} size="small" />
-          ) : p.type === 'select' ? (
-            <Select value={value[p.key] as string} onChange={v => onChange(p.key, v)}
-              options={p.options?.map(o => ({ label: o, value: o }))} size="small" style={{ width: '100%' }} />
-          ) : p.type === 'int' ? (
-            <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
-              size="small" style={{ width: '100%' }} precision={0} />
-          ) : p.type === 'float' ? (
-            <InputNumber value={value[p.key] as number} onChange={v => onChange(p.key, v)}
-              size="small" style={{ width: '100%' }} step={0.05} />
-          ) : (
-            <Input value={(value[p.key] as string) ?? ''} onChange={e => onChange(p.key, e.target.value)} size="small" />
-          )}
-        </div>
-      ))}
+        )
+      })}
       {!expertMode && schema.length > 3 && (
         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>专家模式可查看全部 {schema.length} 个参数</div>
       )}
@@ -79,8 +95,15 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
   const [saving, setSaving]   = useState(false)
   const [running, setRunning] = useState(false)
   const [dirty, setDirty]     = useState(false)
+  const [recs, setRecs]       = useState<Record<string, unknown>>({})
 
   useEffect(() => { setParams({ ...step.params }); setDirty(false) }, [step.step, step.params])
+  useEffect(() => {
+    if (step.param_schema.length === 0) return
+    recommendParams(projectId, step.step)
+      .then(r => setRecs(r.recommendations))
+      .catch(() => setRecs({}))
+  }, [projectId, step.step, step.param_schema.length])
 
   const handleChange = (k: string, v: unknown) => { setParams(p => ({ ...p, [k]: v })); setDirty(true) }
 
@@ -171,7 +194,7 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
       {step.param_schema.length > 0 && (
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 10 }}>参数配置</div>
-          <ParamEditor schema={step.param_schema} value={params} onChange={handleChange} expertMode={expertMode} />
+          <ParamEditor schema={step.param_schema} value={params} onChange={handleChange} expertMode={expertMode} recommendations={recs} />
         </div>
       )}
 

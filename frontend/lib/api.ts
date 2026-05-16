@@ -68,11 +68,13 @@ export type PipelineStep = {
   param_schema: ParamSchema[]
   duration_seconds?: number
 }
+export type StepSummary = { step: number; status: string }
 export type Project = {
   id: string; name: string; description: string
   status: 'pending' | 'running' | 'completed' | 'failed'
   grouping: Grouping | null
-  steps: PipelineStep[]
+  steps: StepSummary[]
+  steps_done: number; steps_total: number
   result_url?: string; error_message?: string; created_at: string
 }
 
@@ -97,6 +99,8 @@ export const runProject = (id: string) =>
   api.post(`/api/projects/${id}/run`).then(r => r.data)
 export const stepFileUrl = (id: string, step: number, key: string) =>
   `/api/projects/${id}/steps/${step}/files/${key}`
+export const recommendParams = (id: string, step: number) =>
+  api.get<{ recommendations: Record<string, unknown>; source: string }>(`/api/projects/${id}/steps/${step}/recommend`).then(r => r.data)
 
 // Upload
 export const presignUpload = (project_id: string, sample_name: string, filename: string) =>

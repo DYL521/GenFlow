@@ -209,3 +209,45 @@ async def download_step_file(
         return FileResponse(str(file_path), filename=file_path.name)
 
     raise HTTPException(501, "OSS file download not implemented here")
+
+# ── 参数推荐（基于 Step 1 parse_stats.json）──────────────────────────────────
+
+@router.get("/{project_id}/steps/{step_num}/recommend")
+async def recommend_params(
+    project_id: str, step_num: int,
+    user: User = Depends(get_current_user)
+):
+    """
+    读取 Step 1 输出的 parse_stats.json，为指定步骤返回建议参数。
+    当前支持 Step 2 (QC)。
+    """
+    import json as _json
+    await _get_proj(project_id, user)  # auth check
+
+    if step_num != 2:
+        return {"recommendations": {}, "source": "none"}
+
+    if not settings.local_storage_root:
+        return {"recommendations": {}, "source": "none"}
+
+    stats_path = Path(settings.local_storage_root) / "projects" / project_id / "results" / "parse_stats.json"
+    if not stats_path.exists():
+        return {"recommendations": {}, "source": "none"}
+
+    try:
+        stats = _json.loads(stats_path.read_text())
+        recs: dict = {}
+
+        # 基于分布的简单推荐逻辑
+        if "nFeature_median" in stats:
+            med = stats["nFeature_median"]
+            mad = stats.get("nFeature_mad", med * 0.3)
+            recs["min_genes"] = max(200, int(med - 3 * mad))
+            recs["max_genes"] = int(med + 5 * mad)
+
+        if "pct_mt_q95" in stats:
+            recs["max_mt_pct"] = round(min(stats["pct_mt_q95"] * 1.2, 50), 1)
+
+        return {"recommendations": recs, "source": str(stats_path.name)}
+    except Exception:
+        return {"recommendations": {}, "source": "error"}

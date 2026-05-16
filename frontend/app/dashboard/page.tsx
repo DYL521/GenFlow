@@ -6,6 +6,7 @@ import { PlusOutlined, LogoutOutlined } from '@ant-design/icons'
 import AuthGuard from '@/components/AuthGuard'
 import ThemeToggle from '@/components/ThemeToggle'
 import { listProjects, authLogout, type Project } from '@/lib/api'
+import Link from 'next/link'
 import dayjs from 'dayjs'
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
@@ -55,6 +56,11 @@ export default function DashboardPage() {
               <span className="hide-mobile">新建项目</span>
               <span className="show-mobile" style={{ display: 'none' }}>新建</span>
             </Button>
+            <Link href="http://localhost:5555" target="_blank"
+              style={{ fontSize: 12, color: 'var(--text-dim)', border: '1px solid var(--border)',
+                       borderRadius: 6, padding: '4px 10px', textDecoration: 'none' }}>
+              Flower 监控
+            </Link>
             <Button icon={<LogoutOutlined />} onClick={authLogout}
               style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
               <span className="hide-mobile">退出</span>
@@ -96,8 +102,9 @@ export default function DashboardPage() {
               </div>
             ) : projects.map(p => {
               const st = STATUS_MAP[p.status] ?? STATUS_MAP.pending
+              const total = p.steps_total || 12
               const pct = p.status === 'completed' ? 100
-                : p.status === 'running' ? Math.round((p.steps?.filter(s => s.status === 'done').length ?? 0) / 12 * 100)
+                : p.steps_total > 0 ? Math.round(p.steps_done / total * 100)
                 : 0
               return (
                 <div key={p.id} style={{
@@ -117,6 +124,11 @@ export default function DashboardPage() {
                   </Tag>
                   <div style={{ flex: '1 1 120px', minWidth: 100 }}>
                     <Progress percent={pct} size="small" strokeColor={st.color} showInfo={false} />
+                    {p.steps_total > 0 && (
+                      <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
+                        {p.steps_done}/{p.steps_total} 步骤
+                      </div>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
                     {p.status === 'running' && (
