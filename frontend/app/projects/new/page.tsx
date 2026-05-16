@@ -5,7 +5,7 @@ import { Steps, Button, Input, Form, message, Spin } from 'antd'
 import AuthGuard from '@/components/AuthGuard'
 import FileUploadZone from '@/components/FileUploadZone'
 import SampleGroupingTable from '@/components/SampleGroupingTable'
-import StepParamAccordion, { DEFAULT_STEP_PARAMS, type StepParams } from '@/components/StepParamAccordion'
+import StepParamAccordion, { DEFAULT_STEP_PARAMS, validateParams, type StepParams } from '@/components/StepParamAccordion'
 import { createProject, updateGrouping, updateStepParams, runProject, type Grouping } from '@/lib/api'
 import dayjs from 'dayjs'
 
@@ -98,8 +98,21 @@ export default function NewProjectPage() {
     finally { setSubmitting(false) }
   }
 
+  const goToConfirm = () => {
+    const issues = validateParams(stepParams)
+    const errCount = Object.values(issues).reduce((n, arr) => n + arr.filter(i => i.level === 'error').length, 0)
+    if (errCount > 0) { message.error(`参数存在 ${errCount} 个错误，请修正后再继续`); return }
+    setStep(3)
+  }
+
   const startAnalysis = async () => {
     if (!projectId) return
+    if (grouping.samples.length === 0) { message.error('请先上传至少一个样本数据'); return }
+    const unassigned = grouping.samples.filter(s => !s.group).length
+    if (unassigned > 0) { message.error(`还有 ${unassigned} 个样本未分配分组`); return }
+    if (!grouping.control_group || !grouping.disease_group) {
+      message.error('请设置比较方向（对照组 vs 疾病组）'); return
+    }
     setSubmitting(true)
     try {
       const STEP_KEY_MAP: Record<string, number> = {
@@ -194,7 +207,7 @@ export default function NewProjectPage() {
                 <Button onClick={() => setStep(1)} style={{ color: 'var(--text-dim)' }}>上一步</Button>
                 <Button type="primary"
                   style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontWeight: 600 }}
-                  onClick={() => setStep(3)}>
+                  onClick={goToConfirm}>
                   下一步
                 </Button>
               </div>

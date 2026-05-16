@@ -88,8 +88,9 @@ function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   )
 }
 
-function StepDetail({ step, projectId, expertMode, onUpdated }: {
+function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps }: {
   step: PipelineStep; projectId: string; expertMode: boolean; onUpdated: () => void
+  project: Project | null; allSteps: PipelineStep[]
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -123,6 +124,19 @@ function StepDetail({ step, projectId, expertMode, onUpdated }: {
 
   const handleRun = async (force = false) => {
     if (dirty) { message.warning('请先保存参数'); return }
+    if (!force) {
+      if (!project?.grouping || project.grouping.samples.length === 0) {
+        message.error('请先上传样本数据并完成分组配置后再运行分析')
+        return
+      }
+      if (step.step > 1) {
+        const prev = allSteps.find(s => s.step === step.step - 1)
+        if (prev && !['done', 'skipped'].includes(prev.status)) {
+          message.error(`请先完成 Step ${step.step - 1}（${prev.name}）再运行此步`)
+          return
+        }
+      }
+    }
     setRunning(true)
     try { await runStep(projectId, step.step, force); message.success(`步骤 ${step.step} 已加入队列`); onUpdated() }
     catch (e: unknown) {
@@ -281,6 +295,10 @@ export default function ProgressPage() {
   }, [steps, refresh])
 
   const handleRunAll = async () => {
+    if (!project?.grouping || project.grouping.samples.length === 0) {
+      message.error('请先上传样本数据并完成分组配置后再运行分析')
+      return
+    }
     setLaunching(true)
     try { await runProject(id); message.success('全流程已启动'); setTimeout(refresh, 1000) }
     catch (e: unknown) {
@@ -379,7 +397,8 @@ export default function ProgressPage() {
           <div style={{ flex: 1, overflowY: 'auto', padding: 28 }}>
             {selectedStep ? (
               <StepDetail key={selectedStep.step} step={selectedStep}
-                projectId={id} expertMode={expertMode} onUpdated={refresh} />
+                projectId={id} expertMode={expertMode} onUpdated={refresh}
+                project={project} allSteps={steps} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}

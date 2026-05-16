@@ -35,7 +35,7 @@ export const DEFAULT_STEP_PARAMS: StepParams = {
 
 interface Issue { msg: string; level: 'warn' | 'error' }
 
-function validateParams(p: StepParams): Record<string, Issue[]> {
+export function validateParams(p: StepParams): Record<string, Issue[]> {
   const issues: Record<string, Issue[]> = {}
   const add = (step: string, msg: string, level: 'warn' | 'error') => {
     if (!issues[step]) issues[step] = []
