@@ -82,9 +82,15 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
   }
 
   // ── Search / filtering ────────────────────────────────────────────────────
-  const keyword = search.trim().toLowerCase()
-  const visibleSamples = keyword
-    ? value.samples.filter(s => s.name.toLowerCase().includes(keyword))
+  // Fuzzy substring match, multi-keyword AND. Splitting on whitespace lets
+  // the user combine narrow filters quickly, e.g. typing "blood 4" matches
+  // any sample whose name contains BOTH "blood" AND "4" (case-insensitive).
+  const keywords = search.toLowerCase().split(/\s+/).filter(Boolean)
+  const visibleSamples = keywords.length
+    ? value.samples.filter(s => {
+        const n = s.name.toLowerCase()
+        return keywords.every(k => n.includes(k))
+      })
     : value.samples
   // The pool eligible for batch operations = visible AND not yet assigned.
   const selectablePool = visibleSamples.filter(s => !s.group)
@@ -173,23 +179,31 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
             )}
           </div>
 
-          {/* Search box — only show when there's enough samples to be worth filtering */}
+          {/* Search box — fuzzy substring + multi-keyword AND.
+              Shown once there are enough samples that filtering pays off. */}
           {value.samples.length >= 5 && (
-            <Input
-              prefix={<SearchOutlined style={{ color: 'var(--text-dim)' }} />}
-              placeholder="按样本名搜索…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              allowClear
-              size="small"
-              style={{
-                marginBottom: 8,
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border)',
-                color: 'var(--text)',
-                borderRadius: 8,
-              }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <Input
+                prefix={<SearchOutlined style={{ color: 'var(--text-dim)' }} />}
+                placeholder="模糊搜索样本名，多个关键词用空格分隔（如 blood 4）"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                allowClear
+                size="small"
+                style={{
+                  flex: 1,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text)',
+                  borderRadius: 8,
+                }}
+              />
+              {keywords.length > 0 && (
+                <span style={{ fontSize: 12, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                  匹配 {visibleSamples.length} / {value.samples.length}
+                </span>
+              )}
+            </div>
           )}
 
           {/* Batch action bar (only operates on unassigned) */}
@@ -247,7 +261,7 @@ export default function SampleGroupingTable({ value, onChange }: Props) {
 
             {visibleSamples.length === 0 && (
               <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: 13 }}>
-                {keyword ? `未找到匹配 "${keyword}" 的样本` : '暂无样本'}
+                {keywords.length ? `未找到匹配 "${keywords.join(' ')}" 的样本` : '暂无样本'}
               </div>
             )}
 
