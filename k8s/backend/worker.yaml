@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: genflow
+spec:
+  replicas: 2    # scale up for parallel analysis jobs
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: genflow/backend:latest
+          imagePullPolicy: Always
+          command:
+            - uv
+            - run
+            - celery
+            - -A
+            - tasks.celery_app
+            - worker
+            - --loglevel=info
+            - -Q
+            - analysis
+            - --concurrency=1   # one R job per worker pod to control memory
+          envFrom:
+            - configMapRef:
+                name: genflow-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: genflow-secrets
+                  key: jwt-secret
+            - name: OSS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: genflow-secrets
+                  key: oss-access-key-id
+            - name: OSS_ACCESS_KEY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: genflow-secrets
+                  key: oss-access-key-secret
+          resources:
+            requests:
+              memory: "4Gi"    # R + Seurat needs significant RAM
+              cpu: "2000m"
+            limits:
+              memory: "16Gi"
+              cpu: "4000m"
+          # No readiness/liveness — Celery workers self-manage

@@ -1,0 +1,36 @@
+suppressPackageStartupMessages({
+  library(Seurat); library(ggplot2)
+})
+source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+STEP <- 3; STEP_NAME <- "标准化"
+
+tryCatch({
+  args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
+
+  log_step(STEP, STEP_NAME, 10, "Loading filtered object...")
+  seurat <- load_seurat(pid, "02_filtered.rds")
+
+  if (params$norm_method == "SCTransform") {
+    log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
+    seurat <- SCTransform(seurat, vars.to.regress = "percent.mt",
+                          variable.features.n = params$n_hvg, verbose = FALSE)
+  } else {
+    log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
+    seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
+                            scale.factor = 10000, verbose = FALSE)
+    seurat <- FindVariableFeatures(seurat, selection.method = "vst",
+                                   nfeatures = params$n_hvg, verbose = FALSE)
+    seurat <- ScaleData(seurat, vars.to.regress = "percent.mt", verbose = FALSE)
+  }
+
+  log_step(STEP, STEP_NAME, 80, "Plotting top variable features...")
+  top20 <- head(VariableFeatures(seurat), 20)
+  p <- VariableFeaturePlot(seurat)
+  p <- LabelPoints(plot = p, points = top20, repel = TRUE)
+  save_plot(p, pid, "03_variable_features", width = 10, height = 6)
+
+  log_step(STEP, STEP_NAME, 92, "Saving normalized object...")
+  save_seurat(seurat, pid, "03_normalized.rds")
+
+  log_done(STEP, STEP_NAME, sprintf("Normalized %d cells, %d HVG selected.", ncol(seurat), params$n_hvg))
+}, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

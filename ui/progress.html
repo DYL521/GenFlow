@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>分析进度 — GenFlow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:#06090f; --bg-surface:#0b1220; --bg-card:#0f1a2e; --bg-elevated:#162540;
+  --border:rgba(90,140,220,0.12); --accent:#00cfaa; --accent-dim:rgba(0,207,170,0.12);
+  --amber:#f5a623; --amber-dim:rgba(245,166,35,0.12);
+  --blue:#4d88ff; --blue-dim:rgba(77,136,255,0.12);
+  --violet:#a78bfa; --violet-dim:rgba(167,139,250,0.12);
+  --rose:#ff4f6d; --rose-dim:rgba(255,79,109,0.12);
+  --text:#dde5f2; --text-dim:#5e7494; --text-mid:#8aa0be;
+  --sidebar-w:220px;
+  --ff-sans:'DM Sans',sans-serif; --ff-display:'Syne',sans-serif; --ff-mono:'JetBrains Mono',monospace;
+}
+body { font-family:var(--ff-sans); background:var(--bg); color:var(--text); display:flex; min-height:100vh; }
+
+/* ── SIDEBAR ── */
+.sidebar { width:var(--sidebar-w); min-height:100vh; background:var(--bg-surface); border-right:1px solid var(--border); display:flex; flex-direction:column; position:fixed; top:0; left:0; z-index:100; }
+.sidebar-logo { padding:24px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; }
+.logo-icon { width:34px; height:34px; background:linear-gradient(135deg,var(--accent),#0080ff); border-radius:9px; display:flex; align-items:center; justify-content:center; }
+.logo-icon svg { width:18px; height:18px; fill:#fff; }
+.logo-text { font-family:var(--ff-display); font-weight:800; font-size:18px; }
+.logo-text span { color:var(--accent); }
+.sidebar-nav { flex:1; padding:16px 12px; display:flex; flex-direction:column; gap:4px; }
+.nav-label { font-size:10px; font-weight:600; letter-spacing:1.2px; text-transform:uppercase; color:var(--text-dim); padding:12px 8px 6px; }
+.nav-item { display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; text-decoration:none; color:var(--text-mid); font-size:14px; font-weight:500; transition:all 0.15s; }
+.nav-item:hover { background:var(--bg-card); color:var(--text); }
+.nav-item.active { background:var(--accent-dim); color:var(--accent); }
+.nav-item svg { width:16px; height:16px; }
+.nav-badge { margin-left:auto; background:var(--blue); color:#fff; font-size:10px; font-weight:600; padding:2px 7px; border-radius:99px; }
+.sidebar-footer { padding:16px; border-top:1px solid var(--border); }
+.user-card { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:8px; cursor:pointer; }
+.avatar { width:32px; height:32px; border-radius:50%; background:linear-gradient(135deg,#667eea,#764ba2); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#fff; }
+.user-name { font-size:13px; font-weight:600; }
+.user-role { font-size:11px; color:var(--text-dim); }
+
+/* ── MAIN ── */
+.main { margin-left:var(--sidebar-w); flex:1; display:flex; flex-direction:column; min-height:100vh; }
+
+.topbar { padding:16px 32px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:var(--bg); position:sticky; top:0; z-index:50; }
+.topbar-left { }
+.page-title { font-family:var(--ff-display); font-size:18px; font-weight:700; }
+.page-meta { font-size:12px; color:var(--text-dim); font-family:var(--ff-mono); margin-top:2px; }
+.page-meta .grp-a { color:var(--accent); }
+.page-meta .grp-b { color:var(--amber); }
+.topbar-right { display:flex; align-items:center; gap:10px; }
+.btn { display:inline-flex; align-items:center; gap:7px; padding:8px 16px; border-radius:8px; font-family:var(--ff-sans); font-size:13px; font-weight:600; cursor:pointer; border:none; transition:all 0.15s; text-decoration:none; }
+.btn svg { width:14px; height:14px; }
+.btn-ghost  { background:var(--bg-card); color:var(--text-mid); border:1px solid var(--border); }
+.btn-ghost:hover { color:var(--text); }
+.btn-danger { background:var(--rose-dim); color:var(--rose); border:1px solid rgba(255,79,109,0.25); }
+.btn-primary { background:var(--accent); color:#030d0a; }
+.btn-primary:hover { opacity:0.88; }
+
+/* ── ETA STRIP ── */
+.eta-strip { padding:16px 32px; border-bottom:1px solid var(--border); background:var(--bg-surface); display:flex; align-items:center; gap:32px; }
+.eta-main { display:flex; align-items:center; gap:16px; }
+.eta-icon { width:40px; height:40px; border-radius:10px; background:var(--accent-dim); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.eta-icon svg { width:20px; height:20px; fill:var(--accent); }
+.eta-val { font-family:var(--ff-display); font-size:24px; font-weight:800; color:var(--accent); }
+.eta-key { font-size:11px; color:var(--text-dim); margin-top:1px; }
+.eta-divider { width:1px; height:36px; background:var(--border); }
+.eta-stat { }
+.eta-stat-val { font-family:var(--ff-mono); font-size:18px; font-weight:700; }
+.eta-stat-key { font-size:11px; color:var(--text-dim); margin-top:1px; }
+.running-badge { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--blue); margin-left:auto; }
+.pulse-dot { width:7px; height:7px; border-radius:50%; background:var(--blue); animation:pulse 1.2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+
+/* ── LAYOUT ── */
+.body-grid { display:grid; grid-template-columns:320px 1fr; gap:24px; padding:24px 32px; align-items:start; flex:1; }
+
+/* ── STEP LIST ── */
+.steps-card { background:var(--bg-card); border:1px solid var(--border); border-radius:14px; overflow:hidden; position:sticky; top:90px; }
+.steps-hd { padding:14px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+.steps-hd-title { font-family:var(--ff-display); font-size:14px; font-weight:700; }
+.steps-pct { font-family:var(--ff-mono); font-size:13px; color:var(--accent); font-weight:700; }
+
+/* Phase separators */
+.phase-label { padding:8px 18px 4px; font-size:9px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); border-top:1px solid var(--border); }
+.phase-label:first-of-type { border-top:none; }
+
+.step-item { display:flex; align-items:flex-start; gap:12px; padding:11px 18px; border-bottom:1px solid var(--border); transition:background 0.12s; cursor:default; }
+.step-item:last-child { border-bottom:none; }
+.step-item.done    { opacity:0.65; }
+.step-item.running { background:rgba(77,136,255,0.05); }
+
+.step-icon { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:1px; font-size:10px; font-weight:700; font-family:var(--ff-mono); }
+.step-item.done .step-icon    { background:var(--accent-dim); color:var(--accent); }
+.step-item.running .step-icon { background:var(--blue-dim); color:var(--blue); }
+.step-item.pending .step-icon { background:var(--bg-elevated); color:var(--text-dim); border:1px solid var(--border); }
+
+/* phase-tinted icons */
+.step-item.comp .step-icon.pending { border-color:rgba(245,166,35,0.2); }
+.step-item.sub  .step-icon.pending { border-color:rgba(167,139,250,0.2); }
+
+.step-body { flex:1; min-width:0; }
+.step-name { font-size:12px; font-weight:600; margin-bottom:2px; line-height:1.3; }
+.step-item.running .step-name { color:var(--blue); }
+.step-item.done    .step-name { color:var(--accent); }
+.step-item.pending .step-name { color:var(--text-dim); }
+.step-desc { font-size:10px; color:var(--text-dim); }
+.mini-bar { height:3px; background:var(--bg-elevated); border-radius:99px; overflow:hidden; margin-top:5px; }
+.mini-fill { height:100%; border-radius:99px; background:var(--blue); transition:width 0.3s; }
+
+.step-time { font-family:var(--ff-mono); font-size:10px; color:var(--text-dim); white-space:nowrap; flex-shrink:0; margin-top:2px; }
+.step-item.done .step-time { color:var(--accent); }
+
+/* phase color accents on step tags */
+.step-tag { font-size:9px; font-weight:700; padding:1px 6px; border-radius:99px; margin-left:6px; vertical-align:middle; }
+.step-tag.comp { background:var(--amber-dim); color:var(--amber); }
+.step-tag.sub  { background:var(--violet-dim); color:var(--violet); }
+.step-tag.out  { background:var(--accent-dim); color:var(--accent); }
+
+/* ── LOG PANEL ── */
+.log-card { background:var(--bg-card); border:1px solid var(--border); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; }
+.log-hd { padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+.log-hd-title { font-family:var(--ff-display); font-size:14px; font-weight:700; }
+.log-live { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--blue); font-weight:600; }
+.log-live-dot { width:5px; height:5px; border-radius:50%; background:var(--blue); animation:pulse 1s infinite; }
+
+.log-body { padding:14px 18px; font-family:var(--ff-mono); font-size:11.5px; line-height:2; height:480px; overflow-y:auto; flex:1; }
+.log-body::-webkit-scrollbar { width:4px; }
+.log-body::-webkit-scrollbar-thumb { background:var(--border); border-radius:99px; }
+
+.ll { display:flex; gap:10px; }
+.lt { color:var(--text-dim); flex-shrink:0; }
+.lv-ok   { color:var(--accent); flex-shrink:0; }
+.lv-info { color:var(--blue); flex-shrink:0; }
+.lv-warn { color:var(--amber); flex-shrink:0; }
+.lm { color:var(--text-mid); }
+.lm.hi { color:var(--text); }
+
+@keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ── SIDEBAR ── -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg></div>
+    <span class="logo-text">Gen<span>Flow</span></span>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-label">主菜单</div>
+    <a href="dashboard.html" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>项目总览
+    </a>
+    <a href="new-project.html" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>新建分析
+    </a>
+    <a href="progress.html" class="nav-item active">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg>运行中任务
+      <span class="nav-badge">1</span>
+    </a>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="user-card">
+      <div class="avatar">张</div>
+      <div><div class="user-name">张研究员</div><div class="user-role">退出登录</div></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ── MAIN ── -->
+<main class="main">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="page-title">肝硬化 scRNA-seq 分析</div>
+      <div class="page-meta">
+        GSE136103 · 16 样本 ·
+        <span class="grp-a">● Normal ×11</span> vs
+        <span class="grp-b">● Cirrhosis ×5</span> ·
+        启动于 10:32
+      </div>
+    </div>
+    <div class="topbar-right">
+      <a href="result.html" class="btn btn-ghost">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
+        预览中间结果
+      </a>
+      <button class="btn btn-danger">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        终止任务
+      </button>
+    </div>
+  </div>
+
+  <!-- ETA Strip -->
+  <div class="eta-strip">
+    <div class="eta-main">
+      <div class="eta-icon">
+        <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg>
+      </div>
+      <div>
+        <div class="eta-val">约 74 分钟</div>
+        <div class="eta-key">预计剩余时间</div>
+      </div>
+    </div>
+    <div class="eta-divider"></div>
+    <div class="eta-stat">
+      <div class="eta-stat-val" style="color:var(--accent)" id="overallPct">50%</div>
+      <div class="eta-stat-key">整体进度</div>
+    </div>
+    <div class="eta-divider"></div>
+    <div class="eta-stat">
+      <div class="eta-stat-val">6 / 12</div>
+      <div class="eta-stat-key">已完成步骤</div>
+    </div>
+    <div class="eta-divider"></div>
+    <div class="eta-stat">
+      <div class="eta-stat-val" style="font-family:var(--ff-sans);font-size:13px;color:var(--blue);">细胞通讯分析</div>
+      <div class="eta-stat-key">当前步骤</div>
+    </div>
+    <div class="running-badge">
+      <span class="pulse-dot"></span>运行中
+    </div>
+  </div>
+
+  <!-- Body grid -->
+  <div class="body-grid">
+
+    <!-- LEFT: Step list -->
+    <div class="steps-card">
+      <div class="steps-hd">
+        <span class="steps-hd-title">分析步骤</span>
+        <span class="steps-pct" id="stPct">6 / 12</span>
+      </div>
+
+      <!-- Phase 1: Core -->
+      <div class="phase-label">基础处理</div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 01 · 数据解析与合并</div>
+          <div class="step-desc">68,432 细胞 · 33,538 基因 · 16 样本合并</div>
+        </div>
+        <div class="step-time">3m 12s</div>
+      </div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 02 · 质量控制过滤</div>
+          <div class="step-desc">保留 54,218 / 68,432 细胞 (79.2%)</div>
+        </div>
+        <div class="step-time">4m 08s</div>
+      </div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 03 · 标准化与高变基因</div>
+          <div class="step-desc">SCTransform · 2000 HVG</div>
+        </div>
+        <div class="step-time">6m 34s</div>
+      </div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 04 · Harmony 批次矫正</div>
+          <div class="step-desc">16 批次整合 · 8 次迭代收敛</div>
+        </div>
+        <div class="step-time">8m 51s</div>
+      </div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 05 · 降维与聚类</div>
+          <div class="step-desc">PCA→UMAP · resolution=0.6 · 22 clusters</div>
+        </div>
+        <div class="step-time">11m 22s</div>
+      </div>
+
+      <div class="step-item done">
+        <div class="step-icon">✓</div>
+        <div class="step-body">
+          <div class="step-name">Step 06 · 细胞类型注释</div>
+          <div class="step-desc">10 种细胞类型 · Wilcoxon markers</div>
+        </div>
+        <div class="step-time">9m 47s</div>
+      </div>
+
+      <!-- Phase 2: Comparison -->
+      <div class="phase-label" style="color:var(--amber)">比较分析 · Normal vs Cirrhosis</div>
+
+      <!-- Running -->
+      <div class="step-item comp running">
+        <div class="step-icon" style="animation:spinPulse 2s ease-in-out infinite;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="animation:spin 1.4s linear infinite">
+            <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
+          </svg>
+        </div>
+        <div class="step-body">
+          <div class="step-name">Step 07 · CellChat 细胞通讯分析 <span class="step-tag comp">比较</span></div>
+          <div class="step-desc">Normal vs Cirrhosis 配体-受体网络对比</div>
+          <div class="mini-bar"><div class="mini-fill" id="runBar" style="width:38%"></div></div>
+        </div>
+        <div class="step-time" style="color:var(--blue)">38%</div>
+      </div>
+
+      <div class="step-item comp pending">
+        <div class="step-icon pending">08</div>
+        <div class="step-body">
+          <div class="step-name">Step 08 · EC–Macrophage 配体受体富集 <span class="step-tag comp">比较</span></div>
+          <div class="step-desc">GO/KEGG · 特异细胞对交互分析</div>
+        </div>
+        <div class="step-time">等待中</div>
+      </div>
+
+      <!-- Phase 3: Subtype -->
+      <div class="phase-label" style="color:var(--violet)">亚群精细分析</div>
+
+      <div class="step-item sub pending">
+        <div class="step-icon pending">09</div>
+        <div class="step-body">
+          <div class="step-name">Step 09 · EC 亚群分析 <span class="step-tag sub">亚群</span></div>
+          <div class="step-desc">EC 二次聚类 · 亚群 DEG · 通路富集</div>
+        </div>
+        <div class="step-time">等待中</div>
+      </div>
+
+      <div class="step-item sub pending">
+        <div class="step-icon pending">10</div>
+        <div class="step-body">
+          <div class="step-name">Step 10 · LSEC 亚群分析 <span class="step-tag sub">亚群</span></div>
+          <div class="step-desc">LSEC 二次聚类 · GSEA · 通路网络</div>
+        </div>
+        <div class="step-time">等待中</div>
+      </div>
+
+      <div class="step-item sub pending">
+        <div class="step-icon pending">11</div>
+        <div class="step-body">
+          <div class="step-name">Step 11 · Macrophage 亚群分析 <span class="step-tag sub">亚群</span></div>
+          <div class="step-desc">M1/M2 分型 · Kupffer 细胞 · 代谢通路</div>
+        </div>
+        <div class="step-time">等待中</div>
+      </div>
+
+      <!-- Phase 4: Output -->
+      <div class="phase-label" style="color:var(--accent)">报告输出</div>
+
+      <div class="step-item pending">
+        <div class="step-icon pending" style="font-size:9px">12</div>
+        <div class="step-body">
+          <div class="step-name">Step 12 · HTML 报告生成 <span class="step-tag out">输出</span></div>
+          <div class="step-desc">9 章节 · Bootstrap · DataTables · PDF 图表</div>
+        </div>
+        <div class="step-time">等待中</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Log -->
+    <div class="log-card">
+      <div class="log-hd">
+        <span class="log-hd-title">实时日志</span>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="log-live"><span class="log-live-dot"></span>实时更新</span>
+          <button class="btn btn-ghost" style="padding:5px 12px;font-size:11px;">清空</button>
+        </div>
+      </div>
+      <div class="log-body" id="logBody">
+        <div class="ll"><span class="lt">10:32:01</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm hi">Task started · project_id=proj_8f2a1c · groups=[Normal×11, Cirrhosis×5]</span></div>
+        <div class="ll"><span class="lt">10:32:03</span><span class="lv-info">[INF]</span><span class="lm">Downloading data from OSS · 16 samples · 16.18 GB</span></div>
+        <div class="ll"><span class="lt">10:34:18</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm">Download complete</span></div>
+        <div class="ll"><span class="lt">10:34:19</span><span class="lv-info">[INF]</span><span class="lm">Step 01 · Running 01_parse_merge.R</span></div>
+        <div class="ll"><span class="lt">10:34:22</span><span class="lv-info">[INF]</span><span class="lm">Reading 10x matrix for Sample_1 ... Sample_16</span></div>
+        <div class="ll"><span class="lt">10:35:12</span><span class="lv-info">[INF]</span><span class="lm">Merging Seurat objects · adding group metadata</span></div>
+        <div class="ll"><span class="lt">10:37:31</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm hi">Step 01 done · 68,432 cells · 33,538 genes · Normal:44,821 Cirrhosis:23,611</span></div>
+        <div class="ll"><span class="lt">10:37:32</span><span class="lv-info">[INF]</span><span class="lm">Step 02 · Running 02_qc_filter.R</span></div>
+        <div class="ll"><span class="lt">10:37:35</span><span class="lv-info">[INF]</span><span class="lm">QC params: min_genes=200 max_genes=5000 mt_pct=20</span></div>
+        <div class="ll"><span class="lt">10:41:40</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm hi">Step 02 done · retained 54,218/68,432 cells (79.2%)</span></div>
+        <div class="ll"><span class="lt">10:41:41</span><span class="lv-info">[INF]</span><span class="lm">Step 03 · Running 03_normalize.R · method=SCTransform</span></div>
+        <div class="ll"><span class="lt">10:48:15</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm">Step 03 done · 2,000 HVG selected</span></div>
+        <div class="ll"><span class="lt">10:48:16</span><span class="lv-info">[INF]</span><span class="lm">Step 04 · Running 04_batch_correct.R · Harmony · 16 batches</span></div>
+        <div class="ll"><span class="lt">10:57:07</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm">Step 04 done · Harmony converged · 8 iterations</span></div>
+        <div class="ll"><span class="lt">10:57:09</span><span class="lv-info">[INF]</span><span class="lm">Step 05 · Running 05_clustering.R · RunPCA → RunUMAP</span></div>
+        <div class="ll"><span class="lt">11:02:31</span><span class="lv-info">[INF]</span><span class="lm">clustree: testing resolution 0.2, 0.4, 0.6, 0.8, 1.0, 1.2 ...</span></div>
+        <div class="ll"><span class="lt">11:08:31</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm hi">Step 05 done · optimal resolution=0.6 · 22 clusters</span></div>
+        <div class="ll"><span class="lt">11:08:33</span><span class="lv-info">[INF]</span><span class="lm">Step 06 · Running 06_annotation.R</span></div>
+        <div class="ll"><span class="lt">11:08:35</span><span class="lv-info">[INF]</span><span class="lm">FindAllMarkers: test.use=wilcox · 22 clusters</span></div>
+        <div class="ll"><span class="lt">11:17:20</span><span class="lv-ok">[OK]&nbsp;&nbsp;</span><span class="lm hi">Step 06 done · 10 cell types annotated: Mac EC LSEC T B pDC ILC Mast Mesenchyme Epithelia</span></div>
+        <div class="ll"><span class="lt">11:17:22</span><span class="lv-info">[INF]</span><span class="lm">Step 07 · Running 07_cellchat.R</span></div>
+        <div class="ll"><span class="lt">11:17:25</span><span class="lv-info">[INF]</span><span class="lm">Creating CellChat object for Normal (n=11 samples)...</span></div>
+        <div class="ll"><span class="lt">11:22:10</span><span class="lv-info">[INF]</span><span class="lm">Creating CellChat object for Cirrhosis (n=5 samples)...</span></div>
+        <div class="ll"><span class="lt">11:27:44</span><span class="lv-info">[INF]</span><span class="lm hi">Computing communication probability · CellChatDB.human · 1939 LR pairs</span></div>
+        <div class="ll"><span class="lt">11:30:12</span><span class="lv-info">[INF]</span><span class="lm">filterCommunication(min.cells=10) · running...</span></div>
+        <div class="ll" id="lastLine"><span class="lt">11:32:01</span><span class="lv-info">[INF]</span><span class="lm hi">computeCommunProbPathway · pathway 23/89 · running...</span></div>
+      </div>
+    </div>
+
+  </div><!-- /body-grid -->
+</main>
+
+<style>
+@keyframes spinPulse { 0%,100%{box-shadow:0 0 0 0 rgba(77,136,255,0.4)} 50%{box-shadow:0 0 0 6px rgba(77,136,255,0)} }
+</style>
+<script>
+// Animate progress bar
+let pct = 38;
+setInterval(() => {
+  if(pct < 55) {
+    pct += 0.04;
+    const bar = document.getElementById('runBar');
+    if(bar) bar.style.width = pct.toFixed(1) + '%';
+  }
+}, 300);
+
+// Auto-scroll log
+const log = document.getElementById('logBody');
+if(log) log.scrollTop = log.scrollHeight;
+
+// Animate log: append new line occasionally
+const newLines = [
+  'computeCommunProbPathway · pathway 31/89 · running...',
+  'computeCommunProbPathway · pathway 38/89 · running...',
+  'computeCommunProbPathway · pathway 47/89 · running...',
+  'aggregateNet · summing interaction strength...',
+  'computeCentrality · ranking signaling roles...',
+];
+let lineIdx = 0;
+setInterval(() => {
+  if(lineIdx >= newLines.length) return;
+  const now = new Date();
+  const ts = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+  const div = document.createElement('div');
+  div.className = 'll';
+  div.innerHTML = `<span class="lt">${ts}</span><span class="lv-info">[INF]</span><span class="lm">${newLines[lineIdx]}</span>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  lineIdx++;
+}, 4000);
+</script>
+</body>
+</html>

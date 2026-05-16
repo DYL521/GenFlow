@@ -1,0 +1,30 @@
+# ─── Celery Worker (R + Python) ───────────────────────────────────────────────
+# Requires r-base image to be built first:
+#   docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+FROM genflow-r-base:4.5.2
+
+# Install uv for fast Python dep management
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /app
+
+ENV UV_PROJECT_ENVIRONMENT=/venv
+ENV UV_LINK_MODE=copy
+ENV PATH="/venv/bin:$PATH"
+
+# Python deps (cached layer)
+COPY backend/pyproject.toml backend/uv.lock* ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Application code
+COPY backend/ .
+
+# R scripts and report template baked in (override via volume in dev)
+COPY r_scripts/ /r_scripts/
+COPY report_template/ /report_template/
+
+# R_SCRIPTS_DIR is read by pipeline.py and 12_generate_report.R
+ENV R_SCRIPTS_DIR=/r_scripts
+
+CMD ["celery", "-A", "tasks.celery_app", "worker", \
+     "--loglevel=info", "-Q", "analysis", "--concurrency=2"]

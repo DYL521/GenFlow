@@ -1,0 +1,63 @@
+# ─── Stage: R base with all bioinformatics packages ───────────────────────────
+# Build once, then tag and push to your registry so workers rebuild in seconds.
+#   docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+FROM rocker/r-ver:4.5.2
+
+# System libraries needed by R packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libcurl4-openssl-dev \
+    libssl-dev \
+    libxml2-dev \
+    libhdf5-dev \
+    libfontconfig1-dev \
+    libharfbuzz-dev \
+    libfribidi-dev \
+    libfreetype6-dev \
+    libpng-dev \
+    libtiff5-dev \
+    libjpeg-dev \
+    libgit2-dev \
+    libglpk-dev \
+    libgmp-dev \
+    python3 \
+    python3-pip \
+    python3-venv \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Layer 1: BiocManager + remotes (small, cached first) ──────────────────────
+RUN R -e "install.packages(c('BiocManager','remotes'), repos='https://cran.r-project.org')"
+
+# ── Layer 2: Seurat ecosystem (largest, cache separately) ─────────────────────
+RUN R -e "install.packages('Seurat', repos='https://cran.r-project.org')"
+
+# ── Layer 3: harmony ──────────────────────────────────────────────────────────
+RUN R -e "install.packages('harmony', repos='https://cran.r-project.org')"
+
+# ── Layer 4: Visualization + utilities ────────────────────────────────────────
+RUN R -e "install.packages(c( \
+    'ggplot2','dplyr','tidyr','purrr', \
+    'jsonlite','optparse', \
+    'patchwork','viridis','scales','ggrepel', \
+    'pheatmap','RColorBrewer','circlize', \
+    'Matrix','igraph','NMF' \
+  ), repos='https://cran.r-project.org')"
+
+# ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
+RUN R -e "BiocManager::install(c( \
+    'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
+    'enrichplot','DOSE','ReactomePA', \
+    'ComplexHeatmap','BiocParallel' \
+  ), ask=FALSE, update=FALSE)"
+
+# ── Layer 6: CellChat ─────────────────────────────────────────────────────────
+RUN R -e "tryCatch( \
+    install.packages('CellChat', repos='https://cran.r-project.org'), \
+    error=function(e) remotes::install_github('jinworks/CellChat', upgrade='never') \
+  )"
+
+# ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
+RUN R -e "tryCatch( \
+    remotes::install_github('mojaveazure/seurat-disk', upgrade='never'), \
+    error=function(e) message('SeuratDisk skipped: ', e$message) \
+  )"

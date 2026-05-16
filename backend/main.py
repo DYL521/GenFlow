@@ -1,0 +1,37 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from beanie import init_beanie
+from motor.motor_asyncio import AsyncIOMotorClient
+from config import settings
+from models import ALL_MODELS
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    client = AsyncIOMotorClient(settings.mongo_uri)
+    await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
+    yield
+    client.close()
+
+app = FastAPI(title="GenFlow API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+from api.auth import router as auth_router
+from api.projects import router as projects_router
+from api.upload import router as upload_router
+from api.ws import router as ws_router
+
+app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
+app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
+app.include_router(upload_router, prefix="/api/upload", tags=["upload"])
+app.include_router(ws_router, tags=["ws"])

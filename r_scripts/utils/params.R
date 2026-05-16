@@ -1,0 +1,50 @@
+suppressPackageStartupMessages(library(jsonlite))
+
+parse_args <- function() {
+  args <- commandArgs(trailingOnly = TRUE)
+  result <- list()
+  i <- 1
+  while (i <= length(args)) {
+    if (args[i] == "--project_id") {
+      result$project_id <- args[i + 1]; i <- i + 2
+    } else if (args[i] == "--params") {
+      result$params <- fromJSON(args[i + 1]); i <- i + 2
+    } else {
+      i <- i + 1
+    }
+  }
+  if (is.null(result$project_id)) stop("--project_id required")
+  if (is.null(result$params))     result$params <- list()
+  result
+}
+
+# Merge user params with defaults
+default_params <- function() {
+  list(
+    min_genes      = 200,
+    max_genes      = 6000,
+    mt_pct         = 25,
+    norm_method    = "LogNormalize",
+    n_hvg          = 2000,
+    harmony_enable = TRUE,
+    batch_key      = "sample",
+    n_pcs          = 30,
+    resolution     = 0.5,
+    species        = "human",
+    cellchat_enable= TRUE,
+    subtype_targets= c("EC", "LSEC", "Macrophage"),
+    doubletfinder  = FALSE
+  )
+}
+
+load_params <- function(raw) {
+  defaults <- default_params()
+  for (nm in names(raw)) defaults[[nm]] <- raw[[nm]]
+  # fromJSON converts JSON arrays of objects to data.frame; normalize back to list-of-lists
+  if (!is.null(defaults$grouping) && !is.null(defaults$grouping$samples) &&
+      is.data.frame(defaults$grouping$samples)) {
+    s_df <- defaults$grouping$samples
+    defaults$grouping$samples <- lapply(seq_len(nrow(s_df)), function(i) as.list(s_df[i, ]))
+  }
+  defaults
+}

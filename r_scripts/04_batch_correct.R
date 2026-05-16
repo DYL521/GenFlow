@@ -1,0 +1,46 @@
+suppressPackageStartupMessages({
+  library(Seurat); library(harmony); library(ggplot2); library(patchwork)
+})
+source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+STEP <- 4; STEP_NAME <- "批次矫正 (Harmony)"
+
+tryCatch({
+  args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
+
+  log_step(STEP, STEP_NAME, 10, "Loading normalized object...")
+  seurat <- load_seurat(pid, "03_normalized.rds")
+
+  log_step(STEP, STEP_NAME, 25, "Running PCA...")
+  seurat <- RunPCA(seurat, verbose = FALSE, npcs = params$n_pcs)
+
+  n_samples <- length(unique(seurat@meta.data[[params$batch_key]]))
+
+  if (params$harmony_enable && n_samples > 1) {
+    log_step(STEP, STEP_NAME, 50, sprintf("Running Harmony on batch_key='%s' (%d batches)...",
+             params$batch_key, n_samples))
+    seurat <- RunHarmony(seurat, group.by.vars = params$batch_key,
+                         reduction.use = "pca", verbose = FALSE)
+    reduction_use <- "harmony"
+  } else {
+    log_step(STEP, STEP_NAME, 50, "Single sample — skipping Harmony.")
+    reduction_use <- "pca"
+  }
+
+  log_step(STEP, STEP_NAME, 75, "Running UMAP for QC visualization...")
+  seurat <- RunUMAP(seurat, reduction = reduction_use, dims = 1:params$n_pcs, verbose = FALSE)
+
+  p_before <- DimPlot(seurat, reduction = "umap", group.by = "sample") +
+    ggtitle("Before/After Batch Correction (by sample)")
+  p_group  <- DimPlot(seurat, reduction = "umap", group.by = "group") +
+    ggtitle("By Group")
+  save_plot(p_before | p_group, pid, "04_batch_umap", width = 14, height = 6)
+
+  # Elbow plot
+  p_elbow <- ElbowPlot(seurat, ndims = params$n_pcs)
+  save_plot(p_elbow, pid, "04_elbow_plot", width = 8, height = 5)
+
+  seurat@misc$reduction_use <- reduction_use
+  save_seurat(seurat, pid, "04_corrected.rds")
+
+  log_done(STEP, STEP_NAME, sprintf("Reduction: %s. UMAP computed.", reduction_use))
+}, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

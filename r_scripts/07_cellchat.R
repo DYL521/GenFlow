@@ -1,0 +1,92 @@
+suppressPackageStartupMessages({
+  library(Seurat); library(CellChat); library(ggplot2); library(patchwork)
+})
+source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+STEP <- 7; STEP_NAME <- "细胞通讯分析"
+
+tryCatch({
+  args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
+
+  if (!params$cellchat_enable) {
+    log_done(STEP, STEP_NAME, "CellChat disabled — skipping.")
+    quit(status = 0)
+  }
+
+  log_step(STEP, STEP_NAME, 5, "Loading annotated object...")
+  seurat <- load_seurat(pid, "06_annotated.rds")
+
+  grouping <- params$grouping
+  ctrl_grp <- grouping$control_group
+  dis_grp  <- grouping$disease_group
+
+  db_name <- if (params$species == "human") "CellChatDB.human" else "CellChatDB.mouse"
+  CellChatDB <- get(db_name)
+
+  create_cellchat <- function(seurat_sub, group_label) {
+    log_step(STEP, STEP_NAME, 20, sprintf("Creating CellChat object for %s...", group_label))
+    # Use data matrix directly to avoid CellChat 1.x / SeuratObject 5.x slot incompatibility
+    data.input <- GetAssayData(seurat_sub, assay = "RNA", layer = "data")
+    meta <- seurat_sub@meta.data
+    cc <- createCellChat(object = data.input, meta = meta, group.by = "cell_type")
+    CellChatDB.use <- subsetDB(CellChatDB, search = "Secreted Signaling")
+    cc@DB <- CellChatDB.use
+    cc <- subsetData(cc)
+    cc <- identifyOverExpressedGenes(cc)
+    cc <- identifyOverExpressedInteractions(cc)
+    cc <- computeCommunProb(cc, type = "triMean")
+    cc <- filterCommunication(cc, min.cells = 10)
+    cc <- computeCommunProbPathway(cc)
+    cc <- aggregateNet(cc)
+    cc
+  }
+
+  seurat_ctrl <- subset(seurat, subset = group == ctrl_grp)
+  seurat_dis  <- subset(seurat, subset = group == dis_grp)
+
+  cc_ctrl <- create_cellchat(seurat_ctrl, ctrl_grp)
+  cc_dis  <- create_cellchat(seurat_dis, dis_grp)
+
+  log_step(STEP, STEP_NAME, 65, "Merging CellChat objects for comparison...")
+  cc_merged <- mergeCellChat(list(cc_ctrl, cc_dis),
+                              add.names = c(ctrl_grp, dis_grp))
+
+  log_step(STEP, STEP_NAME, 75, "Generating comparison plots...")
+
+  tryCatch({
+    p_count <- compareInteractions(cc_merged, show.legend = FALSE, group = c(1,2)) |>
+      wrap_plots()
+    save_plot(p_count, pid, "07_cellchat_compare_count", width = 8, height = 5)
+  }, error = function(e) message("compareInteractions plot skipped: ", conditionMessage(e)))
+
+  tryCatch({
+    p_diff <- netVisual_diffInteraction(cc_merged, weight.scale = TRUE)
+    save_plot(p_diff, pid, "07_cellchat_diff_network", width = 10, height = 8)
+  }, error = function(e) message("diffInteraction plot skipped: ", conditionMessage(e)))
+
+  tryCatch({
+    p_bubble <- netVisual_bubble(cc_merged, comparison = c(1, 2),
+                                 angle.x = 45, remove.isolate = FALSE)
+    save_plot(p_bubble, pid, "07_cellchat_bubble", width = 14, height = 8)
+  }, error = function(e) message("bubble plot skipped: ", conditionMessage(e)))
+
+  tryCatch({
+    p_heat <- netAnalysis_signalingChanges_scatter(cc_merged, idents.use = NULL)
+    save_plot(p_heat, pid, "07_cellchat_pathway_scatter", width = 10, height = 8)
+  }, error = function(e) message("pathway scatter skipped: ", conditionMessage(e)))
+
+  tryCatch({
+    pathway_df <- as.data.frame(cc_merged@net[[1]]$count)
+    save_csv(pathway_df, pid, "07_cellchat_pathways.csv")
+  }, error = function(e) message("pathway CSV skipped: ", conditionMessage(e)))
+
+  # Save RDS for downstream
+  tmp <- file.path(tempdir(), "07_cellchat.rds")
+  saveRDS(cc_merged, tmp)
+  oss_upload(tmp, sprintf("projects/%s/results/07_cellchat.rds", pid))
+  file.remove(tmp)
+
+  n_paths_ctrl <- length(cc_ctrl@netP$pathways)
+  n_paths_dis  <- length(cc_dis@netP$pathways)
+  log_done(STEP, STEP_NAME, sprintf("CellChat: %s=%d pathways, %s=%d pathways.",
+           ctrl_grp, n_paths_ctrl, dis_grp, n_paths_dis))
+}, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>新建分析 — GenFlow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:#06090f; --bg-surface:#0b1220; --bg-card:#0f1a2e; --bg-elevated:#162540;
+  --border:rgba(90,140,220,0.12); --border-strong:rgba(90,140,220,0.22);
+  --accent:#00cfaa; --accent-dim:rgba(0,207,170,0.12); --accent-strong:rgba(0,207,170,0.25);
+  --amber:#f5a623; --amber-dim:rgba(245,166,35,0.12); --amber-strong:rgba(245,166,35,0.25);
+  --rose:#ff4f6d; --rose-dim:rgba(255,79,109,0.12);
+  --blue:#4d88ff; --blue-dim:rgba(77,136,255,0.12);
+  --violet:#a78bfa; --violet-dim:rgba(167,139,250,0.12);
+  --text:#dde5f2; --text-dim:#5e7494; --text-mid:#8aa0be;
+  --sidebar-w:220px;
+  --ff-sans:'DM Sans',sans-serif; --ff-display:'Syne',sans-serif; --ff-mono:'JetBrains Mono',monospace;
+  --group-a:#00cfaa; --group-b:#f5a623;
+}
+body { font-family:var(--ff-sans); background:var(--bg); color:var(--text); display:flex; min-height:100vh; }
+
+/* ── SIDEBAR ── */
+.sidebar { width:var(--sidebar-w); min-height:100vh; background:var(--bg-surface); border-right:1px solid var(--border); display:flex; flex-direction:column; position:fixed; top:0; left:0; z-index:100; }
+.sidebar-logo { padding:24px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; }
+.logo-icon { width:34px; height:34px; background:linear-gradient(135deg,var(--accent),#0080ff); border-radius:9px; display:flex; align-items:center; justify-content:center; }
+.logo-icon svg { width:18px; height:18px; fill:#fff; }
+.logo-text { font-family:var(--ff-display); font-weight:800; font-size:18px; }
+.logo-text span { color:var(--accent); }
+.sidebar-nav { flex:1; padding:16px 12px; display:flex; flex-direction:column; gap:4px; }
+.nav-label { font-size:10px; font-weight:600; letter-spacing:1.2px; text-transform:uppercase; color:var(--text-dim); padding:12px 8px 6px; }
+.nav-item { display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; text-decoration:none; color:var(--text-mid); font-size:14px; font-weight:500; transition:all 0.15s; }
+.nav-item:hover { background:var(--bg-card); color:var(--text); }
+.nav-item.active { background:var(--accent-dim); color:var(--accent); }
+.nav-item svg { width:16px; height:16px; opacity:0.8; }
+.nav-item.active svg { opacity:1; }
+.sidebar-footer { padding:16px; border-top:1px solid var(--border); }
+.user-card { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:8px; cursor:pointer; }
+.avatar { width:32px; height:32px; border-radius:50%; background:linear-gradient(135deg,#667eea,#764ba2); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#fff; }
+.user-name { font-size:13px; font-weight:600; }
+.user-role { font-size:11px; color:var(--text-dim); }
+
+/* ── MAIN SHELL ── */
+.main { margin-left:var(--sidebar-w); flex:1; display:flex; flex-direction:column; min-height:100vh; }
+.topbar { padding:18px 32px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:50; background:var(--bg); }
+.back-btn { width:32px; height:32px; border-radius:8px; background:var(--bg-card); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; cursor:pointer; text-decoration:none; color:var(--text-mid); transition:all 0.15s; flex-shrink:0; }
+.back-btn:hover { color:var(--text); border-color:var(--border-strong); }
+.back-btn svg { width:16px; height:16px; }
+.page-title { font-family:var(--ff-display); font-size:20px; font-weight:700; }
+
+/* ── 4-STEP WIZARD BAR ── */
+.wizard-bar { padding:0 32px; border-bottom:1px solid var(--border); background:var(--bg-surface); display:flex; align-items:stretch; }
+.wizard-step { display:flex; align-items:center; gap:10px; padding:18px 20px 18px 0; flex:1; position:relative; cursor:default; }
+.wizard-step + .wizard-step { border-left:1px solid var(--border); padding-left:20px; }
+.wz-circle { width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-family:var(--ff-mono); font-size:12px; font-weight:700; flex-shrink:0; transition:all 0.25s; }
+.wizard-step.done .wz-circle   { background:var(--accent); color:#030d0a; }
+.wizard-step.active .wz-circle { background:var(--accent); color:#030d0a; box-shadow:0 0 0 4px var(--accent-dim); }
+.wizard-step.idle .wz-circle   { background:var(--bg-elevated); border:1px solid var(--border-strong); color:var(--text-dim); }
+.wz-info { display:flex; flex-direction:column; gap:1px; }
+.wz-title { font-size:13px; font-weight:600; transition:color 0.2s; }
+.wizard-step.active .wz-title { color:var(--accent); }
+.wizard-step.idle .wz-title   { color:var(--text-dim); }
+.wz-sub { font-size:11px; color:var(--text-dim); }
+
+/* ── SCROLLABLE CONTENT AREA ── */
+.content-wrap { flex:1; overflow-y:auto; padding:28px 32px 100px; }
+.content-wrap::-webkit-scrollbar { width:4px; }
+.content-wrap::-webkit-scrollbar-thumb { background:var(--border); border-radius:99px; }
+
+/* ── PANELS ── */
+.panel { background:var(--bg-card); border:1px solid var(--border); border-radius:14px; padding:26px; margin-bottom:20px; }
+.panel-title { font-family:var(--ff-display); font-size:15px; font-weight:700; margin-bottom:4px; }
+.panel-sub { font-size:13px; color:var(--text-dim); line-height:1.55; margin-bottom:22px; }
+
+/* ── FORMS ── */
+.form-row { display:grid; gap:16px; margin-bottom:16px; }
+.form-row.col2 { grid-template-columns:1fr 1fr; }
+.form-row.col1 { grid-template-columns:1fr; }
+.fg { display:flex; flex-direction:column; gap:6px; }
+.fl { font-size:11px; font-weight:600; letter-spacing:0.6px; text-transform:uppercase; color:var(--text-mid); }
+input[type=text], select, textarea {
+  background:var(--bg-elevated); border:1px solid var(--border); border-radius:9px;
+  color:var(--text); font-family:var(--ff-sans); font-size:14px;
+  padding:10px 14px; outline:none; transition:border-color 0.2s, box-shadow 0.2s;
+  width:100%;
+}
+input[type=text]:focus, select:focus, textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-dim); }
+input::placeholder, textarea::placeholder { color:var(--text-dim); }
+select { cursor:pointer; appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='%235e7494'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 12px center; padding-right:32px; }
+select option { background:var(--bg-card); }
+
+/* ── UPLOAD ZONE ── */
+.upload-zone { border:2px dashed rgba(90,140,220,0.2); border-radius:14px; padding:42px 24px; text-align:center; cursor:pointer; transition:all 0.2s; background:rgba(77,136,255,0.02); position:relative; }
+.upload-zone:hover, .upload-zone.dragover { border-color:var(--accent); background:var(--accent-dim); }
+.upload-zone input[type=file] { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.uz-icon { width:48px; height:48px; margin:0 auto 14px; background:var(--accent-dim); border-radius:12px; display:flex; align-items:center; justify-content:center; }
+.uz-icon svg { width:24px; height:24px; fill:var(--accent); }
+.uz-title { font-size:15px; font-weight:600; margin-bottom:6px; }
+.uz-sub { font-size:13px; color:var(--text-dim); line-height:1.6; margin-bottom:14px; }
+.tag-row { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+.fmt-tag { padding:3px 10px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:99px; font-family:var(--ff-mono); font-size:11px; color:var(--text-mid); }
+
+/* ── FILE LIST ── */
+.file-list { margin-top:14px; display:flex; flex-direction:column; gap:6px; }
+.file-row { display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:9px; transition:border-color 0.15s; }
+.file-row:hover { border-color:var(--border-strong); }
+.file-ext { width:34px; height:34px; border-radius:7px; background:var(--accent-dim); color:var(--accent); display:flex; align-items:center; justify-content:center; font-family:var(--ff-mono); font-size:9px; font-weight:700; flex-shrink:0; }
+.file-name { flex:1; font-size:13px; font-weight:500; }
+.file-size { font-family:var(--ff-mono); font-size:11px; color:var(--text-dim); }
+.file-ok svg { width:16px; height:16px; fill:var(--accent); }
+.file-del { width:24px; height:24px; border-radius:5px; border:none; background:transparent; color:var(--text-dim); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:14px; transition:all 0.1s; }
+.file-del:hover { background:var(--rose-dim); color:var(--rose); }
+
+/* ── STEP 2: SAMPLE GROUPING ── */
+.group-defs { display:flex; flex-direction:column; gap:10px; margin-bottom:20px; }
+.group-def-row { display:flex; align-items:center; gap:12px; padding:12px 16px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; transition:border-color 0.15s; }
+.group-def-row:hover { border-color:var(--border-strong); }
+.group-color-swatch { width:28px; height:28px; border-radius:50%; flex-shrink:0; cursor:pointer; border:2px solid rgba(255,255,255,0.15); }
+.group-name-input { flex:1; background:var(--bg-card); border:1px solid var(--border); border-radius:7px; color:var(--text); font-family:var(--ff-sans); font-size:13px; font-weight:600; padding:7px 12px; outline:none; transition:border-color 0.2s; }
+.group-name-input:focus { border-color:var(--accent); }
+.group-count-badge { font-family:var(--ff-mono); font-size:12px; padding:4px 10px; border-radius:99px; font-weight:600; white-space:nowrap; }
+.group-del-btn { width:28px; height:28px; border-radius:6px; border:none; background:transparent; color:var(--text-dim); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:16px; transition:all 0.15s; }
+.group-del-btn:hover { background:var(--rose-dim); color:var(--rose); }
+.add-group-btn { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:8px; background:transparent; border:1px dashed var(--border-strong); color:var(--text-dim); font-size:13px; font-weight:500; cursor:pointer; transition:all 0.15s; }
+.add-group-btn:hover { background:var(--bg-elevated); color:var(--text); border-color:var(--accent); }
+
+/* SAMPLE ASSIGNMENT TABLE */
+.sa-table { background:var(--bg-elevated); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.sa-head { display:grid; grid-template-columns:1fr 2fr 160px; padding:10px 16px; border-bottom:1px solid var(--border); font-size:11px; font-weight:600; letter-spacing:0.8px; text-transform:uppercase; color:var(--text-dim); }
+.sa-row { display:grid; grid-template-columns:1fr 2fr 160px; padding:11px 16px; border-bottom:1px solid var(--border); align-items:center; transition:background 0.12s; }
+.sa-row:last-child { border-bottom:none; }
+.sa-row:hover { background:rgba(90,140,220,0.05); }
+.sa-sample-name { font-size:13px; font-weight:600; }
+.sa-sample-id { font-family:var(--ff-mono); font-size:11px; color:var(--text-dim); margin-top:1px; }
+.sa-file { font-family:var(--ff-mono); font-size:11px; color:var(--text-mid); display:flex; align-items:center; gap:6px; }
+.sa-file-dot { width:5px; height:5px; border-radius:50%; background:var(--accent); flex-shrink:0; }
+
+/* Custom group select pill */
+.group-select-pill { display:flex; align-items:center; gap:0; border:1px solid var(--border); border-radius:99px; overflow:hidden; background:var(--bg-card); cursor:pointer; transition:border-color 0.15s; position:relative; }
+.group-select-pill:hover { border-color:var(--border-strong); }
+.group-select-pill select { background:transparent; border:none; color:var(--text); font-family:var(--ff-sans); font-size:12px; font-weight:600; padding:6px 28px 6px 10px; outline:none; cursor:pointer; appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='%235e7494'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 8px center; width:100%; box-shadow:none; }
+.pill-dot { width:8px; height:8px; border-radius:50%; margin-left:8px; flex-shrink:0; }
+
+/* DISTRIBUTION BAR */
+.dist-bar-wrap { margin-top:20px; }
+.dist-label { font-size:12px; color:var(--text-dim); margin-bottom:8px; }
+.dist-bar { height:8px; border-radius:99px; overflow:hidden; display:flex; background:var(--bg-elevated); }
+.dist-segment { height:100%; transition:width 0.4s ease; }
+.dist-legend { display:flex; gap:16px; margin-top:10px; flex-wrap:wrap; }
+.dist-legend-item { display:flex; align-items:center; gap:6px; font-size:12px; }
+.dist-legend-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+
+/* ── STEP 3: PARAMETERS ── */
+.param-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.param-card { background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:16px; }
+.param-hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.param-name { font-size:13px; font-weight:600; }
+.rec-pill { font-size:11px; color:var(--accent); background:var(--accent-dim); border:1px solid var(--accent-strong); padding:3px 9px; border-radius:99px; cursor:pointer; transition:opacity 0.15s; white-space:nowrap; }
+.rec-pill:hover { opacity:0.75; }
+.param-input { width:100%; background:var(--bg-card); border:1px solid var(--border); border-radius:7px; color:var(--text); font-family:var(--ff-mono); font-size:13px; padding:8px 12px; outline:none; transition:border-color 0.2s; }
+.param-input:focus { border-color:var(--accent); }
+.param-desc { font-size:11px; color:var(--text-dim); margin-top:6px; line-height:1.5; }
+
+/* subtype target selection */
+.cell-type-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.ct-chip { display:flex; align-items:center; gap:8px; padding:9px 12px; border-radius:9px; border:1px solid var(--border); background:var(--bg-elevated); cursor:pointer; transition:all 0.15s; }
+.ct-chip:hover { border-color:var(--border-strong); }
+.ct-chip.selected { border-color:var(--accent-strong); background:var(--accent-dim); }
+.ct-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.ct-name { font-size:12px; font-weight:500; }
+.ct-chip.selected .ct-name { color:var(--accent); }
+
+.toggle-row { display:flex; align-items:center; justify-content:space-between; padding:13px 0; border-bottom:1px solid var(--border); }
+.toggle-row:last-child { border-bottom:none; }
+.toggle-info .toggle-title { font-size:14px; font-weight:500; }
+.toggle-info .toggle-desc  { font-size:12px; color:var(--text-dim); margin-top:2px; }
+.toggle { position:relative; width:38px; height:21px; flex-shrink:0; }
+.toggle input { opacity:0; width:0; height:0; }
+.toggle-track { position:absolute; inset:0; background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:99px; cursor:pointer; transition:all 0.2s; }
+.toggle-track::after { content:''; position:absolute; left:3px; top:2px; width:15px; height:15px; background:var(--text-dim); border-radius:50%; transition:transform 0.2s, background 0.2s; }
+.toggle input:checked + .toggle-track { background:var(--accent); border-color:var(--accent); }
+.toggle input:checked + .toggle-track::after { transform:translateX(17px); background:#030d0a; }
+
+/* ── STEP 4: CONFIRM ── */
+.confirm-section { margin-bottom:24px; }
+.confirm-section-title { font-family:var(--ff-display); font-size:14px; font-weight:700; color:var(--text-mid); margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+.confirm-section-title::after { content:''; flex:1; height:1px; background:var(--border); }
+.confirm-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.confirm-item { background:var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+.confirm-key { font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px; }
+.confirm-val { font-size:14px; font-weight:600; }
+.confirm-val.mono { font-family:var(--ff-mono); font-size:12px; color:var(--text-mid); }
+
+/* group summary in confirm */
+.group-pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:99px; font-size:12px; font-weight:600; }
+
+/* pipeline steps preview */
+.pipeline-preview { display:flex; flex-direction:column; gap:6px; }
+.pipe-step { display:flex; align-items:center; gap:10px; padding:9px 12px; background:var(--bg-elevated); border:1px solid var(--border); border-radius:8px; font-size:12px; }
+.pipe-num { font-family:var(--ff-mono); font-size:10px; width:20px; height:20px; border-radius:5px; background:var(--bg-card); display:flex; align-items:center; justify-content:center; color:var(--text-dim); flex-shrink:0; }
+.pipe-name { font-weight:600; flex:1; }
+.pipe-tag { font-size:10px; padding:2px 8px; border-radius:99px; font-weight:600; }
+.pipe-tag.core  { background:var(--blue-dim); color:var(--blue); }
+.pipe-tag.comp  { background:var(--amber-dim); color:var(--amber); }
+.pipe-tag.sub   { background:var(--violet-dim); color:var(--violet); }
+.pipe-tag.out   { background:var(--accent-dim); color:var(--accent); }
+
+/* warn / info banners */
+.banner { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border-radius:10px; font-size:13px; line-height:1.55; margin-bottom:16px; }
+.banner.warn { background:var(--amber-dim); border:1px solid var(--amber-strong); color:var(--amber); }
+.banner.info { background:var(--accent-dim); border:1px solid var(--accent-strong); color:var(--accent); }
+.banner svg { width:16px; height:16px; flex-shrink:0; margin-top:1px; fill:currentColor; }
+.banner-body { color:var(--text-mid); }
+.banner-body strong { color:var(--text); }
+
+/* ── STICKY BOTTOM BAR ── */
+.bottom-bar { position:sticky; bottom:0; border-top:1px solid var(--border); padding:16px 32px; background:var(--bg); display:flex; align-items:center; justify-content:space-between; z-index:40; }
+.step-hint { font-size:13px; color:var(--text-dim); }
+.step-hint strong { color:var(--text); font-weight:600; }
+.btn-row { display:flex; gap:10px; }
+.btn { display:inline-flex; align-items:center; gap:7px; padding:10px 22px; border-radius:9px; font-family:var(--ff-sans); font-size:14px; font-weight:600; cursor:pointer; border:none; transition:all 0.15s; }
+.btn svg { width:15px; height:15px; }
+.btn-ghost { background:var(--bg-card); color:var(--text-mid); border:1px solid var(--border); }
+.btn-ghost:hover { color:var(--text); border-color:var(--border-strong); }
+.btn-primary { background:var(--accent); color:#030d0a; }
+.btn-primary:hover { opacity:0.88; transform:translateY(-1px); box-shadow:0 4px 16px rgba(0,207,170,0.25); }
+.btn-primary:active { transform:none; }
+</style>
+</head>
+<body>
+
+<!-- ────────── SIDEBAR ────────── -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg></div>
+    <span class="logo-text">Gen<span>Flow</span></span>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-label">主菜单</div>
+    <a href="dashboard.html" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>项目总览
+    </a>
+    <a href="new-project.html" class="nav-item active">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>新建分析
+    </a>
+    <a href="progress.html" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg>运行中任务
+    </a>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="user-card">
+      <div class="avatar">张</div>
+      <div><div class="user-name">张研究员</div><div class="user-role">退出登录</div></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ────────── MAIN ────────── -->
+<main class="main">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <a href="dashboard.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+    </a>
+    <span class="page-title">新建分析项目</span>
+  </div>
+
+  <!-- 4-Step Wizard Bar -->
+  <div class="wizard-bar">
+    <div class="wizard-step active" id="wz1">
+      <div class="wz-circle" id="wc1">1</div>
+      <div class="wz-info"><div class="wz-title">数据上传</div><div class="wz-sub">上传测序文件</div></div>
+    </div>
+    <div class="wizard-step idle" id="wz2">
+      <div class="wz-circle" id="wc2">2</div>
+      <div class="wz-info"><div class="wz-title">样本分组</div><div class="wz-sub">定义实验条件</div></div>
+    </div>
+    <div class="wizard-step idle" id="wz3">
+      <div class="wz-circle" id="wc3">3</div>
+      <div class="wz-info"><div class="wz-title">参数配置</div><div class="wz-sub">智能推荐参数</div></div>
+    </div>
+    <div class="wizard-step idle" id="wz4">
+      <div class="wz-circle" id="wc4">4</div>
+      <div class="wz-info"><div class="wz-title">确认提交</div><div class="wz-sub">启动分析任务</div></div>
+    </div>
+  </div>
+
+  <!-- Content area (step pages) -->
+  <div class="content-wrap">
+
+    <!-- ═══════════════════════════════════════
+         STEP 1 · 数据上传
+    ═══════════════════════════════════════ -->
+    <div id="page1">
+      <!-- Project Info -->
+      <div class="panel">
+        <div class="panel-title">项目基本信息</div>
+        <div class="panel-sub">为此次分析创建一个项目，便于后续管理和结果查阅。</div>
+        <div class="form-row col2">
+          <div class="fg">
+            <label class="fl">项目名称</label>
+            <input type="text" value="肝硬化 scRNA-seq 分析" placeholder="例：肝硬化 scRNA-seq 分析">
+          </div>
+          <div class="fg">
+            <label class="fl">分析类型</label>
+            <select>
+              <option selected>scRNA-seq（单细胞转录组）</option>
+              <option disabled>Bulk RNA-seq（即将支持）</option>
+              <option disabled>ATAC-seq（即将支持）</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row col1">
+          <div class="fg">
+            <label class="fl">项目描述（可选）</label>
+            <textarea rows="2" placeholder="例：分析肝硬化患者与正常人肝脏 LSEC 亚群差异，探究 Notch 信号通路..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upload -->
+      <div class="panel">
+        <div class="panel-title">上传测序数据</div>
+        <div class="panel-sub">
+          支持 10x Genomics 标准格式（三文件组合）或单文件格式。<strong>每个样本单独上传一次</strong>，完成后在下一步进行分组配置。多样本请全部上传完毕后再进入下一步。
+        </div>
+
+        <div class="upload-zone" id="dropZone">
+          <input type="file" multiple accept=".mtx,.tsv,.gz,.h5,.h5ad,.rds">
+          <div class="uz-icon"><svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg></div>
+          <div class="uz-title">拖拽文件到此处，或点击选择</div>
+          <div class="uz-sub">单样本：选择 3 个文件（matrix.mtx.gz + barcodes.tsv.gz + features.tsv.gz）<br>多样本：每次上传一组文件，自动识别样本名</div>
+          <div class="tag-row">
+            <span class="fmt-tag">matrix.mtx.gz</span>
+            <span class="fmt-tag">barcodes.tsv.gz</span>
+            <span class="fmt-tag">features.tsv.gz</span>
+            <span class="fmt-tag">.h5</span>
+            <span class="fmt-tag">.h5ad</span>
+            <span class="fmt-tag">.rds</span>
+          </div>
+        </div>
+
+        <!-- Uploaded samples (mock: 16 samples from GSE136103) -->
+        <div class="file-list" id="fileList">
+          <!-- Header -->
+          <div style="display:grid;grid-template-columns:36px 1fr 110px 90px 60px;gap:8px;padding:6px 14px;font-size:10px;font-weight:600;letter-spacing:0.8px;text-transform:uppercase;color:var(--text-dim);">
+            <span></span><span>文件 / 样本</span><span>格式</span><span>大小</span><span></span>
+          </div>
+          <!-- 16 samples -->
+          <div class="file-row"><div class="file-ext">MTX</div><div class="file-name">Sample_1 <span style="font-family:var(--ff-mono);font-size:11px;color:var(--text-dim)">· GSM4041*** · 3文件</span></div><div class="file-size" style="color:var(--text-mid);font-family:var(--ff-mono);font-size:11px;">10x v3</div><div class="file-size">1.18 GB</div><div class="file-ok"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div></div>
+          <div class="file-row"><div class="file-ext">MTX</div><div class="file-name">Sample_2 <span style="font-family:var(--ff-mono);font-size:11px;color:var(--text-dim)">· GSM4041*** · 3文件</span></div><div class="file-size" style="color:var(--text-mid);font-family:var(--ff-mono);font-size:11px;">10x v3</div><div class="file-size">980 MB</div><div class="file-ok"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div></div>
+          <div class="file-row"><div class="file-ext">MTX</div><div class="file-name">Sample_3–11 <span style="font-family:var(--ff-mono);font-size:11px;color:var(--text-dim)">· 9个样本已上传</span></div><div class="file-size" style="color:var(--text-mid);font-family:var(--ff-mono);font-size:11px;">10x v3</div><div class="file-size">9.2 GB</div><div class="file-ok"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div></div>
+          <div class="file-row"><div class="file-ext">MTX</div><div class="file-name">Sample_12–16 <span style="font-family:var(--ff-mono);font-size:11px;color:var(--text-dim)">· 5个样本已上传</span></div><div class="file-size" style="color:var(--text-mid);font-family:var(--ff-mono);font-size:11px;">10x v3</div><div class="file-size">4.8 GB</div><div class="file-ok"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div></div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 14px;background:var(--accent-dim);border:1px solid var(--accent-strong);border-radius:9px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="var(--accent)"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+          <span style="font-size:13px;color:var(--accent);font-weight:600;">16 个样本已上传完毕</span>
+          <span style="font-size:12px;color:var(--text-mid);margin-left:4px;">共 16.18 GB · 数据预检完成，检测到 68,432 个细胞</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════
+         STEP 2 · 样本分组
+    ═══════════════════════════════════════ -->
+    <div id="page2" style="display:none">
+
+      <div class="banner info">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+        <div class="banner-body">
+          <strong>为什么需要分组？</strong><br>
+          分组信息用于差异表达分析（DEG）、CellChat 条件对比，以及各细胞亚群在不同条件下的变化分析。与示例报告一致，需定义<strong>两个条件组</strong>（如健康 vs 疾病）并将每个样本归入对应组。
+        </div>
+      </div>
+
+      <!-- Group Definitions -->
+      <div class="panel">
+        <div class="panel-title">定义实验分组</div>
+        <div class="panel-sub">每个分组对应一种实验条件。点击色块可更换分组颜色，点击名称可编辑。建议以生物学状态命名（如 "Normal" / "Cirrhosis"）。</div>
+
+        <div class="group-defs" id="groupDefs">
+          <!-- Group A -->
+          <div class="group-def-row" id="gd0">
+            <div class="group-color-swatch" style="background:var(--group-a)" title="点击换色"></div>
+            <input class="group-name-input" type="text" value="Normal（正常）" id="gname0" onchange="refreshAssignTable()">
+            <span class="group-count-badge" id="gcnt0" style="background:var(--accent-dim);color:var(--accent)">11 样本</span>
+            <button class="group-del-btn" onclick="delGroup(0)" title="删除">×</button>
+          </div>
+          <!-- Group B -->
+          <div class="group-def-row" id="gd1">
+            <div class="group-color-swatch" style="background:var(--group-b)" title="点击换色"></div>
+            <input class="group-name-input" type="text" value="Cirrhosis（肝硬化）" id="gname1" onchange="refreshAssignTable()">
+            <span class="group-count-badge" id="gcnt1" style="background:var(--amber-dim);color:var(--amber)">5 样本</span>
+            <button class="group-del-btn" onclick="delGroup(1)" title="删除">×</button>
+          </div>
+        </div>
+        <button class="add-group-btn" onclick="addGroup()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          添加分组
+        </button>
+      </div>
+
+      <!-- Sample Assignment -->
+      <div class="panel">
+        <div class="panel-title">样本分配</div>
+        <div class="panel-sub">将每个样本分配到对应的实验条件组。系统根据样本名自动预测分组，请检查并按实际情况调整。</div>
+
+        <div class="sa-table">
+          <div class="sa-head">
+            <span>样本名称</span>
+            <span>样本 ID</span>
+            <span>所属分组</span>
+          </div>
+          <div id="saBody">
+            <!-- filled by JS -->
+          </div>
+        </div>
+
+        <!-- Distribution summary -->
+        <div class="dist-bar-wrap">
+          <div class="dist-label">分组分布</div>
+          <div class="dist-bar" id="distBar">
+            <div class="dist-segment" id="dsA" style="width:68.75%;background:var(--group-a);opacity:0.8"></div>
+            <div class="dist-segment" id="dsB" style="width:31.25%;background:var(--group-b);opacity:0.8"></div>
+          </div>
+          <div class="dist-legend" id="distLegend">
+            <div class="dist-legend-item"><div class="dist-legend-dot" style="background:var(--group-a)"></div><span id="dl0">Normal（正常）<strong style="color:var(--text)"> · 11 样本</strong></span></div>
+            <div class="dist-legend-item"><div class="dist-legend-dot" style="background:var(--group-b)"></div><span id="dl1">Cirrhosis（肝硬化）<strong style="color:var(--text)"> · 5 样本</strong></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparison direction -->
+      <div class="panel">
+        <div class="panel-title">对比方向</div>
+        <div class="panel-sub">指定哪个组作为"实验组"（disease/treatment），哪个组作为"对照组"（control/reference）。差异表达分析结果的上调/下调方向将以此为基准。</div>
+        <div class="form-row col2">
+          <div class="fg">
+            <label class="fl">实验组（Disease / Treatment）</label>
+            <select id="condDisease">
+              <option value="1">Cirrhosis（肝硬化）</option>
+              <option value="0">Normal（正常）</option>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">对照组（Control / Reference）</label>
+            <select id="condControl">
+              <option value="0">Normal（正常）</option>
+              <option value="1">Cirrhosis（肝硬化）</option>
+            </select>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);margin-top:4px;">
+          差异表达：log2FC = <span style="font-family:var(--ff-mono)">Cirrhosis − Normal</span>；正值表示在肝硬化组中上调。
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════
+         STEP 3 · 参数配置
+    ═══════════════════════════════════════ -->
+    <div id="page3" style="display:none">
+
+      <div class="banner info">
+        <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        <div class="banner-body">
+          <strong>数据预检完成，已生成智能推荐参数。</strong><br>
+          检测到 16 个样本（11 Normal + 5 Cirrhosis），68,432 细胞，33,538 基因。已自动开启 Harmony 批次矫正。点击蓝绿色标签可一键采用推荐值。
+        </div>
+      </div>
+
+      <!-- QC params -->
+      <div class="panel">
+        <div class="panel-title">质量控制</div>
+        <div class="panel-sub">基于数据分布（P5/P95 分位数）自动计算推荐阈值。</div>
+        <div class="param-grid">
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">最低基因数（min_genes）</span><span class="rec-pill" onclick="sv('minG','182')">建议 182</span></div>
+            <input class="param-input" id="minG" type="number" value="200">
+            <div class="param-desc">过滤表达基因数过少的低质量/死细胞</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">最高基因数（max_genes）</span><span class="rec-pill" onclick="sv('maxG','4821')">建议 4821</span></div>
+            <input class="param-input" id="maxG" type="number" value="5000">
+            <div class="param-desc">过滤可能为双细胞（doublet）的细胞</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">线粒体基因比例（mt%）</span><span class="rec-pill" onclick="sv('mtP','18.3')">建议 18.3%</span></div>
+            <input class="param-input" id="mtP" type="number" step="0.1" value="20">
+            <div class="param-desc">过滤线粒体比例偏高的受损细胞</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">标准化方法</span><span class="rec-pill">建议 SCTransform</span></div>
+            <select class="param-input">
+              <option selected>SCTransform（推荐，样本 >3）</option>
+              <option>LogNormalize</option>
+            </select>
+            <div class="param-desc">样本数 &gt;3 时推荐 SCTransform，校正测序深度差异</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Clustering params -->
+      <div class="panel">
+        <div class="panel-title">降维与聚类</div>
+        <div class="panel-sub">clustree 将自动测试分辨率范围并推荐最优值，用户也可手动指定。</div>
+        <div class="param-grid">
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">PCA 主成分数（n_pcs）</span><span class="rec-pill" onclick="sv('nPcs','30')">建议 30</span></div>
+            <input class="param-input" id="nPcs" type="number" value="30">
+            <div class="param-desc">用于 UMAP 降维的主成分数</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">聚类分辨率（resolution）</span><span class="rec-pill" onclick="sv('res','0.6')">建议 0.6</span></div>
+            <input class="param-input" id="res" type="number" step="0.1" value="0.5">
+            <div class="param-desc">clustree 自动分析推荐；值越大簇越细</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">物种</span><span class="rec-pill">建议 Human</span></div>
+            <select class="param-input">
+              <option selected>Human（人类）</option>
+              <option>Mouse（小鼠）</option>
+            </select>
+            <div class="param-desc">决定 GO/KEGG 数据库版本及线粒体基因前缀</div>
+          </div>
+          <div class="param-card">
+            <div class="param-hd"><span class="param-name">富集分析 p 值阈值</span><span class="rec-pill">建议 0.05</span></div>
+            <input class="param-input" type="number" step="0.01" value="0.05">
+            <div class="param-desc">GO / KEGG 富集显著性截断值（adj. p-value）</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtype analysis target cell types -->
+      <div class="panel">
+        <div class="panel-title">亚群精细分析目标细胞类型</div>
+        <div class="panel-sub">
+          对选中的细胞类型进行<strong>二次聚类</strong>，生成亚群分析章节（对应示例报告 Section 6、7、8）。可在注释完成后调整，此处预设目标。
+        </div>
+        <div class="cell-type-grid" id="ctGrid">
+          <!-- filled by JS -->
+        </div>
+        <div style="font-size:12px;color:var(--text-dim);margin-top:12px;">
+          提示：亚群分析会显著增加运行时间。建议仅选择研究重点关注的 2~4 种细胞类型。
+        </div>
+      </div>
+
+      <!-- Advanced toggles -->
+      <div class="panel">
+        <div class="panel-title">高级选项</div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="toggle-title">Harmony 批次矫正</div><div class="toggle-desc">检测到 16 个样本，已自动开启</div></div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="toggle-title">CellChat 细胞通讯分析</div><div class="toggle-desc">比较 Normal vs Cirrhosis 配体-受体网络（Section 4）</div></div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="toggle-title">细胞对配体受体富集分析</div><div class="toggle-desc">针对特定细胞对（如 EC→Macrophage）的 GO/KEGG 富集（Section 5）</div></div>
+          <label class="toggle"><input type="checkbox" checked><span class="toggle-track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="toggle-title">DoubletFinder 双细胞检测</div><div class="toggle-desc">计算密集，建议数据量 &gt;5万细胞时开启</div></div>
+          <label class="toggle"><input type="checkbox"><span class="toggle-track"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════
+         STEP 4 · 确认提交
+    ═══════════════════════════════════════ -->
+    <div id="page4" style="display:none">
+
+      <!-- Data & grouping summary -->
+      <div class="confirm-section">
+        <div class="confirm-section-title">数据与分组</div>
+        <div class="confirm-grid">
+          <div class="confirm-item">
+            <div class="confirm-key">项目名称</div>
+            <div class="confirm-val">肝硬化 scRNA-seq 分析</div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">数据集</div>
+            <div class="confirm-val mono">GSE136103 · 16 样本 · 16.18 GB</div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">实验分组</div>
+            <div class="confirm-val" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="group-pill" style="background:var(--accent-dim);color:var(--accent);">● Normal · 11 样本</span>
+              <span style="color:var(--text-dim);font-size:13px;">vs</span>
+              <span class="group-pill" style="background:var(--amber-dim);color:var(--amber);">● Cirrhosis · 5 样本</span>
+            </div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">对比方向</div>
+            <div class="confirm-val mono">Cirrhosis − Normal（疾病 vs 对照）</div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">物种 / 标准化</div>
+            <div class="confirm-val mono">Human · SCTransform</div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">质量控制</div>
+            <div class="confirm-val mono">min=200 · max=5000 · mt%=20</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pipeline steps -->
+      <div class="confirm-section">
+        <div class="confirm-section-title">分析流程（共 12 步 · 对标 M202506240211 报告结构）</div>
+        <div class="pipeline-preview">
+          <div class="pipe-step"><div class="pipe-num">01</div><div class="pipe-name">数据解析与合并</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">02</div><div class="pipe-name">质量控制过滤（QC）</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">03</div><div class="pipe-name">标准化与高变基因筛选</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">04</div><div class="pipe-name">批次矫正（Harmony · 16 批次）</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">05</div><div class="pipe-name">降维与聚类（PCA → UMAP → clustree）</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">06</div><div class="pipe-name">细胞类型注释（Wilcoxon markers → 内置库）</div><span class="pipe-tag core">核心</span></div>
+          <div class="pipe-step"><div class="pipe-num">07</div><div class="pipe-name">细胞通讯分析（CellChat · Normal vs Cirrhosis）</div><span class="pipe-tag comp">比较分析</span></div>
+          <div class="pipe-step"><div class="pipe-num">08</div><div class="pipe-name">EC–Macrophage 配体受体富集（GO/KEGG）</div><span class="pipe-tag comp">比较分析</span></div>
+          <div class="pipe-step"><div class="pipe-num">09</div><div class="pipe-name">EC 亚群精细分析（二次聚类 + DEG）</div><span class="pipe-tag sub">亚群</span></div>
+          <div class="pipe-step"><div class="pipe-num">10</div><div class="pipe-name">LSEC 亚群精细分析（二次聚类 + 通路富集）</div><span class="pipe-tag sub">亚群</span></div>
+          <div class="pipe-step"><div class="pipe-num">11</div><div class="pipe-name">Macrophage 亚群精细分析（M1/M2 + GSEA）</div><span class="pipe-tag sub">亚群</span></div>
+          <div class="pipe-step"><div class="pipe-num">12</div><div class="pipe-name">HTML 报告生成（9 章节 · Bootstrap + DataTables）</div><span class="pipe-tag out">输出</span></div>
+        </div>
+      </div>
+
+      <!-- ETA & resource estimate -->
+      <div class="confirm-section">
+        <div class="confirm-section-title">资源预估</div>
+        <div class="confirm-grid">
+          <div class="confirm-item">
+            <div class="confirm-key">预计运行时间</div>
+            <div class="confirm-val" style="color:var(--amber);">90 ~ 150 分钟</div>
+          </div>
+          <div class="confirm-item">
+            <div class="confirm-key">预计存储占用</div>
+            <div class="confirm-val mono">约 4 ~ 6 GB（含中间文件）</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="banner warn">
+        <svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+        <div class="banner-body" style="color:var(--text-mid);">
+          分析启动后将持续占用服务器计算资源。期间可关闭页面，进度实时保存。任务完成或失败时将通知您。<strong style="color:var(--text);">亚群分析（Step 9–11）耗时较长，约占总时间 40%。</strong>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /content-wrap -->
+
+  <!-- ── STICKY BOTTOM BAR ── -->
+  <div class="bottom-bar">
+    <span class="step-hint" id="stepHint">步骤 <strong>1</strong> / 4 · 请上传所有样本文件</span>
+    <div class="btn-row">
+      <button class="btn btn-ghost" id="prevBtn" style="display:none" onclick="prevStep()">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        上一步
+      </button>
+      <button class="btn btn-primary" id="nextBtn" onclick="nextStep()">
+        下一步
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+      </button>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── State ──
+let step = 1;
+const TOTAL = 4;
+
+const HINTS = [
+  '步骤 <strong>1</strong> / 4 · 请上传所有样本文件',
+  '步骤 <strong>2</strong> / 4 · 配置样本实验分组',
+  '步骤 <strong>3</strong> / 4 · 确认或调整分析参数',
+  '步骤 <strong>4</strong> / 4 · 确认配置并启动分析'
+];
+
+// Group colors palette
+const GROUP_COLORS = ['#00cfaa','#f5a623','#4d88ff','#a78bfa','#ff4f6d','#34d399'];
+let groups = [
+  {name:'Normal（正常）',    color:'#00cfaa', count:11},
+  {name:'Cirrhosis（肝硬化）', color:'#f5a623', count:5}
+];
+
+// 16 mock samples
+const SAMPLES = [
+  {name:'Sample_1',  id:'GSM4041337', group:0},
+  {name:'Sample_2',  id:'GSM4041338', group:0},
+  {name:'Sample_3',  id:'GSM4041339', group:0},
+  {name:'Sample_4',  id:'GSM4041340', group:0},
+  {name:'Sample_5',  id:'GSM4041341', group:0},
+  {name:'Sample_6',  id:'GSM4041342', group:0},
+  {name:'Sample_7',  id:'GSM4041343', group:0},
+  {name:'Sample_8',  id:'GSM4041344', group:0},
+  {name:'Sample_9',  id:'GSM4041345', group:0},
+  {name:'Sample_10', id:'GSM4041346', group:0},
+  {name:'Sample_11', id:'GSM4041347', group:0},
+  {name:'Sample_12', id:'GSM4041348', group:1},
+  {name:'Sample_13', id:'GSM4041349', group:1},
+  {name:'Sample_14', id:'GSM4041350', group:1},
+  {name:'Sample_15', id:'GSM4041351', group:1},
+  {name:'Sample_16', id:'GSM4041352', group:1},
+];
+
+// Cell types for subtype selection
+const CELL_TYPES = [
+  {name:'Macrophage',  color:'#f5a623', selected:true},
+  {name:'EC',          color:'#4d88ff', selected:true},
+  {name:'LSEC',        color:'#00cfaa', selected:true},
+  {name:'T cells',     color:'#a78bfa', selected:false},
+  {name:'B cells',     color:'#34d399', selected:false},
+  {name:'pDC',         color:'#fb923c', selected:false},
+  {name:'ILC',         color:'#38bdf8', selected:false},
+  {name:'Mast cells',  color:'#e879f9', selected:false},
+  {name:'Mesenchyme',  color:'#fbbf24', selected:false},
+  {name:'Epithelia',   color:'#ff4f6d', selected:false},
+];
+
+// ── Render Sample Assignment Table ──
+function renderSATable() {
+  const tbody = document.getElementById('saBody');
+  tbody.innerHTML = '';
+  SAMPLES.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'sa-row';
+
+    // Options
+    const opts = groups.map((g, gi) =>
+      `<option value="${gi}" ${s.group===gi?'selected':''}>${g.name}</option>`
+    ).join('');
+
+    const gColor = groups[s.group] ? groups[s.group].color : '#666';
+
+    row.innerHTML = `
+      <div>
+        <div class="sa-sample-name">${s.name}</div>
+      </div>
+      <div class="sa-file">
+        <span class="sa-file-dot" style="background:${gColor}"></span>
+        <span>${s.id}</span>
+      </div>
+      <div>
+        <div class="group-select-pill">
+          <select onchange="SAMPLES[${i}].group=parseInt(this.value); refreshDistBar(); refreshGroupCounts();">
+            ${opts}
+          </select>
+        </div>
+      </div>
+    `;
+    tbody.appendChild(row);
+  });
+}
+
+function refreshGroupCounts() {
+  groups.forEach((g, gi) => {
+    g.count = SAMPLES.filter(s => s.group === gi).length;
+    const el = document.getElementById('gcnt'+gi);
+    if(el) el.textContent = g.count + ' 样本';
+  });
+}
+
+function refreshDistBar() {
+  const total = SAMPLES.length;
+  const bar = document.getElementById('distBar');
+  const legend = document.getElementById('distLegend');
+  if(!bar) return;
+  bar.innerHTML = '';
+  legend.innerHTML = '';
+  groups.forEach((g, i) => {
+    const cnt = SAMPLES.filter(s=>s.group===i).length;
+    const pct = (cnt/total*100).toFixed(1);
+    const seg = document.createElement('div');
+    seg.className = 'dist-segment';
+    seg.style.width = pct+'%';
+    seg.style.background = g.color;
+    seg.style.opacity = '0.8';
+    bar.appendChild(seg);
+
+    const li = document.createElement('div');
+    li.className = 'dist-legend-item';
+    li.innerHTML = `<div class="dist-legend-dot" style="background:${g.color}"></div><span>${g.name}<strong style="color:var(--text)"> · ${cnt} 样本</strong></span>`;
+    legend.appendChild(li);
+  });
+}
+
+function refreshAssignTable() {
+  renderSATable();
+  refreshGroupCounts();
+  refreshDistBar();
+}
+
+// ── Cell type grid ──
+function renderCTGrid() {
+  const grid = document.getElementById('ctGrid');
+  if(!grid) return;
+  grid.innerHTML = '';
+  CELL_TYPES.forEach((ct, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'ct-chip' + (ct.selected?' selected':'');
+    chip.innerHTML = `<div class="ct-dot" style="background:${ct.color}"></div><span class="ct-name">${ct.name}</span>`;
+    chip.onclick = () => {
+      ct.selected = !ct.selected;
+      chip.classList.toggle('selected', ct.selected);
+    };
+    grid.appendChild(chip);
+  });
+}
+
+// ── Group management ──
+function addGroup() {
+  const idx = groups.length;
+  if(idx >= 6) { alert('最多支持 6 个分组'); return; }
+  groups.push({name:`分组 ${idx+1}`, color:GROUP_COLORS[idx], count:0});
+  renderGroupDefs();
+  refreshAssignTable();
+}
+
+function delGroup(i) {
+  if(groups.length <= 2) { alert('至少需要 2 个分组'); return; }
+  // reassign samples in this group to group 0
+  SAMPLES.forEach(s => { if(s.group === i) s.group = 0; if(s.group > i) s.group--; });
+  groups.splice(i, 1);
+  renderGroupDefs();
+  refreshAssignTable();
+}
+
+function renderGroupDefs() {
+  const container = document.getElementById('groupDefs');
+  container.innerHTML = '';
+  groups.forEach((g, i) => {
+    const row = document.createElement('div');
+    row.className = 'group-def-row';
+    row.id = 'gd'+i;
+    const countClass = i===0 ? 'background:var(--accent-dim);color:var(--accent)' : 'background:var(--amber-dim);color:var(--amber)';
+    row.innerHTML = `
+      <div class="group-color-swatch" style="background:${g.color}" title="点击换色"></div>
+      <input class="group-name-input" type="text" value="${g.name}" id="gname${i}"
+             onchange="groups[${i}].name=this.value; refreshAssignTable();">
+      <span class="group-count-badge" id="gcnt${i}" style="${countClass}">${g.count} 样本</span>
+      <button class="group-del-btn" onclick="delGroup(${i})" title="删除">×</button>
+    `;
+    container.appendChild(row);
+  });
+}
+
+// ── Wizard navigation ──
+function goStep(s) {
+  for(let i=1;i<=TOTAL;i++) {
+    document.getElementById('page'+i).style.display = i===s ? 'block' : 'none';
+    const wz = document.getElementById('wz'+i);
+    wz.className = 'wizard-step ' + (i<s?'done':i===s?'active':'idle');
+    const wc = document.getElementById('wc'+i);
+    wc.textContent = i<s ? '✓' : i;
+  }
+  document.getElementById('stepHint').innerHTML = HINTS[s-1];
+  document.getElementById('prevBtn').style.display = s>1 ? 'flex' : 'none';
+  const nb = document.getElementById('nextBtn');
+  if(s < TOTAL) {
+    nb.innerHTML = `下一步 <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>`;
+  } else {
+    nb.innerHTML = `🚀&nbsp;启动分析`;
+  }
+  step = s;
+  document.querySelector('.content-wrap').scrollTop = 0;
+}
+
+function nextStep() {
+  if(step < TOTAL) goStep(step+1);
+  else window.location.href = 'progress.html';
+}
+function prevStep() { if(step>1) goStep(step-1); }
+function sv(id, val) { document.getElementById(id).value = val; }
+
+// Drag-drop
+const dz = document.getElementById('dropZone');
+if(dz) {
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, () => dz.classList.remove('dragover')));
+}
+
+// Init
+renderSATable();
+refreshDistBar();
+renderGroupDefs();
+renderCTGrid();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: genflow
+  labels:
+    app.kubernetes.io/part-of: genflow

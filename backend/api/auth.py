@@ -1,0 +1,126 @@
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel, EmailStr
+from passlib.context import CryptContext
+from models.user import User
+from services.jwt_service import create_token, get_current_user
+from services.sms_service import send_otp, verify_otp
+
+router = APIRouter()
+pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+# ── Schemas ────────────────────────────────────────────────────
+
+class SendOtpIn(BaseModel):
+    phone: str
+
+class RegisterIn(BaseModel):
+    name: str
+    phone: Optional[str] = None
+    email: Optional[EmailStr] = None
+    password: str
+
+class LoginPasswordIn(BaseModel):
+    # identifier = phone number or email
+    identifier: str
+    password: str
+
+class LoginOtpIn(BaseModel):
+    phone: str
+    otp: str
+    # 首次验证码登录时可传 name，自动注册
+    name: Optional[str] = None
+
+class UserOut(BaseModel):
+    id: str
+    name: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+# ── Helpers ────────────────────────────────────────────────────
+
+def _token_resp(user: User) -> dict:
+    return {"access_token": create_token(str(user.id)), "token_type": "bearer"}
+
+
+async def _find_by_identifier(identifier: str) -> Optional[User]:
+    """按手机号或邮箱查找用户。"""
+    if "@" in identifier:
+        return await User.find_one(User.email == identifier)
+    return await User.find_one(User.phone == identifier)
+
+
+# ── Endpoints ──────────────────────────────────────────────────
+
+@router.post("/send-otp")
+async def send_otp_endpoint(body: SendOtpIn):
+    """发送验证码到手机号。"""
+    phone = body.phone.strip()
+    if not phone.isdigit() or len(phone) != 11:
+        raise HTTPException(status_code=400, detail="手机号格式不正确")
+    try:
+        result = await send_otp(phone)
+    except ValueError as e:
+        raise HTTPException(status_code=429, detail=str(e))
+    return result
+
+
+@router.post("/register", response_model=UserOut)
+async def register(body: RegisterIn):
+    """账号密码注册（手机号或邮箱均可）。"""
+    if not body.phone and not body.email:
+        raise HTTPException(status_code=400, detail="手机号或邮箱至少填一项")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="密码至少 6 位")
+
+    if body.phone:
+        if await User.find_one(User.phone == body.phone):
+            raise HTTPException(status_code=400, detail="该手机号已注册")
+    if body.email:
+        if await User.find_one(User.email == body.email):
+            raise HTTPException(status_code=400, detail="该邮箱已注册")
+
+    user = User(
+        name=body.name,
+        phone=body.phone or None,
+        email=body.email or None,
+        password_hash=pwd.hash(body.password),
+    )
+    await user.insert()
+    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
+
+
+@router.post("/login")
+async def login_password(body: LoginPasswordIn):
+    """账号密码登录（手机号或邮箱 + 密码）。"""
+    user = await _find_by_identifier(body.identifier.strip())
+    if not user or not user.password_hash or not pwd.verify(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="账号或密码错误")
+    return _token_resp(user)
+
+
+@router.post("/login-otp")
+async def login_otp(body: LoginOtpIn):
+    """手机验证码登录；若手机号未注册则自动创建账号（需传 name）。"""
+    phone = body.phone.strip()
+    ok = await verify_otp(phone, body.otp.strip())
+    if not ok:
+        raise HTTPException(status_code=401, detail="验证码错误或已过期")
+
+    user = await User.find_one(User.phone == phone)
+    if not user:
+        name = (body.name or "").strip() or phone
+        user = User(name=name, phone=phone, phone_verified=True)
+        await user.insert()
+    else:
+        user.phone_verified = True
+        await user.save()
+
+    return _token_resp(user)
+
+
+@router.get("/me", response_model=UserOut)
+async def me(user: User = Depends(get_current_user)):
+    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
