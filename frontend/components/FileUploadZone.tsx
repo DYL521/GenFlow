@@ -1,5 +1,5 @@
 'use client'
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { Progress, message, Popconfirm } from 'antd'
 import { InboxOutlined, CheckCircleFilled, LoadingOutlined, CloseCircleFilled, DeleteOutlined, CloseOutlined } from '@ant-design/icons'
 import { presignUpload, uploadComplete, deleteSample } from '@/lib/api'
@@ -8,15 +8,17 @@ interface Props {
   projectId: string
   onUploaded: (sampleName: string, sampleId: string) => void
   onRemoved?: (sampleId: string) => void
+  existingSamples?: { name: string; sampleId: string }[]
 }
 
 type SampleStatus = 'pending' | 'uploading' | 'done' | 'error'
 
 interface SampleProgress {
   name: string
+  sampleId: string   // track id for delete
   status: SampleStatus
   progress: number
-  fileCount: number
+  fileCount: number  // 0 = pre-loaded (show "已上传" instead of count)
 }
 
 function extractSampleName(filename: string): string {
@@ -54,11 +56,23 @@ async function uploadOneFile(
   return oss_key
 }
 
-export default function FileUploadZone({ projectId, onUploaded, onRemoved }: Props) {
+export default function FileUploadZone({ projectId, onUploaded, onRemoved, existingSamples }: Props) {
   const [samples, setSamples] = useState<SampleProgress[]>([])
   const [dragging, setDragging] = useState(false)
   const [deleting, setDeleting] = useState<Set<string>>(new Set())
   const xhrMap = useRef<Map<string, XMLHttpRequest[]>>(new Map())
+
+  // Pre-populate already-uploaded samples on mount / when prop changes
+  useEffect(() => {
+    if (!existingSamples?.length) return
+    setSamples(prev => {
+      const existingNames = new Set(prev.map(s => s.name))
+      const toAdd = existingSamples
+        .filter(s => !existingNames.has(s.name))
+        .map(s => ({ name: s.name, sampleId: s.sampleId, status: 'done' as SampleStatus, progress: 100, fileCount: 0 }))
+      return [...toAdd, ...prev]  // existing samples first
+    })
+  }, [existingSamples])
 
   const processFiles = useCallback(async (files: File[]) => {
     if (!files.length) return
@@ -71,7 +85,7 @@ export default function FileUploadZone({ projectId, onUploaded, onRemoved }: Pro
     }
 
     const newSamples: SampleProgress[] = Array.from(groups.keys()).map(name => ({
-      name, status: 'pending', progress: 0, fileCount: groups.get(name)!.length,
+      name, sampleId: name, status: 'pending', progress: 0, fileCount: groups.get(name)!.length,
     }))
     setSamples(prev => {
       const existing = new Set(prev.map(s => s.name))
@@ -124,17 +138,17 @@ export default function FileUploadZone({ projectId, onUploaded, onRemoved }: Pro
     xhrMap.current.get(sampleName)?.forEach(xhr => xhr.abort())
   }
 
-  const handleDelete = async (sampleName: string) => {
-    setDeleting(prev => new Set(prev).add(sampleName))
+  const handleDelete = async (s: SampleProgress) => {
+    setDeleting(prev => new Set(prev).add(s.sampleId))
     try {
-      await deleteSample(projectId, sampleName)
-      setSamples(prev => prev.filter(s => s.name !== sampleName))
-      onRemoved?.(sampleName)
-      message.success(`已删除样本 ${sampleName}`)
+      await deleteSample(projectId, s.sampleId)
+      setSamples(prev => prev.filter(p => p.sampleId !== s.sampleId))
+      onRemoved?.(s.sampleId)
+      message.success(`已删除样本 ${s.name}`)
     } catch {
       message.error('删除失败，请重试')
     } finally {
-      setDeleting(prev => { const n = new Set(prev); n.delete(sampleName); return n })
+      setDeleting(prev => { const n = new Set(prev); n.delete(s.sampleId); return n })
     }
   }
 
@@ -190,7 +204,7 @@ export default function FileUploadZone({ projectId, onUploaded, onRemoved }: Pro
                   {s.name}
                 </span>
                 <span style={{ fontSize: 11, color: 'var(--text-dim)', flexShrink: 0, marginRight: 4 }}>
-                  {s.fileCount} 个文件
+                  {s.fileCount === 0 ? '已上传' : `${s.fileCount} 个文件`}
                 </span>
 
                 {s.status === 'uploading' && (
@@ -205,15 +219,15 @@ export default function FileUploadZone({ projectId, onUploaded, onRemoved }: Pro
                   <Popconfirm
                     title={`删除样本 "${s.name}"？`}
                     description="将从项目中移除该样本的所有文件"
-                    onConfirm={() => handleDelete(s.name)}
+                    onConfirm={() => handleDelete(s)}
                     okText="删除" cancelText="取消" okButtonProps={{ danger: true }}
                   >
                     <button
-                      disabled={deleting.has(s.name)}
+                      disabled={deleting.has(s.sampleId)}
                       title="删除样本"
                       style={{ background: 'none', border: 'none', cursor: deleting.has(s.name) ? 'default' : 'pointer',
                                color: '#ff4d4f', padding: '0 4px', flexShrink: 0,
-                               opacity: deleting.has(s.name) ? 0.4 : 1, lineHeight: 1 }}>
+                               opacity: deleting.has(s.sampleId) ? 0.4 : 1, lineHeight: 1 }}>
                       <DeleteOutlined />
                     </button>
                   </Popconfirm>
