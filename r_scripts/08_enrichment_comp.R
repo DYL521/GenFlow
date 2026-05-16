@@ -3,7 +3,9 @@ suppressPackageStartupMessages({
   library(org.Hs.eg.db); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 8; STEP_NAME <- "EC-Mac 富集分析"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -67,5 +69,17 @@ tryCatch({
   run_enrichment("EC",         ctrl_grp, dis_grp)
   run_enrichment("Macrophage", ctrl_grp, dis_grp)
 
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      organism      = params$species %||% "human",
+      pvalue_cutoff = params$pvalue_cutoff %||% 0.05,
+      qvalue_cutoff = params$qvalue_cutoff %||% 0.2
+    ),
+    stats = list(
+      cell_types_analysed = list("EC", "Macrophage")
+    ),
+    started_at = STEP_START,
+    extra_pkgs = c("clusterProfiler")
+  )
   log_done(STEP, STEP_NAME, "EC and Macrophage GO/KEGG enrichment completed.")
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(clustree); library(ggplot2); library(patchwork)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 5; STEP_NAME <- "降维 & 聚类"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -41,5 +43,16 @@ tryCatch({
 
   save_seurat(seurat, pid, "05_clustered.rds")
 
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      n_pcs      = params$n_pcs,
+      resolution = best_res
+    ),
+    stats = list(
+      n_clusters      = nlevels(Idents(seurat)),
+      resolution_used = best_res
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("%d clusters identified (res=%.1f).", nlevels(Idents(seurat)), best_res))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(CellChat); library(ggplot2); library(patchwork)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 7; STEP_NAME <- "细胞通讯分析"
+STEP_START <- Sys.time()
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -87,6 +89,19 @@ tryCatch({
 
   n_paths_ctrl <- length(cc_ctrl@netP$pathways)
   n_paths_dis  <- length(cc_dis@netP$pathways)
+  n_ints <- tryCatch(sum(cc_merged@net[[1]]$count > 0), error = function(e) NA_integer_)
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      database  = params$species %||% "human",
+      min_cells = params$cellchat_min_cells %||% 10
+    ),
+    stats = list(
+      n_interactions = n_ints,
+      n_cell_groups  = length(levels(cc_ctrl@idents))
+    ),
+    started_at = STEP_START,
+    extra_pkgs = "CellChat"
+  )
   log_done(STEP, STEP_NAME, sprintf("CellChat: %s=%d pathways, %s=%d pathways.",
            ctrl_grp, n_paths_ctrl, dis_grp, n_paths_dis))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

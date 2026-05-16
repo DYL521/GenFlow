@@ -2,7 +2,9 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
+source("utils/audit.R")
 STEP <- 6; STEP_NAME <- "细胞类型注释"
+STEP_START <- Sys.time()
 
 # Liver cell type marker genes (matching M202506240211)
 LIVER_MARKERS <- list(
@@ -80,6 +82,17 @@ tryCatch({
   save_seurat(seurat, pid, "06_annotated.rds")
 
   ct_counts <- table(seurat$cell_type)
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      marker_source = params$marker_source %||% "builtin",
+      min_pct       = params$min_pct %||% 0.25
+    ),
+    stats = list(
+      n_cell_types = length(unique(seurat$cell_type)),
+      top_types    = names(head(sort(ct_counts, decreasing = TRUE), 5))
+    ),
+    started_at = STEP_START
+  )
   log_done(STEP, STEP_NAME, sprintf("%d cell types annotated: %s.",
            length(ct_counts), paste(names(ct_counts), collapse=", ")))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })
