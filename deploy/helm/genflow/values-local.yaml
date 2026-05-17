@@ -26,8 +26,11 @@ prefectWorker:
   pool: genflow-k8s
 
 jobTiers:
-  standard: { cpu: "1", memory: "2Gi" }
-  heavy:    { cpu: "2", memory: "4Gi" }
+  # Tight on Docker Desktop's VM RAM (default 8GB); bump Docker Desktop
+  # memory in Settings if you want larger Jobs. Step 6 (FindAllMarkers)
+  # needs presto installed in r-base OR ≥6Gi without presto.
+  standard: { cpu: "1", memory: "4Gi" }
+  heavy:    { cpu: "2", memory: "8Gi" }
 
 backend:
   imagePullPolicy: Never
