@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-prefect-postgres
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prefect-postgres
+spec:
+  clusterIP: None
+  ports:
+    - port: 5432
+      name: postgres
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: prefect-postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-prefect-postgres
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prefect-postgres
+spec:
+  serviceName: {{ .Release.Name }}-prefect-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: prefect-postgres
+  template:
+    metadata:
+      labels:
+        {{- include "genflow.labels" . | nindent 8 }}
+        app.kubernetes.io/component: prefect-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.prefectPostgres.image }}
+          ports:
+            - containerPort: 5432
+              name: postgres
+          envFrom:
+            - secretRef:
+                name: {{ .Release.Name }}-prefect-postgres
+          resources:
+            {{- toYaml .Values.prefectPostgres.resources | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "{{ .Values.prefectPostgres.user }}"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "{{ .Values.prefectPostgres.user }}"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+              subPath: pgdata
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.global.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.prefectPostgres.storageSize }}
