@@ -10,14 +10,17 @@ import {
   FileOutlined, PictureOutlined, FileTextOutlined, TableOutlined,
   LeftOutlined, CheckCircleFilled, CloseCircleFilled,
   LoadingOutlined, ClockCircleOutlined, UploadOutlined, WarningOutlined,
-  DatabaseOutlined, DeleteOutlined, ExclamationCircleOutlined,
+  DatabaseOutlined, DeleteOutlined, ExclamationCircleOutlined, StopOutlined,
 } from '@ant-design/icons'
 import AuthGuard from '@/components/AuthGuard'
+import LogPanel from '@/components/LogPanel'
 import { useProgress } from '@/lib/useProgress'
+import type { LogLine } from '@/lib/useProgress'
 import {
   getProject, listSteps, updateStepParams, resetStepParams,
-  runStep, runProject, stepFileUrl, recommendParams, deleteSample,
-  type Project, type PipelineStep, type ParamSchema,
+  runStep, runProject, cancelRun, resetRun, getCurrentRun,
+  stepFileUrl, recommendParams, deleteSample,
+  type Project, type StepCache, type ParamSchema,
 } from '@/lib/api'
 
 const STATUS_META: Record<string, { color: string; icon: React.ReactNode; label: string }> = {
@@ -26,6 +29,7 @@ const STATUS_META: Record<string, { color: string; icon: React.ReactNode; label:
   running: { color: '#fa8c16', icon: <LoadingOutlined spin />,  label: '运行中' },
   done:    { color: '#52c41a', icon: <CheckCircleFilled />,    label: '完成' },
   failed:  { color: '#ff4d4f', icon: <CloseCircleFilled />,    label: '失败' },
+  stale:   { color: '#fa8c16', icon: <WarningOutlined />,      label: '过时' },
   skipped: { color: '#888',    icon: <ClockCircleOutlined />,  label: '跳过' },
 }
 
@@ -89,9 +93,14 @@ function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   )
 }
 
-function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps, projectRunning }: {
-  step: PipelineStep; projectId: string; expertMode: boolean; onUpdated: () => void
-  project: Project | null; allSteps: PipelineStep[]; projectRunning: boolean
+function StepDetail({
+  step, projectId, expertMode, onUpdated, project, allSteps, projectRunning,
+  logLines, logDropped,
+}: {
+  step: StepCache; projectId: string; expertMode: boolean; onUpdated: () => void
+  project: Project | null; allSteps: StepCache[]; projectRunning: boolean
+  logLines: LogLine[]
+  logDropped: number
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -119,9 +128,9 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps,
     setSaving(false)
   }
 
-  const handleReset = async () => {
+  const handleResetParams = async () => {
     try {
-      const u = await resetStepParams(projectId, step.step) as PipelineStep
+      const u = await resetStepParams(projectId, step.step) as StepCache
       setParams({ ...u.params }); setDirty(false); message.success('已重置'); onUpdated()
     } catch { message.error('重置失败') }
   }
@@ -167,7 +176,7 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps,
 
       {step.run_count > 0 && (
         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-          已运行 {step.run_count} 次{step.started_at ? ` · 最近: ${new Date(step.started_at).toLocaleString()}` : ''}
+          已运行 {step.run_count} 次{step.last_started_at ? ` · 最近: ${new Date(step.last_started_at).toLocaleString()}` : ''}
         </div>
       )}
 
@@ -194,7 +203,7 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps,
           </>
         )}
         {dirty && <Button type="primary" ghost onClick={saveParams} loading={saving}>保存参数</Button>}
-        <Button size="small" onClick={handleReset} style={{ marginLeft: 'auto' }}>重置默认</Button>
+        <Button size="small" onClick={handleResetParams} style={{ marginLeft: 'auto' }}>重置默认</Button>
       </div>
 
       {step.status === 'failed' && step.error_message && (
@@ -203,8 +212,8 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps,
           <pre style={{ color: '#ffa39e', fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 150, overflow: 'auto', margin: 0 }}>
             {step.error_message}
           </pre>
-          {step.error_log_key && (
-            <a href={stepFileUrl(projectId, step.step, step.error_log_key)} download
+          {step.log_key && (
+            <a href={stepFileUrl(projectId, step.step, step.log_key)} download
               style={{ display: 'block', marginTop: 8, fontSize: 12, color: '#ff7875' }}>
               <DownloadOutlined /> 下载完整日志
             </a>
@@ -246,17 +255,25 @@ function StepDetail({ step, projectId, expertMode, onUpdated, project, allSteps,
         </>
       )}
 
-      {step.inputs.length > 0 && (
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 8 }}>输入文件</div>
-          {step.inputs.map(f => (
-            <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.6,
-              background: 'var(--bg)', borderRadius: 4, padding: '6px 10px', border: '1px solid var(--border)', marginBottom: 6 }}>
-              <FileOutlined style={{ color: 'var(--text-dim)' }} />
-              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{f.filename}</span>
+      {(step.status === 'running' || step.status === 'done' || step.status === 'failed') && (
+        <>
+          <Divider style={{ margin: '4px 0' }} />
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', marginBottom: 8 }}>
+              运行日志
+              {step.status === 'running' && (
+                <span style={{ marginLeft: 8, color: 'var(--accent)', fontWeight: 400 }}>实时更新中…</span>
+              )}
             </div>
-          ))}
-        </div>
+            <LogPanel
+              projectId={projectId}
+              step={step.step}
+              status={step.status}
+              lines={logLines}
+              droppedFromHead={logDropped}
+            />
+          </div>
+        </>
       )}
     </div>
   )
@@ -266,19 +283,27 @@ export default function ProgressPage() {
   const { id } = useParams<{ id: string }>()
   const router  = useRouter()
   const [project, setProject]           = useState<Project | null>(null)
-  const [steps, setSteps]               = useState<PipelineStep[]>([])
+  const [steps, setSteps]               = useState<StepCache[]>([])
   const [selected, setSelected]         = useState<number>(1)
   const [expertMode, setExpertMode]     = useState(false)
   const [launching, setLaunching]       = useState(false)
   const [sampleDrawer, setSampleDrawer] = useState(false)
   const [deletingId, setDeletingId]     = useState<string | null>(null)
+  const [currentRunIsZombie, setCurrentRunIsZombie] = useState(false)
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const { steps: liveEvents } = useProgress(id)
+  const { steps: liveEvents, logsByStep, ensureLogLoaded } = useProgress(id)
 
   const refresh = useCallback(async () => {
     try {
       const [proj, ss] = await Promise.all([getProject(id), listSteps(id)])
       setProject(proj); setSteps(ss)
+      // Check current run for zombie status
+      if (proj.current_run_id) {
+        const run = await getCurrentRun(id)
+        setCurrentRunIsZombie(run?.is_zombie ?? false)
+      } else {
+        setCurrentRunIsZombie(false)
+      }
     } catch { /* ignore */ }
   }, [id])
 
@@ -296,14 +321,38 @@ export default function ProgressPage() {
   }, [liveEvents])
 
   useEffect(() => {
-    const running = steps.some(s => s.status === 'running')
+    ensureLogLoaded(selected)
+  }, [selected, ensureLogLoaded])
+
+  useEffect(() => {
+    const running = steps.some(s => s.status === 'running') || project?.pipeline_status === 'running'
     if (running && !pollingRef.current) {
       pollingRef.current = setInterval(refresh, 5000)
     } else if (!running && pollingRef.current) {
       clearInterval(pollingRef.current); pollingRef.current = null; refresh()
     }
     return () => { if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null } }
-  }, [steps, refresh])
+  }, [steps, project, refresh])
+
+  const handleCancel = async () => {
+    if (!project?.current_run_id) return
+    try {
+      await cancelRun(id, project.current_run_id)
+      message.success('已发送取消指令')
+      await refresh()
+    } catch { message.error('取消失败') }
+  }
+
+  const handleResetZombie = async () => {
+    if (!project?.current_run_id) return
+    try {
+      await resetRun(id, project.current_run_id)
+      message.success('已重置僵尸任务')
+      await refresh()
+    } catch (e: unknown) {
+      message.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '重置失败')
+    }
+  }
 
   const handleDeleteSample = (sampleId: string, sampleName: string) => {
     if (isRunning) {
@@ -371,10 +420,11 @@ export default function ProgressPage() {
     setLaunching(false)
   }
 
-  const selectedStep  = steps.find(s => s.step === selected)
-  const isRunning     = steps.some(s => s.status === 'running')
-  const allDone       = steps.length > 0 && steps.every(s => ['done', 'skipped'].includes(s.status))
-  const overallStatus = isRunning ? 'running' : steps.some(s => s.status === 'failed') ? 'failed' : allDone ? 'done' : 'pending'
+  const selectedStep    = steps.find(s => s.step === selected)
+  const isRunning       = (project?.pipeline_status === 'running') || steps.some(s => s.status === 'running')
+  const canRunPipeline  = project?.can_run ?? false
+  const allDone         = steps.length > 0 && steps.every(s => ['done', 'skipped'].includes(s.status))
+  const overallStatus   = isRunning ? 'running' : steps.some(s => s.status === 'failed') ? 'failed' : allDone ? 'done' : 'pending'
 
   return (
     <AuthGuard>
@@ -398,6 +448,16 @@ export default function ProgressPage() {
               style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
               管理样本
             </Button>
+            {isRunning && project?.current_run_id && (
+              <Popconfirm title="确认取消当前运行？" onConfirm={handleCancel}>
+                <Button danger icon={<StopOutlined />} size="small">取消运行</Button>
+              </Popconfirm>
+            )}
+            {currentRunIsZombie && (
+              <Popconfirm title="任务心跳超时，强制重置？" onConfirm={handleResetZombie}>
+                <Button danger ghost size="small">强制重置</Button>
+              </Popconfirm>
+            )}
             {allDone && (
               <Button onClick={() => router.push(`/projects/${id}/result`)}
                 style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontWeight: 600 }}>
@@ -405,7 +465,7 @@ export default function ProgressPage() {
               </Button>
             )}
             <Button type="primary" icon={<PlayCircleOutlined />} loading={launching}
-              disabled={isRunning} onClick={handleRunAll}>
+              disabled={!canRunPipeline} onClick={handleRunAll}>
               {isRunning ? '运行中…' : '运行全流程'}
             </Button>
           </div>
@@ -466,7 +526,9 @@ export default function ProgressPage() {
             {selectedStep ? (
               <StepDetail key={selectedStep.step} step={selectedStep}
                 projectId={id} expertMode={expertMode} onUpdated={refresh}
-                project={project} allSteps={steps} projectRunning={isRunning} />
+                project={project} allSteps={steps} projectRunning={isRunning}
+                logLines={logsByStep[selectedStep.step]?.lines ?? []}
+                logDropped={logsByStep[selectedStep.step]?.droppedFromHead ?? 0} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}

@@ -10,10 +10,12 @@ import Link from 'next/link'
 import dayjs from 'dayjs'
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
-  pending:   { label: '等待中', color: '#f5a623' },
+  idle:      { label: '未开始', color: '#888' },
   running:   { label: '运行中', color: '#4d88ff' },
   completed: { label: '已完成', color: '#00cfaa' },
   failed:    { label: '失败',   color: '#ff4f6d' },
+  stale:     { label: '需重跑', color: '#f5a623' },
+  partial:   { label: '进行中', color: '#4d88ff' },
 }
 
 export default function DashboardPage() {
@@ -27,9 +29,9 @@ export default function DashboardPage() {
 
   const stats = {
     total:     projects.length,
-    running:   projects.filter(p => p.status === 'running').length,
-    completed: projects.filter(p => p.status === 'completed').length,
-    failed:    projects.filter(p => p.status === 'failed').length,
+    running:   projects.filter(p => p.display_status === 'running').length,
+    completed: projects.filter(p => p.display_status === 'completed').length,
+    failed:    projects.filter(p => p.display_status === 'failed').length,
   }
 
   return (
@@ -101,9 +103,9 @@ export default function DashboardPage() {
                 还没有项目，点击「新建项目」开始分析
               </div>
             ) : projects.map(p => {
-              const st = STATUS_MAP[p.status] ?? STATUS_MAP.pending
+              const st = STATUS_MAP[p.display_status] ?? STATUS_MAP.idle
               const total = p.steps_total || 12
-              const pct = p.status === 'completed' ? 100
+              const pct = p.display_status === 'completed' ? 100
                 : p.steps_total > 0 ? Math.round(p.steps_done / total * 100)
                 : 0
               return (
@@ -131,18 +133,18 @@ export default function DashboardPage() {
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                    {p.status === 'running' && (
+                    {p.display_status === 'running' && (
                       <Button size="small" onClick={() => router.push(`/projects/${p.id}/progress`)}
                         style={{ fontSize: 12 }}>查看进度</Button>
                     )}
-                    {p.status === 'completed' && (
+                    {p.display_status === 'completed' && (
                       <Button size="small" type="primary"
                         style={{ background: 'var(--accent)', border: 'none', color: '#030d0a', fontSize: 12 }}
                         onClick={() => router.push(`/projects/${p.id}/result`)}>
                         查看结果
                       </Button>
                     )}
-                    {(p.status === 'pending' || p.status === 'failed') && (
+                    {(p.display_status === 'idle' || p.display_status === 'failed' || p.display_status === 'stale' || p.display_status === 'partial') && (
                       <Button size="small" onClick={() => router.push(`/projects/${p.id}/progress`)}
                         style={{ fontSize: 12 }}>详情</Button>
                     )}
