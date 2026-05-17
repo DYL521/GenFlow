@@ -10,14 +10,6 @@ from models import ALL_MODELS
 async def lifespan(app: FastAPI):
     client = AsyncIOMotorClient(settings.mongo_uri)
     await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
-    # Multi-pod aware zombie sweep: ping celery, fail only the steps whose
-    # owner worker is no longer alive. Live workers' tasks are untouched.
-    try:
-        from services.zombie_sweep import reconcile_via_ping
-        await reconcile_via_ping()
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning("zombie_sweep on backend start failed: %s", e)
     yield
     client.close()
 

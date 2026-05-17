@@ -175,22 +175,37 @@ async def create_run(
     proj.updated_at = now
     await proj.save()
 
-    # Dispatch Celery task
-    if body.run_type == "full":
-        from tasks.pipeline import pipeline_run as celery_pipeline_run
-        task = celery_pipeline_run.apply_async(
-            args=[project_id, str(run.id)], queue="analysis"
-        )
-    else:
-        from tasks.pipeline import step_run as celery_step_run
-        task = celery_step_run.apply_async(
-            args=[project_id, str(run.id), body.step], queue="analysis"
-        )
+    # Dispatch Prefect flow run
+    import uuid as _uuid
+    from prefect.client.orchestration import get_client as _get_prefect_client
+
+    deployment_name = (
+        "pipeline-flow/pipeline-run" if body.run_type == "full"
+        else "step-flow/step-run"
+    )
+    parameters = {"project_id": project_id, "run_id": str(run.id)}
+    if body.run_type == "step":
+        parameters["step_num"] = body.step
+
+    try:
+        async with _get_prefect_client() as prefect_client:
+            deployment = await prefect_client.read_deployment_by_name(deployment_name)
+            flow_run = await prefect_client.create_flow_run_from_deployment(
+                deployment.id,
+                parameters=parameters,
+            )
+        prefect_flow_run_id = str(flow_run.id)
+    except Exception as exc:
+        # Roll back the PipelineRun if Prefect is unreachable
+        await run.delete()
+        proj.current_run_id = None
+        await proj.save()
+        raise HTTPException(503, f"Prefect unavailable — could not queue run: {exc}") from exc
 
     col = PipelineRun.get_motor_collection()
     await col.update_one(
         {"_id": run.id},
-        {"$set": {"celery_task_id": task.id}},
+        {"$set": {"prefect_flow_run_id": prefect_flow_run_id}},
     )
 
     return {"run_id": str(run.id), "run_number": run.run_number, "status": "queued"}
@@ -242,12 +257,16 @@ async def cancel_run(
     if run.status != "running":
         raise HTTPException(400, "只能取消正在运行的任务")
 
-    if run.celery_task_id:
+    if run.prefect_flow_run_id:
         try:
-            from tasks.celery_app import celery_app
-            celery_app.control.revoke(run.celery_task_id, terminate=True)
+            import uuid as _uuid
+            from prefect.client.orchestration import get_client as _get_prefect_client
+            async with _get_prefect_client() as prefect_client:
+                await prefect_client.cancel_flow_run(
+                    flow_run_id=_uuid.UUID(run.prefect_flow_run_id)
+                )
         except Exception:
-            pass
+            pass  # best-effort; state hook will clean up if worker is dead
 
     now = datetime.now(timezone.utc)
     run.status = "cancelled"

@@ -1,0 +1,92 @@
+# Aliyun ACK test environment — namespace: genflow-test
+#
+# Smaller than prod (saves cost) but architecturally identical so we catch
+# K8s-specific issues before they hit prod. Auto-deployed on push to main.
+#
+# Required external pre-reqs (one-time):
+#   - ACK cluster + control-plane node pool + compute node pool with autoscaler
+#   - ACR namespace: <your-acr-ns>/{r-base,worker,backend,frontend}
+#   - acr-pull-secret created in genflow-test namespace
+#   - ApsaraDB Mongo + RDS PG + Redis (small instances OK for test)
+#   - OSS bucket: genflow-test (CORS allowing the test domain)
+#   - cert-manager + ingress-nginx installed cluster-wide
+#   - DNS: test.<your-domain> → ingress-nginx LB IP
+
+global:
+  imageRegistry: registry.cn-hangzhou.aliyuncs.com/<acr-namespace>
+  imagePullSecrets:
+    - name: acr-pull-secret
+  imageTag: "test-latest"          # CI overrides with --set global.imageTag=git-<sha>
+  storageClass: alicloud-disk-essd
+  domain: test.genflow.example.com
+
+prefectServer:
+  resources:
+    requests: { cpu: "200m", memory: "512Mi" }
+    limits:   { cpu: "1",    memory: "2Gi"   }
+
+prefectPostgres:
+  password: "REPLACE_VIA_secrets_management"
+  storageSize: 20Gi
+
+prefectWorker:
+  pool: genflow-k8s
+  replicas: 1
+
+jobTiers:
+  standard: { cpu: "4", memory: "16Gi" }
+  heavy:    { cpu: "8", memory: "32Gi" }   # smaller in test to save cost
+
+backend:
+  replicas: 2
+  resources:
+    requests: { cpu: "300m", memory: "512Mi" }
+    limits:   { cpu: "1",    memory: "1Gi"   }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "500m", memory: "512Mi" }
+  autoscaling:
+    enabled: false
+
+mongo:
+  external: true
+  uri: "REPLACE_VIA_secrets_management"
+  database: genflow
+
+redis:
+  external: true
+  uri: "REPLACE_VIA_secrets_management"
+
+oss:
+  endpoint: "https://oss-cn-hangzhou-internal.aliyuncs.com"
+  region: "cn-hangzhou"
+  bucket: "genflow-test"
+  accessKeyId: "REPLACE_VIA_secrets_management"
+  accessKeySecret: "REPLACE_VIA_secrets_management"
+
+secrets:
+  jwtSecret: "REPLACE_VIA_secrets_management"
+  uploadSignatureKey: "REPLACE_VIA_secrets_management"
+
+storage:
+  backend: oss
+
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    enabled: true
+    secretName: genflow-test-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "5g"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"

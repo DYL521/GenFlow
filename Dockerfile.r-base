@@ -40,7 +40,8 @@ RUN R -e "install.packages(c( \
     'jsonlite','optparse', \
     'patchwork','viridis','scales','ggrepel', \
     'pheatmap','RColorBrewer','circlize', \
-    'Matrix','igraph','NMF' \
+    'Matrix','igraph','NMF', \
+    'clustree' \
   ), repos='https://cran.r-project.org')"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
@@ -55,6 +56,12 @@ RUN R -e "tryCatch( \
     install.packages('CellChat', repos='https://cran.r-project.org'), \
     error=function(e) remotes::install_github('jinworks/CellChat', upgrade='never') \
   )"
+
+# ── Layer 6b: presto (fast Wilcoxon for Seurat::FindMarkers) ──────────────────
+# Without this Seurat falls back to its own Rcpp impl: ~10× slower + 5-10×
+# more memory. Step 6 (cell-type annotation) OOMs on real datasets at 2-4 GB
+# pod limits without presto.
+RUN R -e "remotes::install_github('immunogenomics/presto', upgrade='never')"
 
 # ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
 RUN R -e "tryCatch( \

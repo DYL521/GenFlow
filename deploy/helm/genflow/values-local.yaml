@@ -1,0 +1,72 @@
+# Docker Desktop K8s overrides.
+# - No image registry; images built locally with `docker build`, pulled with IfNotPresent.
+# - hostpath storage class.
+# - LocalStorage backend (PVC) so we don't need real OSS creds.
+# - Resource requests trimmed for laptop memory.
+
+global:
+  imageRegistry: ""       # use local docker daemon images
+  imageTag: "latest"
+  storageClass: "hostpath"
+  domain: genflow.local
+
+prefectServer:
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "500m", memory: "1Gi"   }
+
+prefectPostgres:
+  storageSize: 2Gi
+  resources:
+    requests: { cpu: "50m",  memory: "128Mi" }
+    limits:   { cpu: "300m", memory: "512Mi" }
+
+prefectWorker:
+  imagePullPolicy: Never  # built locally, never pulled
+  pool: genflow-k8s
+
+jobTiers:
+  # Tight on Docker Desktop's VM RAM (default 8GB); bump Docker Desktop
+  # memory in Settings if you want larger Jobs. Step 6 (FindAllMarkers)
+  # needs presto installed in r-base OR ≥6Gi without presto.
+  standard: { cpu: "1", memory: "4Gi" }
+  heavy:    { cpu: "2", memory: "8Gi" }
+
+backend:
+  imagePullPolicy: Never
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "1",    memory: "1Gi"   }
+
+frontend:
+  imagePullPolicy: Never
+  resources:
+    requests: { cpu: "50m",  memory: "128Mi" }
+    limits:   { cpu: "500m", memory: "512Mi" }
+
+mongo:
+  storageSize: 2Gi
+
+storage:
+  backend: local
+  pvc:
+    enabled: true
+    storageSize: 10Gi
+    accessMode: ReadWriteOnce  # hostpath doesn't do RWX
+
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    enabled: false
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "5g"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+
+# OSS intentionally blank — local mode.
+oss:
+  endpoint: ""
+  bucket: ""
+  accessKeyId: ""
+  accessKeySecret: ""

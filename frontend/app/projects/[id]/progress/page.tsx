@@ -15,7 +15,7 @@ import {
 import AuthGuard from '@/components/AuthGuard'
 import LogPanel from '@/components/LogPanel'
 import { useProgress } from '@/lib/useProgress'
-import type { LogLine } from '@/lib/useProgress'
+import type { LogLine, StepEvent } from '@/lib/useProgress'
 import {
   getProject, listSteps, updateStepParams, resetStepParams,
   runStep, runProject, cancelRun, resetRun, getCurrentRun,
@@ -93,14 +93,82 @@ function ParamEditor({ schema, value, onChange, expertMode, recommendations }: {
   )
 }
 
+// Live banner shown above a running step's controls. Keeps the operator
+// oriented during long bioinfo steps that produce only sporadic stdout.
+function RunningBanner({ message, pct, startedAt }: {
+  message?: string
+  pct: number
+  startedAt?: string
+}) {
+  // Re-render every second so elapsed time updates live, without polling.
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick(t => t + 1), 1000)
+    return () => clearInterval(id)
+  }, [])
+  // Touch `tick` so React doesn't memoize this away.
+  void tick
+
+  const elapsed = startedAt
+    ? Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000))
+    : 0
+  const hh = Math.floor(elapsed / 3600)
+  const mm = Math.floor((elapsed % 3600) / 60)
+  const ss = elapsed % 60
+  const elapsedStr = hh > 0 ? `${hh}h ${mm}m ${ss}s` : mm > 0 ? `${mm}m ${ss}s` : `${ss}s`
+
+  // Filter out the initial bootstrap chatter; keep silent until R gives us
+  // something more specific.
+  const cleanMsg = message && !/^Starting .* \.\.\.$/.test(message) ? message : null
+
+  return (
+    <div style={{
+      background: 'rgba(77,136,255,0.08)',
+      border: '1px solid rgba(77,136,255,0.3)',
+      borderRadius: 8,
+      padding: '12px 16px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 8,
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <LoadingOutlined spin style={{ color: '#4d88ff', fontSize: 16 }} />
+        <div style={{ flex: 1, fontSize: 13, color: 'var(--text)', minHeight: 18 }}>
+          {cleanMsg ?? <span style={{ color: 'var(--text-dim)', fontStyle: 'italic' }}>等待 R 进程首条进度信息…</span>}
+        </div>
+        <span style={{ fontSize: 12, color: 'var(--text-dim)', fontVariantNumeric: 'tabular-nums' }}>
+          已运行 {elapsedStr}
+        </span>
+        {pct > 0 && (
+          <span style={{ fontSize: 12, color: '#4d88ff', fontWeight: 600, minWidth: 40, textAlign: 'right' }}>
+            {pct}%
+          </span>
+        )}
+      </div>
+      {pct > 0 && (
+        <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden' }}>
+          <div style={{
+            height: '100%',
+            width: `${Math.min(100, pct)}%`,
+            background: '#4d88ff',
+            transition: 'width 0.3s ease',
+          }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+
 function StepDetail({
   step, projectId, expertMode, onUpdated, project, allSteps, projectRunning,
-  logLines, logDropped,
+  logLines, logDropped, liveEvent,
 }: {
   step: StepCache; projectId: string; expertMode: boolean; onUpdated: () => void
   project: Project | null; allSteps: StepCache[]; projectRunning: boolean
   logLines: LogLine[]
   logDropped: number
+  liveEvent?: StepEvent
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -178,6 +246,14 @@ function StepDetail({
         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
           已运行 {step.run_count} 次{step.last_started_at ? ` · 最近: ${new Date(step.last_started_at).toLocaleString()}` : ''}
         </div>
+      )}
+
+      {step.status === 'running' && (
+        <RunningBanner
+          message={liveEvent?.message}
+          pct={liveEvent?.progress_pct ?? 0}
+          startedAt={step.last_started_at}
+        />
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -498,24 +574,48 @@ export default function ProgressPage() {
             ) : steps.map(s => {
               const sm = STATUS_META[s.status] ?? STATUS_META.pending
               const active = s.step === selected
+              const live = liveEvents[s.step]
+              const isRunning = s.status === 'running'
+              // Suppress the bootstrap "Starting <name>..." chatter — once we
+              // have a more specific message from R it replaces this.
+              const liveMsg = isRunning && live?.message
+                && live.message !== `Starting ${live.step_name}...`
+                ? live.message : null
+              const pct = isRunning ? (live?.progress_pct ?? 0) : 0
               return (
                 <div key={s.step} onClick={() => setSelected(s.step)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px',
+                  style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 16px',
                     cursor: 'pointer', background: active ? 'var(--bg)' : 'transparent',
                     borderLeft: `2px solid ${active ? 'var(--accent)' : 'transparent'}`, transition: 'all 0.15s' }}>
-                  <span style={{ color: sm.color, fontSize: 14, flexShrink: 0 }}>{sm.icon}</span>
+                  <span style={{ color: sm.color, fontSize: 14, flexShrink: 0, paddingTop: 1 }}>{sm.icon}</span>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 12, fontWeight: active ? 600 : 400,
-                      color: active ? 'var(--text)' : 'var(--text-dim)',
-                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {s.step}. {s.name}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ fontSize: 12, fontWeight: active ? 600 : 400,
+                        color: active ? 'var(--text)' : 'var(--text-dim)',
+                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
+                        {s.step}. {s.name}
+                      </div>
+                      {isRunning && pct > 0 && (
+                        <span style={{ fontSize: 10, color: '#4d88ff', flexShrink: 0 }}>
+                          {pct}%
+                        </span>
+                      )}
                     </div>
-                    {s.stale && <div style={{ fontSize: 10, color: '#fa8c16' }}>上游已更新</div>}
+                    {liveMsg && (
+                      <div title={liveMsg} style={{
+                        fontSize: 10, color: '#4d88ff', marginTop: 3,
+                        lineHeight: 1.35, overflow: 'hidden',
+                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                      }}>
+                        {liveMsg}
+                      </div>
+                    )}
+                    {s.stale && <div style={{ fontSize: 10, color: '#fa8c16', marginTop: 2 }}>上游已更新</div>}
                     {s.duration_seconds != null && s.status === 'done' && (
-                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{fmtDur(s.duration_seconds)}</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>{fmtDur(s.duration_seconds)}</div>
                     )}
                   </div>
-                  {s.status === 'running' && <Badge status="processing" style={{ flexShrink: 0 }} />}
+                  {isRunning && <Badge status="processing" style={{ flexShrink: 0, marginTop: 2 }} />}
                 </div>
               )
             })}
@@ -528,7 +628,8 @@ export default function ProgressPage() {
                 projectId={id} expertMode={expertMode} onUpdated={refresh}
                 project={project} allSteps={steps} projectRunning={isRunning}
                 logLines={logsByStep[selectedStep.step]?.lines ?? []}
-                logDropped={logsByStep[selectedStep.step]?.droppedFromHead ?? 0} />
+                logDropped={logsByStep[selectedStep.step]?.droppedFromHead ?? 0}
+                liveEvent={liveEvents[selectedStep.step]} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}
