@@ -58,10 +58,10 @@ export default function DashboardPage() {
               <span className="hide-mobile">新建项目</span>
               <span className="show-mobile" style={{ display: 'none' }}>新建</span>
             </Button>
-            <Link href="http://localhost:5555" target="_blank"
+            <Link href="http://localhost:4200" target="_blank"
               style={{ fontSize: 12, color: 'var(--text-dim)', border: '1px solid var(--border)',
                        borderRadius: 6, padding: '4px 10px', textDecoration: 'none' }}>
-              Flower 监控
+              Prefect 监控
             </Link>
             <Button icon={<LogoutOutlined />} onClick={authLogout}
               style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
