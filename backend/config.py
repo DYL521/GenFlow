@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     sms_template_code: str = "SMS_000000"
 
     local_storage_root: str = ""
+    prefect_api_url: str = "http://localhost:4200/api"
 
     # Upload limits
     max_file_size_gb: int = 5
