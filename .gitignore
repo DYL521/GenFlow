@@ -19,6 +19,12 @@ backend/.env.host
 .env.local
 .env.*.local
 
+# Helm values containing real DB passwords / OSS keys — loaded by CI/CD via
+# VALUES_SECRETS_B64 environment secret, never committed.
+*-secrets.yaml
+values-secrets*.yaml
+kubeconfig-*
+
 # ── Analysis data (can be huge — mount as volume or manage separately) ────────
 data/
 
