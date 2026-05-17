@@ -10,7 +10,7 @@ from beanie import PydanticObjectId
 from models.project import Project, SampleMeta
 from models.user import User
 from services.jwt_service import get_current_user
-from services.oss_service import oss_client
+from services.oss_service import get_oss_client
 from config import settings
 
 router = APIRouter()
@@ -46,7 +46,7 @@ async def presign(body: PresignIn, user: User = Depends(get_current_user)):
         encoded_key = quote(key, safe='/')
         return {"upload_url": f"/api/upload/local?key={encoded_key}&sig={sig}", "oss_key": key}
 
-    url = oss_client.presign_put(key)
+    url = get_oss_client().presign_put(key)
     return {"upload_url": url, "oss_key": key}
 
 
