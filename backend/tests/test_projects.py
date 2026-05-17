@@ -3,10 +3,10 @@ from httpx import AsyncClient
 
 async def _register_and_login(client: AsyncClient) -> str:
     await client.post("/api/auth/register", json={
-        "email": "proj@example.com", "password": "pw", "name": "Proj User"
+        "email": "proj@example.com", "password": "pw12345", "name": "Proj User"
     })
     r = await client.post("/api/auth/login", json={
-        "email": "proj@example.com", "password": "pw"
+        "identifier": "proj@example.com", "password": "pw12345"
     })
     return r.json()["access_token"]
 
@@ -20,7 +20,7 @@ async def test_create_project(client):
     assert r.status_code == 200
     data = r.json()
     assert data["name"] == "Liver Cirrhosis scRNA"
-    assert data["status"] == "pending"
+    assert data["pipeline_status"] == "idle"   # API returns pipeline_status / display_status
     assert "id" in data
 
 @pytest.mark.asyncio

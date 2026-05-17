@@ -20,7 +20,7 @@ async def test_register(client):
 
 @pytest.mark.asyncio
 async def test_register_duplicate(client):
-    payload = {"email": "dup@example.com", "password": "pw", "name": "Dup"}
+    payload = {"email": "dup@example.com", "password": "pw12345", "name": "Dup"}
     await client.post("/api/auth/register", json=payload)
     r = await client.post("/api/auth/register", json=payload)
     assert r.status_code == 400
@@ -28,10 +28,10 @@ async def test_register_duplicate(client):
 @pytest.mark.asyncio
 async def test_login_and_me(client):
     await client.post("/api/auth/register", json={
-        "email": "login@example.com", "password": "pw123", "name": "Login User"
+        "email": "login@example.com", "password": "pw1234", "name": "Login User"
     })
     r = await client.post("/api/auth/login", json={
-        "email": "login@example.com", "password": "pw123"
+        "identifier": "login@example.com", "password": "pw1234"
     })
     assert r.status_code == 200
     token = r.json()["access_token"]
@@ -43,9 +43,9 @@ async def test_login_and_me(client):
 @pytest.mark.asyncio
 async def test_login_wrong_password(client):
     await client.post("/api/auth/register", json={
-        "email": "wp@example.com", "password": "correct", "name": "WP"
+        "email": "wp@example.com", "password": "correct1", "name": "WP"
     })
     r = await client.post("/api/auth/login", json={
-        "email": "wp@example.com", "password": "wrong"
+        "identifier": "wp@example.com", "password": "wrong12"
     })
     assert r.status_code == 401
