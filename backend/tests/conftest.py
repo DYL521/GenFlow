@@ -1,16 +1,26 @@
+import os
+
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.errors import ServerSelectionTimeoutError
 from models import ALL_MODELS
 
-TEST_MONGO_URI = "mongodb://localhost:27017"
-TEST_DB = "genflow_test"
+TEST_MONGO_URI = os.environ.get("TEST_MONGO_URI", "mongodb://localhost:27017")
+TEST_DB = os.environ.get("TEST_DB", "genflow_test")
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_db():
-    client = AsyncIOMotorClient(TEST_MONGO_URI)
+    # Short server-selection timeout so the suite skips quickly when there's
+    # no Mongo around (e.g. CI without a mongo service container).
+    client = AsyncIOMotorClient(TEST_MONGO_URI, serverSelectionTimeoutMS=2000)
+    try:
+        await client.admin.command("ping")
+    except ServerSelectionTimeoutError:
+        client.close()
+        pytest.skip(f"Mongo not reachable at {TEST_MONGO_URI}")
     await init_beanie(database=client[TEST_DB], document_models=ALL_MODELS)
     yield
     await client[TEST_DB].drop_collection("users")
