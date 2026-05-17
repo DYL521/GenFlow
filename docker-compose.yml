@@ -89,11 +89,11 @@ services:
     depends_on:
       prefect-db: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4200/api/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health', timeout=4)"]
       interval: 10s
       timeout: 5s
-      retries: 15
-      start_period: 30s
+      retries: 30
+      start_period: 120s
 
   # ── Prefect Process Worker (R + Python) ───────────────────────────────────────
   worker:

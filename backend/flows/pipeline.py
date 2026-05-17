@@ -35,6 +35,7 @@ from config import settings
 from models import ALL_MODELS
 from models.project import Project, FileRef, STEP_DEFINITIONS
 from models.run import PipelineRun
+from flows.storage import get_storage
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -130,7 +131,7 @@ async def _get_run_count(project_id: str, step_num: int) -> int:
 # ── Log + output helpers (sync, unchanged from Celery version) ────────────────
 
 def _step_log_dir(project_id: str, step_num: int) -> Path:
-    return Path(settings.local_storage_root) / "projects" / project_id / "logs" / f"step{step_num:02d}"
+    return get_storage().project_dir(project_id) / "logs" / f"step{step_num:02d}"
 
 
 def _run_r_streaming(
@@ -144,9 +145,8 @@ def _run_r_streaming(
     script_path = R_SCRIPTS_DIR / script_name
     if not script_path.exists():
         return False, f"Script not found: {script_path}", ""
-    if not settings.local_storage_root:
-        return False, "local_storage_root not configured", ""
 
+    storage = get_storage()
     log_dir = _step_log_dir(project_id, step_num)
     log_dir.mkdir(parents=True, exist_ok=True)
     run_log = log_dir / f"run_{run_count:03d}.log"
@@ -174,7 +174,7 @@ def _run_r_streaming(
     except FileNotFoundError as e:
         log_fh.write(f"=== FAILED to spawn: {e} ===\n")
         log_fh.close()
-        return False, f"Failed to spawn R: {e}", str(run_log.relative_to(Path(settings.local_storage_root)))
+        return False, f"Failed to spawn R: {e}", str(run_log.relative_to(storage.local_root))
 
     batch_lock = threading.Lock()
     batch: list[dict] = []
@@ -221,7 +221,7 @@ def _run_r_streaming(
     log_fh.write(f"=== Run #{run_count} finished at {datetime.now(timezone.utc).isoformat()} (rc={rc}) ===\n")
     log_fh.close()
 
-    log_path_rel = str(run_log.relative_to(Path(settings.local_storage_root)))
+    log_path_rel = str(run_log.relative_to(storage.local_root))
     if rc != 0:
         try:
             tail = run_log.read_text(encoding="utf-8")[-3000:]
@@ -234,12 +234,12 @@ def _run_r_streaming(
 
 def _scan_outputs(project_id: str, step_num: int) -> list[FileRef]:
     refs: list[FileRef] = []
-    if not settings.local_storage_root:
-        return refs
-    sr = Path(settings.local_storage_root)
+    storage = get_storage()
+    sr = storage.local_root
+    project_local = storage.project_dir(project_id)
     prefix = f"step{step_num:02d}_"
     for sub in ("results", "figures", "tables"):
-        d = sr / "projects" / project_id / sub
+        d = project_local / sub
         if not d.exists():
             continue
         for f in d.iterdir():
@@ -273,6 +273,7 @@ async def execute_r_step(
     from redis import Redis as SyncRedis
     redis = SyncRedis.from_url(settings.redis_url)
     logger = get_run_logger()
+    storage = get_storage()
 
     now = datetime.now(timezone.utc)
     run_count = await _get_run_count(project_id, step_num) + 1
@@ -285,8 +286,12 @@ async def execute_r_step(
 
     params = await _get_merged_params(project_id, step_num)
 
-    # _run_r_streaming is synchronous (subprocess + threads); run in executor
+    # Storage sync: pull any inputs this step depends on into local_root.
+    # LocalStorage = no-op. OSSStorage = download project prefix from OSS.
     loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, storage.sync_step_inputs, project_id, step_num)
+
+    # _run_r_streaming is synchronous (subprocess + threads); run in executor
     ok, output, log_key = await loop.run_in_executor(
         None,
         lambda: _run_r_streaming(script, project_id, step_num, params, run_count, redis),
@@ -295,6 +300,9 @@ async def execute_r_step(
     finished = datetime.now(timezone.utc)
 
     if ok:
+        # Storage sync: push step outputs back to backing store before scanning.
+        # LocalStorage = no-op. OSSStorage = upload stepXX_* + logs (+ report on step 12).
+        await loop.run_in_executor(None, storage.sync_step_outputs, project_id, step_num)
         outputs = _scan_outputs(project_id, step_num)
         await _update_step_state(run_id, step_num,
             status="done", finished_at=finished,
