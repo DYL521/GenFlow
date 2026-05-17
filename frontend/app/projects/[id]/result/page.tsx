@@ -93,12 +93,12 @@ export default function ResultPage() {
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
                           height: '100%', flexDirection: 'column', gap: 16 }}>
-              {project?.status === 'failed' ? (
+              {project?.display_status === 'failed' ? (
                 <>
                   <div style={{ fontSize: 48 }}>✗</div>
                   <div style={{ fontSize: 20, color: '#ff4f6d', fontWeight: 600 }}>分析失败</div>
                   <div style={{ fontSize: 13, color: 'var(--text-dim)', maxWidth: 500, textAlign: 'center' }}>
-                    {project.error_message ?? '未知错误'}
+                    请返回项目查看错误详情
                   </div>
                   <Button onClick={() => router.push('/dashboard')}>返回项目列表</Button>
                 </>
