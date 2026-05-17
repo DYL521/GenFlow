@@ -26,5 +26,4 @@ COPY report_template/ /report_template/
 # R_SCRIPTS_DIR is read by pipeline.py and 12_generate_report.R
 ENV R_SCRIPTS_DIR=/r_scripts
 
-CMD ["celery", "-A", "tasks.celery_app", "worker", \
-     "--loglevel=info", "-Q", "analysis", "--concurrency=2"]
+CMD ["sh", "-c", "prefect work-pool create analysis --type process --overwrite 2>/dev/null || true && python flows/deploy.py && prefect worker start --pool analysis --name ${PREFECT_WORKER_NAME:-genflow-worker}"]
