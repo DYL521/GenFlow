@@ -179,6 +179,14 @@ def _run_r_streaming(
     batch_lock = threading.Lock()
     batch: list[dict] = []
     channel = f"logs:{project_id}:{step_num}"
+    progress_channel = f"progress:{project_id}"
+
+    # R's utils/progress.R emits `__PROGRESS__ {json}` for fine-grained step
+    # progress. We catch those and publish to the `progress:` channel so the
+    # UI's StepEvent.message / .progress_pct update live — and we keep them
+    # out of the log stream so users don't see raw JSON. The original line
+    # still goes to the on-disk log file for postmortem download.
+    PROGRESS_PREFIX = "__PROGRESS__ "
 
     def reader(pipe, stream_name: str):
         try:
@@ -187,6 +195,22 @@ def _run_r_streaming(
                 ts = time.time()
                 tag = "E" if stream_name == "stderr" else "O"
                 log_fh.write(f"{datetime.fromtimestamp(ts, timezone.utc).isoformat()} [{tag}] {line}\n")
+
+                if stream_name == "stdout" and line.startswith(PROGRESS_PREFIX):
+                    try:
+                        payload = json.loads(line[len(PROGRESS_PREFIX):])
+                    except json.JSONDecodeError:
+                        payload = None
+                    if isinstance(payload, dict) and "step" in payload and "progress_pct" in payload:
+                        payload["project_id"] = project_id
+                        payload.setdefault("timestamp",
+                            datetime.fromtimestamp(ts, timezone.utc).isoformat())
+                        try:
+                            redis.publish(progress_channel, json.dumps(payload))
+                        except Exception:
+                            pass
+                        continue   # don't add to log stream — UI shows it in step header
+
                 with batch_lock:
                     batch.append({"ts": ts, "stream": stream_name, "text": line})
         except Exception as e:
