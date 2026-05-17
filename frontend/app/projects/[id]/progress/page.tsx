@@ -162,13 +162,15 @@ function RunningBanner({ message, pct, startedAt }: {
 
 function StepDetail({
   step, projectId, expertMode, onUpdated, project, allSteps, projectRunning,
-  logLines, logDropped, liveEvent,
+  logLines, logDropped, liveEvent, onBeforeRun,
 }: {
   step: StepCache; projectId: string; expertMode: boolean; onUpdated: () => void
   project: Project | null; allSteps: StepCache[]; projectRunning: boolean
   logLines: LogLine[]
   logDropped: number
   liveEvent?: StepEvent
+  /** Called right before a successful runStep — used by the page to clear stale logs + enable auto-follow. */
+  onBeforeRun?: (step: number) => void
 }) {
   const [params, setParams]   = useState<Record<string, unknown>>({ ...step.params })
   const [saving, setSaving]   = useState(false)
@@ -218,6 +220,8 @@ function StepDetail({
         }
       }
     }
+    // Wipe this step's stale log buffer so the new run starts clean.
+    onBeforeRun?.(step.step)
     setRunning(true)
     try { await runStep(projectId, step.step, force); message.success(`步骤 ${step.step} 已加入队列`); onUpdated() }
     catch (e: unknown) {
@@ -366,8 +370,13 @@ export default function ProgressPage() {
   const [sampleDrawer, setSampleDrawer] = useState(false)
   const [deletingId, setDeletingId]     = useState<string | null>(null)
   const [currentRunIsZombie, setCurrentRunIsZombie] = useState(false)
+  // Auto-follow: when ON, the right pane auto-jumps to whichever step is
+  // currently running. Defaults ON so kicking off a pipeline "just works".
+  // Goes OFF whenever the user manually clicks a step that isn't the
+  // running one — they're inspecting history, don't yank them away.
+  const [autoFollow, setAutoFollow] = useState(true)
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const { steps: liveEvents, logsByStep, ensureLogLoaded } = useProgress(id)
+  const { steps: liveEvents, logsByStep, ensureLogLoaded, clearLogs } = useProgress(id)
 
   const refresh = useCallback(async () => {
     try {
@@ -399,6 +408,16 @@ export default function ProgressPage() {
   useEffect(() => {
     ensureLogLoaded(selected)
   }, [selected, ensureLogLoaded])
+
+  // Auto-follow: snap `selected` to whichever step is currently running.
+  // Skip when autoFollow is off (user is inspecting an older step).
+  // Use a separate effect (vs piggybacking on the merge above) so it
+  // re-fires every time a step transitions running, not on every WS frame.
+  const runningStep = Object.values(liveEvents).find(ev => ev.status === 'running')?.step
+  useEffect(() => {
+    if (!autoFollow) return
+    if (runningStep && runningStep !== selected) setSelected(runningStep)
+  }, [autoFollow, runningStep, selected])
 
   useEffect(() => {
     const running = steps.some(s => s.status === 'running') || project?.pipeline_status === 'running'
@@ -488,6 +507,13 @@ export default function ProgressPage() {
       message.error('请先上传样本数据并完成分组配置后再运行分析')
       return
     }
+    // Reset UI so the new run feels fresh:
+    //   • drop in-memory log buffers (stale lines from previous runs)
+    //   • snap to step 1 so the user sees the starting step immediately
+    //   • re-enable auto-follow so subsequent steps surface automatically
+    clearLogs()
+    setSelected(1)
+    setAutoFollow(true)
     setLaunching(true)
     try { await runProject(id); message.success('全流程已启动'); setTimeout(refresh, 1000) }
     catch (e: unknown) {
@@ -564,7 +590,25 @@ export default function ProgressPage() {
         )}
 
         {/* 双栏 */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+
+          {/* Auto-follow status pill — floating, only when relevant */}
+          {runningStep !== undefined && !autoFollow && (
+            <div
+              onClick={() => { setAutoFollow(true); setSelected(runningStep) }}
+              title="点击：跟随当前正在运行的步骤"
+              style={{
+                position: 'absolute', top: 12, right: 20, zIndex: 5,
+                background: 'rgba(77,136,255,0.92)', color: '#fff',
+                padding: '6px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600,
+                cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+                display: 'flex', alignItems: 'center', gap: 6,
+                userSelect: 'none',
+              }}>
+              <LoadingOutlined spin /> 跟随 Step {runningStep}
+            </div>
+          )}
+
 
           {/* 左栏 */}
           <div style={{ width: 220, flexShrink: 0, background: 'var(--bg-panel)',
@@ -583,7 +627,13 @@ export default function ProgressPage() {
                 ? live.message : null
               const pct = isRunning ? (live?.progress_pct ?? 0) : 0
               return (
-                <div key={s.step} onClick={() => setSelected(s.step)}
+                <div key={s.step} onClick={() => {
+                  setSelected(s.step)
+                  // Manual click on a non-running step = user is inspecting
+                  // history; stop auto-jumping away. Clicking the running
+                  // step instead re-engages follow.
+                  setAutoFollow(s.step === runningStep)
+                }}
                   style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 16px',
                     cursor: 'pointer', background: active ? 'var(--bg)' : 'transparent',
                     borderLeft: `2px solid ${active ? 'var(--accent)' : 'transparent'}`, transition: 'all 0.15s' }}>
@@ -629,7 +679,8 @@ export default function ProgressPage() {
                 project={project} allSteps={steps} projectRunning={isRunning}
                 logLines={logsByStep[selectedStep.step]?.lines ?? []}
                 logDropped={logsByStep[selectedStep.step]?.droppedFromHead ?? 0}
-                liveEvent={liveEvents[selectedStep.step]} />
+                liveEvent={liveEvents[selectedStep.step]}
+                onBeforeRun={(s) => { clearLogs(s); setAutoFollow(true) }} />
             ) : (
               <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin size="large" /></div>
             )}

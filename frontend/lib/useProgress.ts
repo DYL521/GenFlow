@@ -73,6 +73,15 @@ export interface UseProgressReturn {
   connected: boolean
   /** Force-fetch missing log bytes for a step (e.g. on reconnect or first view). */
   ensureLogLoaded: (step: number) => Promise<void>
+  /**
+   * Drop cached logs. Call when re-running a step (or the whole pipeline) so
+   * stale lines from the previous attempt don't bleed into the new run.
+   * Also resets the byte offset for tail-on-reconnect so the next fetch
+   * doesn't try to resume from an obsolete position.
+   *   clearLogs()      → wipe everything
+   *   clearLogs(6)     → wipe step 6 only
+   */
+  clearLogs: (step?: number) => void
 }
 
 export function useProgress(projectId: string): UseProgressReturn {
@@ -199,5 +208,20 @@ export function useProgress(projectId: string): UseProgressReturn {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, writeFrame, ensureLogLoaded])
 
-  return { steps, logsByStep, connected, ensureLogLoaded }
+  const clearLogs = useCallback((step?: number) => {
+    if (step === undefined) {
+      offsetsRef.current = {}
+      setLogsByStep({})
+    } else {
+      offsetsRef.current[step] = 0
+      setLogsByStep(prev => {
+        if (!(step in prev)) return prev
+        const next = { ...prev }
+        delete next[step]
+        return next
+      })
+    }
+  }, [])
+
+  return { steps, logsByStep, connected, ensureLogLoaded, clearLogs }
 }
