@@ -40,7 +40,8 @@ RUN R -e "install.packages(c( \
     'jsonlite','optparse', \
     'patchwork','viridis','scales','ggrepel', \
     'pheatmap','RColorBrewer','circlize', \
-    'Matrix','igraph','NMF' \
+    'Matrix','igraph','NMF', \
+    'clustree' \
   ), repos='https://cran.r-project.org')"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
