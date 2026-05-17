@@ -35,13 +35,24 @@ async def ws_progress(
 
     redis = AsyncRedis.from_url(settings.redis_url)
     pubsub = redis.pubsub()
+    # Two channels:
+    #   progress:{pid}     — low-volume status events (running/done/failed/...)
+    #   logs:{pid}:{step}  — high-volume per-step log line frames
+    # They're separated so a chatty step's log stream cannot drown out
+    # progress events. The frontend distinguishes by the `type` field
+    # already present in every frame.
     await pubsub.subscribe(f"progress:{project_id}")
+    await pubsub.psubscribe(f"logs:{project_id}:*")
 
     async def forward_progress():
-        # get_message is cancellation-friendly (short timeout, then loops)
+        # get_message is cancellation-friendly (short timeout, then loops).
+        # It returns both subscribe ("message") and pattern-subscribe
+        # ("pmessage") frames; both carry the payload in `data`.
         while True:
             msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
             if msg is None:
+                continue
+            if msg.get("type") not in ("message", "pmessage"):
                 continue
             data = msg["data"]
             if isinstance(data, bytes):
@@ -85,6 +96,10 @@ async def ws_progress(
                     pass
         try:
             await pubsub.unsubscribe(f"progress:{project_id}")
+        except Exception:
+            pass
+        try:
+            await pubsub.punsubscribe(f"logs:{project_id}:*")
         except Exception:
             pass
         try:

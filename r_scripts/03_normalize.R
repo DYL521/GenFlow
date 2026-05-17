@@ -26,10 +26,14 @@ tryCatch({
   }
 
   log_step(STEP, STEP_NAME, 80, "Plotting top variable features...")
-  top20 <- head(VariableFeatures(seurat), 20)
-  p <- VariableFeaturePlot(seurat)
-  p <- LabelPoints(plot = p, points = top20, repel = TRUE)
-  save_plot(p, pid, "03_variable_features", width = 10, height = 6)
+  tryCatch({
+    top20 <- head(VariableFeatures(seurat), 20)
+    p <- VariableFeaturePlot(seurat)
+    p <- LabelPoints(plot = p, points = top20, repel = TRUE)
+    save_plot(p, pid, "03_variable_features", width = 10, height = 6)
+  }, error = function(e) {
+    message(sprintf("Warning: variable feature plot skipped: %s", conditionMessage(e)))
+  })
 
   log_step(STEP, STEP_NAME, 92, "Saving normalized object...")
   save_seurat(seurat, pid, "03_normalized.rds")

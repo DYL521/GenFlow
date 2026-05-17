@@ -1,50 +1,203 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 
-// Derive WS base from current page origin so it works behind nginx without config
+// ── Derive WS base from current page origin so it works behind nginx without config ─
 const WS_BASE = process.env.NEXT_PUBLIC_WS_URL
   ?? (typeof window !== 'undefined'
       ? window.location.origin.replace(/^http/, 'ws')
       : 'ws://localhost:8000')
 
+// ── Frame types (server → client) ────────────────────────────────────────────
+// Progress events come on channel `progress:{pid}`.
 export interface StepEvent {
+  type?: 'progress' | undefined  // backward-compat: older frames omit `type`
   project_id: string
   step: number
   step_name: string
-  status: 'pending' | 'running' | 'done' | 'failed'
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
   progress_pct: number
   message: string
   timestamp: string
 }
 
-export function useProgress(projectId: string) {
-  const [steps, setSteps] = useState<Record<number, StepEvent>>({})
-  const [logs, setLogs] = useState<string[]>([])
-  const [connected, setConnected] = useState(false)
-  const wsRef = useRef<WebSocket | null>(null)
+// Log batches come on channel `logs:{pid}:{step}`.
+export interface LogLine {
+  ts: number           // unix seconds, fractional
+  stream: 'stdout' | 'stderr'
+  text: string
+}
 
-  useEffect(() => {
-    if (!projectId) return
+export interface LogFrame {
+  type: 'log'
+  v: number
+  project_id: string
+  step: number
+  lines: LogLine[]
+}
+
+// ── Ring buffer limits ───────────────────────────────────────────────────────
+// Chosen so a step printing 50KB/sec for an hour can run without crashing
+// the browser. See architecture doc.
+const MAX_LINES_PER_STEP = 5000
+const MAX_BYTES_PER_STEP = 2 * 1024 * 1024
+
+interface PerStepLog {
+  lines: LogLine[]
+  bytes: number
+  droppedFromHead: number       // count of lines we dropped from the top
+  fileOffset: number            // server byte offset we've consumed up to (for tail-on-reconnect)
+}
+
+function appendLines(prev: PerStepLog, more: LogLine[]): PerStepLog {
+  if (more.length === 0) return prev
+  const lines = prev.lines.concat(more)
+  let bytes = prev.bytes + more.reduce((n, l) => n + l.text.length + 1, 0)
+  let droppedFromHead = prev.droppedFromHead
+  // Trim from the head until both limits are satisfied.
+  while (lines.length > MAX_LINES_PER_STEP || bytes > MAX_BYTES_PER_STEP) {
+    const head = lines.shift()
+    if (!head) break
+    bytes -= head.text.length + 1
+    droppedFromHead++
+  }
+  return { lines, bytes, droppedFromHead, fileOffset: prev.fileOffset }
+}
+
+// ── Reconnect tuning ─────────────────────────────────────────────────────────
+const RECONNECT_INITIAL_MS = 500
+const RECONNECT_MAX_MS = 10_000
+
+export interface UseProgressReturn {
+  steps: Record<number, StepEvent>
+  logsByStep: Record<number, PerStepLog>
+  connected: boolean
+  /** Force-fetch missing log bytes for a step (e.g. on reconnect or first view). */
+  ensureLogLoaded: (step: number) => Promise<void>
+}
+
+export function useProgress(projectId: string): UseProgressReturn {
+  const [steps, setSteps] = useState<Record<number, StepEvent>>({})
+  const [logsByStep, setLogsByStep] = useState<Record<number, PerStepLog>>({})
+  const [connected, setConnected] = useState(false)
+
+  // Refs survive across reconnects so we can resume the byte offset.
+  const offsetsRef = useRef<Record<number, number>>({})
+  const wsRef = useRef<WebSocket | null>(null)
+  const reconnectAttemptsRef = useRef(0)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closedByUserRef = useRef(false)
+
+  const writeFrame = useCallback((raw: string) => {
+    let msg: unknown
+    try { msg = JSON.parse(raw) } catch { return }
+    if (!msg || typeof msg !== 'object') return
+    const m = msg as Record<string, unknown>
+
+    if (m.type === 'log' && typeof m.step === 'number' && Array.isArray(m.lines)) {
+      const step = m.step
+      const lines = m.lines as LogLine[]
+      setLogsByStep(prev => {
+        const cur = prev[step] ?? { lines: [], bytes: 0, droppedFromHead: 0, fileOffset: offsetsRef.current[step] ?? 0 }
+        return { ...prev, [step]: appendLines(cur, lines) }
+      })
+      return
+    }
+
+    // Anything else (no `type`, or type==='connected'/'progress') is a step status event.
+    if (m.type === 'connected') return
+    if (typeof m.step === 'number') {
+      setSteps(prev => ({ ...prev, [m.step as number]: msg as StepEvent }))
+    }
+  }, [])
+
+  // Tail-on-reconnect / first-view fetch.
+  const ensureLogLoaded = useCallback(async (step: number) => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
     if (!token) return
-    const ws = new WebSocket(`${WS_BASE}/ws/projects/${projectId}/progress?token=${encodeURIComponent(token)}`)
-    wsRef.current = ws
-
-    ws.onopen  = () => setConnected(true)
-    ws.onclose = () => setConnected(false)
-    ws.onmessage = e => {
-      try {
-        const msg = JSON.parse(e.data) as StepEvent & { type?: string }
-        if (msg.type === 'connected') return
-        setSteps(prev => ({ ...prev, [msg.step]: msg }))
-        setLogs(prev => [
-          ...prev,
-          `[${msg.timestamp.slice(11, 19)}] Step ${msg.step} ${msg.step_name}: ${msg.message}`
-        ].slice(-200))
-      } catch { /* ignore malformed */ }
-    }
-    return () => ws.close()
+    const fromOffset = offsetsRef.current[step] ?? 0
+    try {
+      const resp = await fetch(
+        `/api/projects/${projectId}/steps/${step}/log?from_offset=${fromOffset}${fromOffset === 0 ? '&tail=200000' : ''}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      if (!resp.ok) return
+      const data = await resp.json() as { offset: number, size: number, text: string }
+      offsetsRef.current[step] = data.offset
+      if (!data.text) return
+      // Parse text into LogLine entries: each non-empty line is one.
+      // The server-side format is "<iso> [O|E] <text>\n".
+      const parsed: LogLine[] = data.text.split('\n').filter(Boolean).map(l => {
+        const m = /^([\d\-T:.Z+]+)\s+\[([OE])\]\s(.*)$/.exec(l)
+        if (m) {
+          return {
+            ts: Date.parse(m[1]) / 1000,
+            stream: m[2] === 'E' ? 'stderr' : 'stdout',
+            text: m[3],
+          }
+        }
+        return { ts: Date.now() / 1000, stream: 'stdout', text: l }
+      })
+      setLogsByStep(prev => {
+        const cur = prev[step] ?? { lines: [], bytes: 0, droppedFromHead: 0, fileOffset: 0 }
+        const next = appendLines(cur, parsed)
+        next.fileOffset = data.offset
+        return { ...prev, [step]: next }
+      })
+    } catch { /* network blip — next reconnect will retry */ }
   }, [projectId])
 
-  return { steps, logs, connected }
+  // ── WS lifecycle with auto-reconnect ──
+  useEffect(() => {
+    if (!projectId) return
+    closedByUserRef.current = false
+
+    const connect = () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+      if (!token) return
+      const ws = new WebSocket(
+        `${WS_BASE}/ws/projects/${projectId}/progress?token=${encodeURIComponent(token)}`,
+      )
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        setConnected(true)
+        reconnectAttemptsRef.current = 0
+        // Tail every step whose status is currently "running" — we may
+        // have missed lines while disconnected. Cheap when nothing's
+        // running (server returns empty).
+        const running = Object.values(steps).filter(s => s.status === 'running')
+        running.forEach(s => { ensureLogLoaded(s.step) })
+      }
+
+      ws.onmessage = e => writeFrame(e.data as string)
+
+      ws.onclose = () => {
+        setConnected(false)
+        if (closedByUserRef.current) return
+        // Exponential backoff capped at RECONNECT_MAX_MS.
+        const attempt = reconnectAttemptsRef.current++
+        const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_INITIAL_MS * Math.pow(2, attempt))
+        reconnectTimerRef.current = setTimeout(connect, delay)
+      }
+
+      ws.onerror = () => {
+        // onclose will follow and handle reconnection.
+      }
+    }
+
+    connect()
+
+    return () => {
+      closedByUserRef.current = true
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current)
+      wsRef.current?.close()
+    }
+    // We intentionally exclude `steps` from deps — including it would
+    // tear down the WS on every status update. The `steps` reference
+    // inside `onopen` is captured by closure and only used for the
+    // best-effort tail; staleness is harmless there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, writeFrame, ensureLogLoaded])
+
+  return { steps, logsByStep, connected, ensureLogLoaded }
 }
