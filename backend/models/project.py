@@ -1,7 +1,11 @@
+from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional, List
 from beanie import Document, PydanticObjectId
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+# ── Shared sub-models ────────────────────────────────────────────────────────
 
 class GroupDef(BaseModel):
     name: str
@@ -20,28 +24,76 @@ class GroupingConfig(BaseModel):
     disease_group: Optional[str] = None
 
 class FileRef(BaseModel):
-    key: str            # LOCAL_STORAGE_ROOT 相对路径 or OSS key
-    filename: str       # 展示名
+    key: str
+    filename: str
     size_bytes: int = 0
-    file_type: str      # rds | png | pdf | csv | html | log
+    file_type: str   # rds | png | pdf | csv | html | log
 
-class PipelineStep(BaseModel):
+
+# ── Step cache (denormalised snapshot for fast UI reads) ─────────────────────
+
+class StepCache(BaseModel):
+    """Mirrors the last-known state of each step; updated after every step transition."""
     step: int
     name: str
-    status: str = "pending"  # pending | ready | running | done | failed | skipped
-    params: dict = {}        # 本步参数，覆盖 global_params
-    inputs: List[FileRef] = []   # 依赖的输入文件
-    outputs: List[FileRef] = []  # 本步产出文件
-    error_message: str = ""      # 截断摘要（前端展示）
-    error_log_key: str = ""      # 完整 stderr 存储路径（可下载）
-    started_at: Optional[datetime] = None
-    finished_at: Optional[datetime] = None
+    status: str = "pending"   # pending|ready|running|done|failed|stale
+    stale: bool = False
     run_count: int = 0
-    stale: bool = False          # 上游重跑后可能过时
-    celery_task_id: str = ""     # 当前/最近一次执行的 celery task id
-    worker_hostname: str = ""    # 持有该步骤的 worker，例: "celery@<pod>"
+    outputs: List[FileRef] = []
+    last_started_at: Optional[datetime] = None
+    last_finished_at: Optional[datetime] = None
+    last_run_id: Optional[str] = None   # str(ObjectId)
+    error_message: str = ""
+    log_key: str = ""
 
-# 每步的默认参数定义（用于初始化和前端展示）
+    @property
+    def duration_seconds(self) -> Optional[float]:
+        if self.last_started_at and self.last_finished_at:
+            return (self.last_finished_at - self.last_started_at).total_seconds()
+        return None
+
+
+# ── Project (config + cache, no runtime state) ───────────────────────────────
+
+class Project(Document):
+    user_id: PydanticObjectId
+    name: str
+    description: str = ""
+    grouping: Optional[GroupingConfig] = None
+
+    # Per-step user-configured params: {"1": {...}, "2": {...}, ...}
+    step_params: dict = {}
+
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    # Denormalised step state for fast UI rendering
+    step_cache: List[StepCache] = []
+
+    # Points to the most recent PipelineRun (any status)
+    current_run_id: Optional[PydanticObjectId] = None
+
+    result_url: Optional[str] = None
+
+    def init_step_cache(self):
+        """Populate step_cache with all 12 steps in pending/ready state."""
+        self.step_cache = [
+            StepCache(step=num, name=name,
+                      status="ready" if num == 1 else "pending")
+            for num, name, _ in STEP_DEFINITIONS
+        ]
+
+    def get_step_params(self, step_num: int) -> dict:
+        defaults = dict(STEP_DEFAULT_PARAMS.get(step_num, {}))
+        defaults.update(self.step_params.get(str(step_num), {}))
+        return defaults
+
+    class Settings:
+        name = "projects"
+
+
+# ── Pipeline step catalogue ──────────────────────────────────────────────────
+
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
     2:  {"min_genes": 200, "max_genes": 6000, "max_mt_pct": 20},
@@ -57,43 +109,42 @@ STEP_DEFAULT_PARAMS: dict = {
     12: {"title": ""},
 }
 
-# 每步的参数说明（前端展示用）
 STEP_PARAM_SCHEMA: dict = {
     1: [
-        {"key": "min_cells", "label": "最少细胞数", "type": "int", "desc": "基因至少在几个细胞中表达"},
-        {"key": "min_features", "label": "最少基因数", "type": "int", "desc": "细胞至少检测到几个基因"},
-        {"key": "genome", "label": "参考基因组", "type": "select", "options": ["GRCh38", "GRCm38"], "desc": "物种参考基因组版本"},
+        {"key": "min_cells",    "label": "最少细胞数",      "type": "int",    "desc": "基因至少在几个细胞中表达"},
+        {"key": "min_features", "label": "最少基因数",      "type": "int",    "desc": "细胞至少检测到几个基因"},
+        {"key": "genome",       "label": "参考基因组",      "type": "select", "options": ["GRCh38", "GRCm38"], "desc": "物种参考基因组版本"},
     ],
     2: [
-        {"key": "min_genes", "label": "最少基因数", "type": "int", "desc": "过滤低质量细胞"},
-        {"key": "max_genes", "label": "最多基因数", "type": "int", "desc": "过滤双联体"},
-        {"key": "max_mt_pct", "label": "线粒体比例上限 (%)", "type": "float", "desc": "过滤死亡细胞"},
+        {"key": "min_genes",    "label": "最少基因数",           "type": "int",   "desc": "过滤低质量细胞"},
+        {"key": "max_genes",    "label": "最多基因数",           "type": "int",   "desc": "过滤双联体"},
+        {"key": "max_mt_pct",   "label": "线粒体比例上限 (%)",   "type": "float", "desc": "过滤死亡细胞"},
     ],
     3: [
-        {"key": "method", "label": "标准化方法", "type": "select", "options": ["LogNormalize", "SCTransform"], "desc": "SCTransform 适合多样本"},
-        {"key": "n_variable_features", "label": "高变基因数", "type": "int", "desc": "用于降维的特征基因数"},
+        {"key": "method",               "label": "标准化方法", "type": "select", "options": ["LogNormalize", "SCTransform"], "desc": "SCTransform 适合多样本"},
+        {"key": "n_variable_features",  "label": "高变基因数", "type": "int",    "desc": "用于降维的特征基因数"},
     ],
     4: [
         {"key": "enable_harmony", "label": "启用 Harmony", "type": "bool", "desc": "多样本时建议开启"},
-        {"key": "batch_key", "label": "批次字段", "type": "str", "desc": "样本元数据中表示批次的列名"},
+        {"key": "batch_key",      "label": "批次字段",     "type": "str",  "desc": "样本元数据中表示批次的列名"},
     ],
     5: [
-        {"key": "n_pcs", "label": "PCA 主成分数", "type": "int", "desc": "建议 20-50"},
-        {"key": "resolution", "label": "聚类分辨率", "type": "float", "desc": "越大聚类数越多 (0.1-2.0)"},
-        {"key": "n_neighbors", "label": "近邻数", "type": "int", "desc": "UMAP 近邻数 (10-30)"},
+        {"key": "n_pcs",       "label": "PCA 主成分数", "type": "int",   "desc": "建议 20-50"},
+        {"key": "resolution",  "label": "聚类分辨率",   "type": "float", "desc": "越大聚类数越多 (0.1-2.0)"},
+        {"key": "n_neighbors", "label": "近邻数",       "type": "int",   "desc": "UMAP 近邻数 (10-30)"},
     ],
     6: [
-        {"key": "marker_source", "label": "标记基因库", "type": "select", "options": ["builtin", "custom"], "desc": "builtin 为内置肝脏细胞库"},
-        {"key": "min_pct", "label": "最低表达比例", "type": "float", "desc": "marker 基因最低表达细胞比例"},
+        {"key": "marker_source", "label": "标记基因库",     "type": "select", "options": ["builtin", "custom"], "desc": "builtin 为内置肝脏细胞库"},
+        {"key": "min_pct",       "label": "最低表达比例",   "type": "float",  "desc": "marker 基因最低表达细胞比例"},
     ],
     7: [
-        {"key": "database", "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
-        {"key": "min_cells", "label": "最少细胞数", "type": "int", "desc": "细胞类型至少需要的细胞数"},
+        {"key": "database",  "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
+        {"key": "min_cells", "label": "最少细胞数",      "type": "int",    "desc": "细胞类型至少需要的细胞数"},
     ],
     8: [
-        {"key": "organism", "label": "物种", "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
-        {"key": "pvalue_cutoff", "label": "P 值阈值", "type": "float", "desc": "富集显著性阈值"},
-        {"key": "qvalue_cutoff", "label": "Q 值阈值", "type": "float", "desc": "FDR 校正后阈值"},
+        {"key": "organism",       "label": "物种",       "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
+        {"key": "pvalue_cutoff",  "label": "P 值阈值",   "type": "float",  "desc": "富集显著性阈值"},
+        {"key": "qvalue_cutoff",  "label": "Q 值阈值",   "type": "float",  "desc": "FDR 校正后阈值"},
     ],
     9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "EC 亚群聚类分辨率"}],
     10: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "LSEC 亚群聚类分辨率"}],
@@ -102,49 +153,16 @@ STEP_PARAM_SCHEMA: dict = {
 }
 
 STEP_DEFINITIONS = [
-    (1,  "数据解析",          "01_parse_data.R"),
-    (2,  "质量控制",          "02_qc_filter.R"),
-    (3,  "标准化",            "03_normalize.R"),
+    (1,  "数据解析",           "01_parse_data.R"),
+    (2,  "质量控制",           "02_qc_filter.R"),
+    (3,  "标准化",             "03_normalize.R"),
     (4,  "批次矫正 (Harmony)", "04_batch_correct.R"),
-    (5,  "降维 & 聚类",       "05_clustering.R"),
-    (6,  "细胞类型注释",      "06_annotation.R"),
-    (7,  "细胞通讯分析",      "07_cellchat.R"),
-    (8,  "EC-Mac 富集分析",   "08_enrichment_comp.R"),
-    (9,  "EC 亚群分析",       "09_ec_subtype.R"),
-    (10, "LSEC 亚群分析",     "10_lsec_subtype.R"),
-    (11, "Mac 亚群分析",      "11_mac_subtype.R"),
-    (12, "报告生成",          "12_generate_report.R"),
+    (5,  "降维 & 聚类",        "05_clustering.R"),
+    (6,  "细胞类型注释",       "06_annotation.R"),
+    (7,  "细胞通讯分析",       "07_cellchat.R"),
+    (8,  "EC-Mac 富集分析",    "08_enrichment_comp.R"),
+    (9,  "EC 亚群分析",        "09_ec_subtype.R"),
+    (10, "LSEC 亚群分析",      "10_lsec_subtype.R"),
+    (11, "Mac 亚群分析",       "11_mac_subtype.R"),
+    (12, "报告生成",           "12_generate_report.R"),
 ]
-
-class Project(Document):
-    user_id: PydanticObjectId
-    name: str
-    description: str = ""
-    status: str = "pending"    # pending | running | completed | failed
-    grouping: Optional[GroupingConfig] = None
-    global_params: dict = {}   # 项目级默认参数
-    steps: List[PipelineStep] = []
-    result_url: Optional[str] = None
-    error_message: Optional[str] = None
-    created_at: datetime = None
-    completed_at: Optional[datetime] = None
-
-    def model_post_init(self, __context):
-        if self.created_at is None:
-            self.created_at = datetime.now(timezone.utc)
-
-    def init_steps(self):
-        """初始化所有步骤为 pending 状态，带默认参数。"""
-        self.steps = [
-            PipelineStep(
-                step=num,
-                name=name,
-                params=dict(STEP_DEFAULT_PARAMS.get(num, {})),
-            )
-            for num, name, _ in STEP_DEFINITIONS
-        ]
-        # Step 1 立即设为 ready（无依赖）
-        self.steps[0].status = "ready"
-
-    class Settings:
-        name = "projects"
