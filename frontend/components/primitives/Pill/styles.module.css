@@ -1,0 +1,37 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-family: var(--ff-mono);
+  font-size: var(--t-11);
+  font-weight: var(--w-m);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tone_jade    { background: var(--stain-jade);    color: var(--primary-ink); }
+.tone_magenta { background: var(--stain-magenta); color: #fff; }
+.tone_coral   { background: var(--stain-coral);   color: #fff; }
+.tone_amber   { background: var(--stain-amber);   color: var(--ink); }
+.tone_indigo  { background: var(--stain-indigo);  color: #fff; }
+.tone_rose    { background: var(--stain-rose);    color: #fff; }
+.tone_neutral { background: var(--ink-overlay);   color: var(--ink-mid); }
+
+.soft.tone_jade    { background: var(--stain-jade-soft);    color: var(--stain-jade); }
+.soft.tone_magenta { background: var(--stain-magenta-soft); color: var(--stain-magenta); }
+.soft.tone_coral   { background: var(--stain-coral-soft);   color: var(--stain-coral); }
+.soft.tone_amber   { background: var(--stain-amber-soft);   color: var(--stain-amber); }
+.soft.tone_indigo  { background: var(--stain-indigo-soft);  color: var(--stain-indigo); }
+.soft.tone_rose    { background: var(--stain-rose-soft);    color: var(--stain-rose); }
+.soft.tone_neutral { background: var(--ink-overlay);        color: var(--ink-mid); }
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}

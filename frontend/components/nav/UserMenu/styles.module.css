@@ -1,0 +1,17 @@
+.trigger {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--grad-specimen);
+  background-color: var(--ink-overlay);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-family: var(--ff-display);
+  font-weight: var(--w-s);
+  font-size: var(--t-13);
+  color: var(--ink);
+}
+.trigger:focus-visible { outline: none; box-shadow: var(--ring); }

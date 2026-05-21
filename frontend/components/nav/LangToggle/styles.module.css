@@ -1,0 +1,21 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-mid);
+  font-family: var(--ff-mono);
+  font-size: var(--t-12);
+  font-weight: var(--w-m);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+.btn:hover { background: var(--ink-overlay); color: var(--ink); }
+.btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.active { color: var(--ink); }
+.sep { color: var(--ink-faint); }
