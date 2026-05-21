@@ -1,11 +1,27 @@
 'use client'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Spinner } from '@/components/primitives/Spinner'
 
-export default function AuthGuard({ children }: { children: React.ReactNode }) {
+export function AuthGuard({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false)
   const router = useRouter()
+
   useEffect(() => {
-    if (!localStorage.getItem('token')) router.replace('/login')
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+    if (!token) {
+      router.replace('/login')
+      return
+    }
+    setReady(true)
   }, [router])
+
+  if (!ready) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <Spinner size={24} />
+      </div>
+    )
+  }
   return <>{children}</>
 }

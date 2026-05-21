@@ -1,0 +1,46 @@
+.page { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-5); }
+.head { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-3); }
+.title {
+  font-family: var(--ff-display);
+  font-weight: var(--w-b);
+  font-size: clamp(var(--t-32), 4vw, var(--t-40));
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.sub { color: var(--ink-mid); margin: 0; font-size: var(--t-14); }
+.actions { display: flex; gap: var(--s-3); justify-content: flex-end; padding-top: var(--s-5); border-top: 1px solid var(--hairline); margin-top: var(--s-5); }
+.section { display: flex; flex-direction: column; gap: var(--s-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-3); padding: var(--s-5); }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.sectionTitle {
+  font-family: var(--ff-display);
+  font-weight: var(--w-s);
+  font-size: var(--t-18);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.sectionMeta { display: inline-flex; gap: var(--s-2); align-items: center; }
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--s-4);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--hairline);
+  align-items: center;
+}
+.row:first-of-type { border-top: 0; padding-top: 0; }
+.paramName { font-size: var(--t-13); color: var(--ink); }
+.paramValue { font-family: var(--ff-mono); font-size: var(--t-13); color: var(--ink); }
+.summaryCard {
+  background: var(--bg-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  padding: var(--s-5);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--s-4);
+}
+.summary { display: flex; flex-direction: column; gap: 2px; }
+.summaryLabel { font-family: var(--ff-mono); font-size: var(--t-11); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim); }
+.summaryVal { font-family: var(--ff-display); font-size: var(--t-24); font-weight: var(--w-s); color: var(--ink); }

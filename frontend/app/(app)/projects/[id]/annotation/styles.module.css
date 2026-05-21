@@ -1,0 +1,60 @@
+.page { display: flex; flex-direction: column; gap: var(--s-5); }
+.head { display: flex; flex-direction: column; gap: var(--s-2); }
+.title { font-family: var(--ff-display); font-weight: var(--w-b); font-size: clamp(var(--t-32), 4vw, var(--t-40)); margin: 0; }
+.sub { color: var(--ink-mid); margin: 0; font-size: var(--t-14); }
+
+.alert {
+  background: var(--stain-amber-soft);
+  border: 1px solid var(--stain-amber);
+  border-radius: var(--r-3);
+  padding: var(--s-4) var(--s-5);
+  font-size: var(--t-13);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 280px 1fr 320px;
+  gap: var(--s-5);
+}
+.col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  padding: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.colHead { font-family: var(--ff-mono); font-size: var(--t-11); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+
+.clusters { display: flex; flex-direction: column; gap: 4px; max-height: 540px; overflow-y: auto; padding-right: 4px; }
+.cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--s-3);
+  border-radius: var(--r-2);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.cluster:hover { background: var(--ink-overlay); }
+.cluster.active { background: var(--primary-soft); border-color: var(--primary); }
+.clusterTitle { display: flex; justify-content: space-between; gap: var(--s-2); align-items: center; }
+.clusterLabel { font-family: var(--ff-mono); font-size: var(--t-12); color: var(--ink); }
+.clusterCount { font-family: var(--ff-mono); font-size: var(--t-11); color: var(--ink-dim); }
+.clusterType { font-size: var(--t-12); color: var(--ink-mid); }
+.lowConf { color: var(--error); }
+
+.detail { display: flex; flex-direction: column; gap: var(--s-4); }
+.markersList { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; }
+}
