@@ -13,20 +13,22 @@ tryCatch({
   seurat <- load_seurat(pid, "02_filtered.rds")
 
   # Backend sends method/n_variable_features; tolerate legacy norm_method/n_hvg.
-  norm_method <- params$method %||% params$norm_method %||% "LogNormalize"
-  n_hvg       <- params$n_variable_features %||% params$n_hvg %||% 2000
+  norm_method  <- params$method %||% params$norm_method %||% "LogNormalize"
+  n_hvg        <- params$n_variable_features %||% params$n_hvg %||% 2000
+  scale_factor <- params$scale_factor %||% 10000
+  regress_vars <- params$regress_vars %||% "percent.mt"
 
   if (norm_method == "SCTransform") {
     log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
-    seurat <- SCTransform(seurat, vars.to.regress = "percent.mt",
+    seurat <- SCTransform(seurat, vars.to.regress = regress_vars,
                           variable.features.n = n_hvg, verbose = FALSE)
   } else {
     log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
-                            scale.factor = 10000, verbose = FALSE)
+                            scale.factor = scale_factor, verbose = FALSE)
     seurat <- FindVariableFeatures(seurat, selection.method = "vst",
                                    nfeatures = n_hvg, verbose = FALSE)
-    seurat <- ScaleData(seurat, vars.to.regress = "percent.mt", verbose = FALSE)
+    seurat <- ScaleData(seurat, vars.to.regress = regress_vars, verbose = FALSE)
   }
 
   log_step(STEP, STEP_NAME, 80, "Plotting top variable features...")

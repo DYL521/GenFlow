@@ -17,13 +17,16 @@ tryCatch({
 
   # Backend sends enable_harmony; tolerate legacy harmony_enable.
   enable_harmony <- params$enable_harmony %||% params$harmony_enable %||% TRUE
+  harmony_theta  <- params$theta %||% 2
+  harmony_iter   <- params$max_iter %||% 20
   n_samples <- length(unique(seurat@meta.data[[params$batch_key]]))
 
   if (isTRUE(enable_harmony) && n_samples > 1) {
-    log_step(STEP, STEP_NAME, 50, sprintf("Running Harmony on batch_key='%s' (%d batches)...",
-             params$batch_key, n_samples))
+    log_step(STEP, STEP_NAME, 50, sprintf("Running Harmony on batch_key='%s' (%d batches, theta=%.1f)...",
+             params$batch_key, n_samples, harmony_theta))
     seurat <- RunHarmony(seurat, group.by.vars = params$batch_key,
-                         reduction.use = "pca", verbose = FALSE)
+                         reduction.use = "pca", theta = harmony_theta,
+                         max.iter.harmony = harmony_iter, verbose = FALSE)
     reduction_use <- "harmony"
   } else {
     log_step(STEP, STEP_NAME, 50, "Single sample — skipping Harmony.")
@@ -50,7 +53,9 @@ tryCatch({
     params_used = list(
       harmony_enable = enable_harmony,
       batch_key      = params$batch_key,
-      n_pcs          = params$n_pcs
+      n_pcs          = params$n_pcs,
+      theta          = harmony_theta,
+      max_iter       = harmony_iter
     ),
     stats = list(
       method     = reduction_use,

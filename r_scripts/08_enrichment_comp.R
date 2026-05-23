@@ -21,6 +21,8 @@ tryCatch({
   org_species <- params$organism %||% params$species %||% "human"
   orgdb <- if (org_species == "human") org.Hs.eg.db else org.Mm.eg.db
   pcut  <- params$pvalue_cutoff %||% 0.05
+  padj_method <- params$p_adj_method %||% "BH"
+  top_n <- params$top_terms %||% 20
 
   # DEG test: wilcox (default), MAST, DESeq2, t. MAST/DESeq2 need their packages;
   # fall back to wilcox if the requested test's package isn't installed.
@@ -55,11 +57,11 @@ tryCatch({
     ego <- enrichGO(gene       = gene_ids,
                     OrgDb      = orgdb,
                     ont        = "BP",
-                    pAdjustMethod = "BH",
+                    pAdjustMethod = padj_method,
                     pvalueCutoff  = pcut,
                     readable   = TRUE)
     if (!is.null(ego) && nrow(ego) > 0) {
-      p_go <- dotplot(ego, showCategory = 20) +
+      p_go <- dotplot(ego, showCategory = top_n) +
         ggtitle(sprintf("%s: GO-BP (%s vs %s)", cell_type_label, group2, group1))
       save_plot(p_go, pid, sprintf("08_go_%s", gsub(" ", "_", cell_type_label)),
                 width = 10, height = 8)
@@ -69,9 +71,10 @@ tryCatch({
     # KEGG enrichment
     ekegg <- enrichKEGG(gene      = gene_ids,
                          organism  = if (org_species == "human") "hsa" else "mmu",
+                         pAdjustMethod = padj_method,
                          pvalueCutoff = pcut)
     if (!is.null(ekegg) && nrow(ekegg) > 0) {
-      p_kegg <- dotplot(ekegg, showCategory = 20) +
+      p_kegg <- dotplot(ekegg, showCategory = top_n) +
         ggtitle(sprintf("%s: KEGG (%s vs %s)", cell_type_label, group2, group1))
       save_plot(p_kegg, pid, sprintf("08_kegg_%s", gsub(" ", "_", cell_type_label)),
                 width = 10, height = 8)
@@ -87,7 +90,9 @@ tryCatch({
       organism      = org_species,
       deg_test      = deg_test,
       pvalue_cutoff = pcut,
-      qvalue_cutoff = params$qvalue_cutoff %||% 0.2
+      qvalue_cutoff = params$qvalue_cutoff %||% 0.2,
+      p_adj_method  = padj_method,
+      top_terms     = top_n
     ),
     stats = list(
       cell_types_analysed = list("EC", "Macrophage")
