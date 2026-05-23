@@ -31,6 +31,7 @@ tryCatch({
 
   marker_min_pct <- params$min_pct %||% 0.25
   marker_min_lfc <- params$min_logfc %||% 0.25
+  top_n_markers  <- params$top_markers_per_cluster %||% 10
   log_step(STEP, STEP_NAME, 25, "Finding cluster marker genes (Wilcoxon)...")
   all_markers <- FindAllMarkers(seurat, only.pos = TRUE, min.pct = marker_min_pct,
                                 logfc.threshold = marker_min_lfc, test.use = "wilcox", verbose = FALSE)
@@ -66,10 +67,11 @@ tryCatch({
 
   # Dot plot of marker genes
   top_markers <- all_markers %>% group_by(cluster) %>%
-    slice_max(avg_log2FC, n = 2) %>% pull(gene) %>% unique()
+    slice_max(avg_log2FC, n = top_n_markers) %>% pull(gene) %>% unique()
   p_dot <- DotPlot(seurat, features = top_markers, group.by = "cell_type") +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
-  save_plot(p_dot, pid, "06_dotplot_markers", width = 14, height = 6)
+  save_plot(p_dot, pid, "06_dotplot_markers",
+            width = max(14, length(top_markers) * 0.35), height = 6)
 
   # Cell type proportion per group
   prop_df <- seurat@meta.data %>%
@@ -88,7 +90,8 @@ tryCatch({
     params_used = list(
       marker_source = params$marker_source %||% "builtin",
       min_pct       = marker_min_pct,
-      min_logfc     = marker_min_lfc
+      min_logfc     = marker_min_lfc,
+      top_markers_per_cluster = top_n_markers
     ),
     stats = list(
       n_cell_types = length(unique(seurat$cell_type)),

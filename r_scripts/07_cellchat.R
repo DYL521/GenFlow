@@ -31,6 +31,7 @@ tryCatch({
   # behaviour). Fibrosis studies should add "ECM-Receptor".
   db_subset <- params$db_subset
   if (is.null(db_subset) || length(db_subset) == 0) db_subset <- "Secreted Signaling"
+  compute_centrality <- params$compute_centrality %||% TRUE
   log_step(STEP, STEP_NAME, 12, sprintf("CellChat DB subsets: %s", paste(db_subset, collapse = ", ")))
 
   create_cellchat <- function(seurat_sub, group_label) {
@@ -48,6 +49,10 @@ tryCatch({
     cc <- filterCommunication(cc, min.cells = cc_min_cells)
     cc <- computeCommunProbPathway(cc)
     cc <- aggregateNet(cc)
+    if (isTRUE(compute_centrality)) {
+      cc <- tryCatch(netAnalysis_computeCentrality(cc, slot.name = "netP"),
+                     error = function(e) { message("centrality skipped: ", conditionMessage(e)); cc })
+    }
     cc
   }
 
@@ -103,7 +108,8 @@ tryCatch({
     params_used = list(
       database   = species_db,
       db_subset  = db_subset,
-      min_cells  = cc_min_cells
+      min_cells  = cc_min_cells,
+      compute_centrality = compute_centrality
     ),
     stats = list(
       n_interactions = n_ints,

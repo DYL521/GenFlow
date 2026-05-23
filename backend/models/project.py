@@ -101,14 +101,14 @@ STEP_DEFAULT_PARAMS: dict = {
         "scale_factor": 10000, "regress_vars": ["percent.mt"]},
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
-    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25},
-    7:  {"database": "human", "min_cells": 10,
+    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25, "top_markers_per_cluster": 10},
+    7:  {"database": "human", "min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20},
     9:  {"subtype_resolution": 0.3, "enabled": True},
     10: {"subtype_resolution": 0.3, "enabled": True},
-    11: {"subtype_resolution": 0.3, "enabled": True},
+    11: {"subtype_resolution": 0.3, "enabled": True, "polarization_score": True},
     12: {"title": ""},
 }
 
@@ -146,11 +146,13 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "marker_source", "label": "标记基因库",     "type": "select", "options": ["builtin", "custom"], "desc": "builtin 为内置肝脏细胞库"},
         {"key": "min_pct",       "label": "最低表达比例",   "type": "float",  "desc": "marker 基因最低表达细胞比例"},
         {"key": "min_logfc",     "label": "Marker log2FC 阈值", "type": "float", "desc": "FindAllMarkers logfc.threshold"},
+        {"key": "top_markers_per_cluster", "label": "每簇 top N marker", "type": "int", "desc": "dotplot 每簇展示的 marker 数"},
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
         {"key": "db_subset", "label": "LR 数据库子集",   "type": "multi",  "options": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"], "desc": "纤维化研究建议包含 ECM-Receptor"},
         {"key": "min_cells", "label": "最少细胞数",      "type": "int",    "desc": "细胞类型至少需要的细胞数"},
+        {"key": "compute_centrality", "label": "计算信号中心度", "type": "bool", "desc": "netAnalysis_computeCentrality"},
     ],
     8: [
         {"key": "organism",       "label": "物种",       "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
@@ -165,7 +167,8 @@ STEP_PARAM_SCHEMA: dict = {
     10: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "LSEC 亚群聚类分辨率"},
         {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 LSEC 亚群分析"}],
     11: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "Mac 亚群聚类分辨率"},
-        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 Mac 亚群分析"}],
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 Mac 亚群分析"},
+        {"key": "polarization_score", "label": "M1/M2 极化评分", "type": "bool", "desc": "计算巨噬细胞 M1/M2 模块评分"}],
     12: [{"key": "title", "label": "报告标题", "type": "str", "desc": "留空则使用项目名称"}],
 }
 

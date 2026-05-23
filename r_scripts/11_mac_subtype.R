@@ -73,9 +73,24 @@ tryCatch({
   save_plot(p_prop, pid, "11_mac_proportion", width=8, height=6)
   save_csv(prop_df, pid, "11_mac_proportion.csv")
 
+  # Optional M1/M2 polarization scoring
+  polarization <- isTRUE(params$polarization_score %||% TRUE)
+  if (polarization) {
+    m1 <- intersect(c("CD86","NOS2","TNF","IL1B","CXCL9","CXCL10","IL6"), rownames(sub))
+    m2 <- intersect(c("CD163","MRC1","ARG1","IL10","TGFB1","FOLR2"), rownames(sub))
+    if (length(m1) > 0) sub <- AddModuleScore(sub, features = list(m1), name = "M1_score")
+    if (length(m2) > 0) sub <- AddModuleScore(sub, features = list(m2), name = "M2_score")
+    pol_cols <- intersect(c("M1_score1","M2_score1"), colnames(sub@meta.data))
+    if (length(pol_cols) > 0) {
+      pol_df <- sub@meta.data %>% group_by(group) %>%
+        summarise(across(all_of(pol_cols), ~ mean(.x)), .groups = "drop")
+      save_csv(pol_df, pid, "11_mac_polarization.csv")
+    }
+  }
+
   save_seurat(sub, pid, "11_mac_subtype.rds")
   write_audit(pid, STEP, STEP_NAME,
-    params_used = list(subtype_resolution = sub_res),
+    params_used = list(subtype_resolution = sub_res, polarization_score = polarization),
     stats = list(
       n_subtypes    = length(unique(sub$mac_subtype)),
       subtype_names = unique(sub$mac_subtype)

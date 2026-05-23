@@ -14,12 +14,12 @@ const PARAM_MAP: Record<string, Record<string, string>> = {
   step3: { method: 'method', n_variable_features: 'n_variable_features', scale_factor: 'scale_factor', regress_vars: 'regress_vars' },
   step4: { batch_var: 'batch_key', theta: 'theta', max_iter: 'max_iter' },
   step5: { n_pcs: 'n_pcs', cluster_resolution: 'resolution', umap_n_neighbors: 'n_neighbors', cluster_algo: 'cluster_algo' },
-  step6: { min_pct: 'min_pct', min_logfc: 'min_logfc' },
-  step7: { species: 'database', min_cells_per_group: 'min_cells', db_subset: 'db_subset' },
+  step6: { min_pct: 'min_pct', min_logfc: 'min_logfc', top_markers_per_cluster: 'top_markers_per_cluster' },
+  step7: { species: 'database', min_cells_per_group: 'min_cells', db_subset: 'db_subset', compute_centrality: 'compute_centrality' },
   step8: { deg_test: 'deg_test', p_adj_cutoff: 'pvalue_cutoff', p_adj_method: 'p_adj_method', top_terms: 'top_terms' },
   step9: { sub_resolution: 'subtype_resolution', enabled: 'enabled' },
   step10: { sub_resolution: 'subtype_resolution', enabled: 'enabled' },
-  step11: { sub_resolution: 'subtype_resolution', enabled: 'enabled' },
+  step11: { sub_resolution: 'subtype_resolution', enabled: 'enabled', polarization_score: 'polarization_score' },
 }
 
 // Frontend params the backend R pipeline does not (yet) support, by step number.
@@ -30,12 +30,12 @@ export const PARAM_MAP_UNSUPPORTED: Record<number, string[]> = {
   3: [],
   4: ['method'],
   5: ['umap_min_dist'],
-  6: ['method', 'reference', 'top_markers_per_cluster'],
-  7: ['compute_centrality'],
+  6: ['method', 'reference'],
+  7: [],
   8: ['enrich_dbs'],
   9: ['focus_cell_type'],
   10: [],
-  11: ['polarization_score'],
+  11: [],
   12: ['format', 'figure_dpi', 'include_intermediate_rds'],
 }
 
