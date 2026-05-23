@@ -87,6 +87,19 @@
 .groupBtn.active { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
 .groupBtn.excludeActive { background: var(--ink-overlay); color: var(--ink-dim); text-decoration: line-through; }
 
+.qcPrompt {
+  margin-top: var(--s-4);
+  padding-top: var(--s-4);
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+.qcPromptText { flex: 1; min-width: 0; }
+.qcPromptTitle { font-size: var(--t-12); color: var(--ink); font-weight: var(--w-m); }
+.qcPromptSub { font-size: var(--t-11); color: var(--ink-dim); margin-top: 3px; }
+
 .steps { display: flex; flex-direction: column; gap: var(--s-3); }
 .paramsHead { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-3); }
 .learnRow { display: inline-flex; align-items: center; gap: var(--s-3); }

@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
 import { useLang, useT } from '@/lib/i18n'
@@ -13,13 +13,19 @@ interface Props {
   onChange: (params: Record<string, unknown>) => void
   learn: boolean
   initialOpen?: boolean
+  /** Bump to force this card open (e.g. when an AI suggestion patches it). */
+  openSignal?: number
 }
 
-export function StepCard({ step, values, onChange, learn, initialOpen = false }: Props) {
+export function StepCard({ step, values, onChange, learn, initialOpen = false, openSignal }: Props) {
   const t = useT()
   const { lang } = useLang()
   const [open, setOpen] = useState(initialOpen)
   const [showAdvanced, setShowAdvanced] = useState(false)
+
+  useEffect(() => {
+    if (openSignal) setOpen(true)
+  }, [openSignal])
 
   const customs = diffCount(step, values)
   const phase = PHASES[step.phase]

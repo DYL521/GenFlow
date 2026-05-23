@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Upload, FolderOpen, Database, FlaskConical } from 'lucide-react'
+import { Upload, FolderOpen, Database, FlaskConical, Microscope } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Input, Textarea } from '@/components/primitives/Input'
 import { Switch } from '@/components/primitives/Switch'
 import { RunPreviewRail } from '@/components/business/RunPreviewRail'
 import { StepCard } from '@/components/business/StepCard'
+import { AIAssistant } from '@/components/business/AIAssistant'
 import { useLang, useT } from '@/lib/i18n'
 import { toastBus } from '@/lib/toast-bus'
 import { PIPELINE, buildDefaults, diffCount, totalEta, type ParamValues } from '@/lib/mock/pipeline'
@@ -24,11 +25,26 @@ export default function NewProjectPage() {
   const [learnMode, setLearnMode] = useState(true)
   const [params, setParams] = useState<ParamValues>(() => buildDefaults())
   const [showFirstHint, setShowFirstHint] = useState(true)
+  const [openSignals, setOpenSignals] = useState<Record<string, number>>({})
 
   useEffect(() => {
     const stored = localStorage.getItem('gf.learn_mode')
     if (stored === 'off') setLearnMode(false)
     if (localStorage.getItem('gf.seen_new_hint') === '1') setShowFirstHint(false)
+    // Hydrate from a saved draft (round-trips from QC preview / review, or "save draft").
+    const raw = sessionStorage.getItem('gf.new_draft')
+    if (raw) {
+      try {
+        const d = JSON.parse(raw)
+        if (typeof d.name === 'string') setName(d.name)
+        if (typeof d.description === 'string') setDescription(d.description)
+        if (Array.isArray(d.samples)) setSamples(d.samples)
+        if (d.params && typeof d.params === 'object') setParams(d.params)
+        if (typeof d.learnMode === 'boolean') setLearnMode(d.learnMode)
+      } catch {
+        /* ignore malformed draft */
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -59,24 +75,46 @@ export default function NewProjectPage() {
 
   const canStart = name.trim().length > 0 && samples.length > 0
 
+  const persistDraft = () => {
+    sessionStorage.setItem(
+      'gf.new_draft',
+      JSON.stringify({ name, description, samples, params, learnMode })
+    )
+  }
+
   const start = () => {
     if (!canStart) {
       toastBus.emit({ type: 'warning', message: lang === 'zh' ? '请填写项目名并添加样本' : 'Add a project name and samples first' })
       return
     }
-    sessionStorage.setItem(
-      'gf.new_draft',
-      JSON.stringify({ name, description, samples, params, learnMode })
-    )
+    persistDraft()
     router.push('/new/review')
   }
 
   const saveDraft = () => {
-    sessionStorage.setItem(
-      'gf.new_draft',
-      JSON.stringify({ name, description, samples, params, learnMode })
-    )
+    persistDraft()
     toastBus.emit({ type: 'success', message: lang === 'zh' ? '已保存为草稿' : 'Draft saved' })
+  }
+
+  const previewQC = () => {
+    persistDraft()
+    router.push('/new/qc')
+  }
+
+  const applyAIPatch = (patch: ParamValues) => {
+    setParams((prev) => {
+      const next = { ...prev }
+      for (const [stepId, fields] of Object.entries(patch)) {
+        next[stepId] = { ...next[stepId], ...fields }
+      }
+      return next
+    })
+    setOpenSignals((prev) => {
+      const next = { ...prev }
+      for (const stepId of Object.keys(patch)) next[stepId] = (next[stepId] || 0) + 1
+      return next
+    })
+    toastBus.emit({ type: 'success', message: lang === 'zh' ? 'AI 建议已应用到参数' : 'AI suggestion applied to params' })
   }
 
   return (
@@ -179,6 +217,23 @@ export default function NewProjectPage() {
               </Button>
             </div>
           )}
+          {samples.length > 0 && (
+            <div className={styles.qcPrompt}>
+              <div className={styles.qcPromptText}>
+                <div className={styles.qcPromptTitle}>
+                  {lang === 'zh' ? '在跑全流程前先看 QC 分布？' : 'Want to see QC distributions first?'}
+                </div>
+                <div className={styles.qcPromptSub}>
+                  {lang === 'zh'
+                    ? '快速估算每个样本的 nFeature / mt% 分布，再回头精调阈值（~30 秒）'
+                    : 'Quick estimate of per-sample nFeature / mt%, drag thresholds, then commit (~30s)'}
+                </div>
+              </div>
+              <Button variant="outline" size="sm" leading={<Microscope size={13} />} onClick={previewQC}>
+                {lang === 'zh' ? '预览 QC 分布' : 'Preview QC'}
+              </Button>
+            </div>
+          )}
         </section>
 
         {/* Block 3 — groups (inline hint) */}
@@ -228,6 +283,7 @@ export default function NewProjectPage() {
                 onChange={(next) => setParams((p) => ({ ...p, [step.id]: next }))}
                 learn={learnMode}
                 initialOpen={idx === 1}
+                openSignal={openSignals[step.id]}
               />
             ))}
           </div>
@@ -244,6 +300,16 @@ export default function NewProjectPage() {
         onSaveDraft={saveDraft}
         disabled={!canStart}
       />
+
+      {samples.length > 0 && (
+        <AIAssistant
+          name={name}
+          description={description}
+          samples={samples}
+          params={params}
+          onApplyPatch={applyAIPatch}
+        />
+      )}
     </div>
   )
 }

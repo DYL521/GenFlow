@@ -4,7 +4,6 @@ import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { Sliders, Share2, Download } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
-import { Spinner } from '@/components/primitives/Spinner'
 import { UMAP } from '@/components/business/figures/UMAP'
 import { Volcano } from '@/components/business/figures/Volcano'
 import { PathwayBars } from '@/components/business/figures/PathwayBars'
@@ -61,9 +60,8 @@ export default function ResultPage() {
     return () => obs.disconnect()
   }, [])
 
-  if (!project) {
-    return <div style={{ display: 'grid', placeItems: 'center', padding: 80 }}><Spinner size={24} /></div>
-  }
+  const reportName = project?.name ?? (lang === 'zh' ? '示例分析报告' : 'Demo Analysis Report')
+  const publishedAt = project?.updated_at ? new Date(project.updated_at) : new Date()
 
   const isOn = (id: string) => config.sections[id] !== false
   const accentColor = ACCENT_MAP[config.accent]
@@ -93,9 +91,9 @@ export default function ResultPage() {
       >
         <header className={styles.head}>
           <div className={styles.eyebrow}>GenFlow Report</div>
-          <h1 className={styles.title}>{project.name}</h1>
+          <h1 className={styles.title}>{reportName}</h1>
           <div className={styles.meta}>
-            <span>{t('res.published')}: {new Date(project.updated_at).toLocaleDateString()}</span>
+            <span>{t('res.published')}: {publishedAt.toLocaleDateString()}</span>
             <span>{lang === 'zh' ? '细胞总数' : 'Cells'}: {MOCK_SUMMARY.total_cells.toLocaleString()}</span>
             <span>{t('new.block.samples')}: {MOCK_SUMMARY.samples}</span>
           </div>
