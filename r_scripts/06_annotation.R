@@ -29,9 +29,11 @@ tryCatch({
   log_step(STEP, STEP_NAME, 20, "Joining layers (Seurat v5)...")
   seurat <- JoinLayers(seurat)
 
+  marker_min_pct <- params$min_pct %||% 0.25
+  marker_min_lfc <- params$min_logfc %||% 0.25
   log_step(STEP, STEP_NAME, 25, "Finding cluster marker genes (Wilcoxon)...")
-  all_markers <- FindAllMarkers(seurat, only.pos = TRUE, min.pct = 0.25,
-                                logfc.threshold = 0.25, test.use = "wilcox", verbose = FALSE)
+  all_markers <- FindAllMarkers(seurat, only.pos = TRUE, min.pct = marker_min_pct,
+                                logfc.threshold = marker_min_lfc, test.use = "wilcox", verbose = FALSE)
   save_csv(all_markers, pid, "06_all_markers_wilcox.csv")
 
   log_step(STEP, STEP_NAME, 60, "Scoring cell types with marker gene sets...")
@@ -85,7 +87,8 @@ tryCatch({
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
       marker_source = params$marker_source %||% "builtin",
-      min_pct       = params$min_pct %||% 0.25
+      min_pct       = marker_min_pct,
+      min_logfc     = marker_min_lfc
     ),
     stats = list(
       n_cell_types = length(unique(seurat$cell_type)),

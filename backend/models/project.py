@@ -101,7 +101,7 @@ STEP_DEFAULT_PARAMS: dict = {
         "scale_factor": 10000, "regress_vars": ["percent.mt"]},
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
-    6:  {"marker_source": "builtin", "min_pct": 0.25},
+    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25},
     7:  {"database": "human", "min_cells": 10,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
@@ -144,6 +144,7 @@ STEP_PARAM_SCHEMA: dict = {
     6: [
         {"key": "marker_source", "label": "标记基因库",     "type": "select", "options": ["builtin", "custom"], "desc": "builtin 为内置肝脏细胞库"},
         {"key": "min_pct",       "label": "最低表达比例",   "type": "float",  "desc": "marker 基因最低表达细胞比例"},
+        {"key": "min_logfc",     "label": "Marker log2FC 阈值", "type": "float", "desc": "FindAllMarkers logfc.threshold"},
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
