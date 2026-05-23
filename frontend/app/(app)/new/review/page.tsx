@@ -15,7 +15,8 @@ import {
   formatValue,
   type ParamValues,
 } from '@/lib/mock/pipeline'
-import { createProject, runProject } from '@/lib/api'
+import { createProject, runProject, updateStepParams } from '@/lib/api'
+import { toBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import styles from './styles.module.css'
 
 interface Draft {
@@ -55,6 +56,14 @@ export default function ReviewPage() {
     setStarting(true)
     try {
       const project = await createProject(draft.name, draft.description)
+      // Persist the configured (and AI-applied) params the backend supports
+      // before kicking off the run, so the pipeline uses the user's choices.
+      const stepParams = toBackendStepParams(draft.params)
+      await Promise.all(
+        Object.entries(stepParams).map(([stepNum, params]) =>
+          updateStepParams(project.id, Number(stepNum), params)
+        )
+      )
       await runProject(project.id)
       sessionStorage.removeItem('gf.new_draft')
       router.push(`/projects/${project.id}/progress`)
@@ -122,13 +131,20 @@ export default function ReviewPage() {
             {step.params.map((p) => {
               const v = values?.[p.id]
               const isCustom = JSON.stringify(v) !== JSON.stringify(p.default)
+              const previewOnly = (PARAM_MAP_UNSUPPORTED[step.num] ?? []).includes(p.id)
               return (
                 <div key={p.id} className={styles.row}>
                   <span className={styles.paramName}>{p.label[lang]}</span>
                   <span className={styles.paramValue}>{formatValue(p, v, lang)}</span>
-                  <Pill tone={isCustom ? 'indigo' : 'neutral'} soft>
-                    {isCustom ? t('review.custom') : t('review.default')}
-                  </Pill>
+                  {previewOnly ? (
+                    <Pill tone="amber" soft>
+                      {lang === 'zh' ? '暂不生效' : 'Preview only'}
+                    </Pill>
+                  ) : (
+                    <Pill tone={isCustom ? 'indigo' : 'neutral'} soft>
+                      {isCustom ? t('review.custom') : t('review.default')}
+                    </Pill>
+                  )}
                 </div>
               )
             })}
