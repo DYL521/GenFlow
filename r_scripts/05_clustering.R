@@ -17,10 +17,25 @@ tryCatch({
   seurat <- FindNeighbors(seurat, reduction = reduction_use,
                           dims = 1:params$n_pcs, verbose = FALSE)
 
-  log_step(STEP, STEP_NAME, 40, "Running clustree to select optimal resolution...")
+  # Clustering algorithm: 1 = Louvain (default), 4 = Leiden. Leiden needs the
+  # python leidenalg module via reticulate; fall back to Louvain if unavailable.
+  cluster_algo <- params$cluster_algo %||% "Louvain"
+  algo_code <- 1L
+  if (identical(cluster_algo, "Leiden")) {
+    leiden_ok <- requireNamespace("reticulate", quietly = TRUE) &&
+                 reticulate::py_module_available("leidenalg")
+    if (leiden_ok) {
+      algo_code <- 4L
+    } else {
+      log_step(STEP, STEP_NAME, 38, "Leiden requested but leidenalg unavailable — using Louvain.")
+      cluster_algo <- "Louvain"
+    }
+  }
+
+  log_step(STEP, STEP_NAME, 40, sprintf("Running clustree (%s) to select optimal resolution...", cluster_algo))
   resolutions <- seq(0.1, 1.2, by = 0.1)
   for (res in resolutions) {
-    seurat <- FindClusters(seurat, resolution = res, verbose = FALSE)
+    seurat <- FindClusters(seurat, resolution = res, algorithm = algo_code, verbose = FALSE)
   }
   p_tree <- clustree(seurat, prefix = "RNA_snn_res.")
   save_plot(p_tree, pid, "05_clustree", width = 10, height = 12)
@@ -45,8 +60,9 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      n_pcs      = params$n_pcs,
-      resolution = best_res
+      n_pcs        = params$n_pcs,
+      resolution   = best_res,
+      cluster_algo = cluster_algo
     ),
     stats = list(
       n_clusters      = nlevels(Idents(seurat)),

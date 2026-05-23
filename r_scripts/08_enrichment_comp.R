@@ -18,6 +18,17 @@ tryCatch({
   dis_grp  <- grouping$disease_group
 
   orgdb <- if (params$species == "human") org.Hs.eg.db else org.Mm.eg.db
+  pcut  <- params$pvalue_cutoff %||% 0.05
+
+  # DEG test: wilcox (default), MAST, DESeq2, t. MAST/DESeq2 need their packages;
+  # fall back to wilcox if the requested test's package isn't installed.
+  deg_test <- params$deg_test %||% "wilcox"
+  pkg_for_test <- c(DESeq2 = "DESeq2", MAST = "MAST")
+  if (deg_test %in% names(pkg_for_test) &&
+      !requireNamespace(pkg_for_test[[deg_test]], quietly = TRUE)) {
+    log_step(STEP, STEP_NAME, 20, sprintf("%s requested but package unavailable — using wilcox.", deg_test))
+    deg_test <- "wilcox"
+  }
 
   run_enrichment <- function(cell_type_label, group1, group2) {
     log_step(STEP, STEP_NAME, 30, sprintf("DEG: %s in %s vs %s...", cell_type_label, group1, group2))
@@ -28,9 +39,9 @@ tryCatch({
     if (!all(c(group1, group2) %in% levels(Idents(sub)))) return(NULL)
     sub <- JoinLayers(sub)
     deg <- FindMarkers(sub, ident.1 = group2, ident.2 = group1,
-                       test.use = "wilcox", min.pct = 0.1,
+                       test.use = deg_test, min.pct = 0.1,
                        logfc.threshold = 0.25, verbose = FALSE)
-    deg <- deg[deg$p_val_adj < 0.05, ]
+    deg <- deg[deg$p_val_adj < pcut, ]
     save_csv(deg, pid, sprintf("08_deg_%s_%s_vs_%s.csv",
              gsub(" ", "_", cell_type_label), group2, group1))
 
@@ -43,7 +54,7 @@ tryCatch({
                     OrgDb      = orgdb,
                     ont        = "BP",
                     pAdjustMethod = "BH",
-                    pvalueCutoff  = 0.05,
+                    pvalueCutoff  = pcut,
                     readable   = TRUE)
     if (!is.null(ego) && nrow(ego) > 0) {
       p_go <- dotplot(ego, showCategory = 20) +
@@ -56,7 +67,7 @@ tryCatch({
     # KEGG enrichment
     ekegg <- enrichKEGG(gene      = gene_ids,
                          organism  = if (params$species == "human") "hsa" else "mmu",
-                         pvalueCutoff = 0.05)
+                         pvalueCutoff = pcut)
     if (!is.null(ekegg) && nrow(ekegg) > 0) {
       p_kegg <- dotplot(ekegg, showCategory = 20) +
         ggtitle(sprintf("%s: KEGG (%s vs %s)", cell_type_label, group2, group1))
@@ -72,7 +83,8 @@ tryCatch({
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
       organism      = params$species %||% "human",
-      pvalue_cutoff = params$pvalue_cutoff %||% 0.05,
+      deg_test      = deg_test,
+      pvalue_cutoff = pcut,
       qvalue_cutoff = params$qvalue_cutoff %||% 0.2
     ),
     stats = list(
