@@ -21,7 +21,10 @@ tryCatch({
   ctrl_grp <- grouping$control_group
   dis_grp  <- grouping$disease_group
 
-  db_name <- if (params$species == "human") "CellChatDB.human" else "CellChatDB.mouse"
+  # Backend sends database/min_cells; tolerate legacy species/cellchat_min_cells.
+  species_db   <- params$database %||% params$species %||% "human"
+  cc_min_cells <- params$min_cells %||% params$cellchat_min_cells %||% 10
+  db_name <- if (species_db == "human") "CellChatDB.human" else "CellChatDB.mouse"
   CellChatDB <- get(db_name)
 
   # LR database subsets to include. Defaults to Secreted Signaling (prior
@@ -42,7 +45,7 @@ tryCatch({
     cc <- identifyOverExpressedGenes(cc)
     cc <- identifyOverExpressedInteractions(cc)
     cc <- computeCommunProb(cc, type = "triMean")
-    cc <- filterCommunication(cc, min.cells = 10)
+    cc <- filterCommunication(cc, min.cells = cc_min_cells)
     cc <- computeCommunProbPathway(cc)
     cc <- aggregateNet(cc)
     cc
@@ -98,9 +101,9 @@ tryCatch({
   n_ints <- tryCatch(sum(cc_merged@net[[1]]$count > 0), error = function(e) NA_integer_)
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      database   = params$species %||% "human",
+      database   = species_db,
       db_subset  = db_subset,
-      min_cells  = params$cellchat_min_cells %||% 10
+      min_cells  = cc_min_cells
     ),
     stats = list(
       n_interactions = n_ints,

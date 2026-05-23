@@ -15,9 +15,11 @@ tryCatch({
   log_step(STEP, STEP_NAME, 25, "Running PCA...")
   seurat <- RunPCA(seurat, verbose = FALSE, npcs = params$n_pcs)
 
+  # Backend sends enable_harmony; tolerate legacy harmony_enable.
+  enable_harmony <- params$enable_harmony %||% params$harmony_enable %||% TRUE
   n_samples <- length(unique(seurat@meta.data[[params$batch_key]]))
 
-  if (params$harmony_enable && n_samples > 1) {
+  if (isTRUE(enable_harmony) && n_samples > 1) {
     log_step(STEP, STEP_NAME, 50, sprintf("Running Harmony on batch_key='%s' (%d batches)...",
              params$batch_key, n_samples))
     seurat <- RunHarmony(seurat, group.by.vars = params$batch_key,
@@ -46,7 +48,7 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      harmony_enable = params$harmony_enable,
+      harmony_enable = enable_harmony,
       batch_key      = params$batch_key,
       n_pcs          = params$n_pcs
     ),

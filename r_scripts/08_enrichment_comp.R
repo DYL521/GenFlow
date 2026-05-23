@@ -17,7 +17,9 @@ tryCatch({
   ctrl_grp <- grouping$control_group
   dis_grp  <- grouping$disease_group
 
-  orgdb <- if (params$species == "human") org.Hs.eg.db else org.Mm.eg.db
+  # Backend sends organism; tolerate legacy species.
+  org_species <- params$organism %||% params$species %||% "human"
+  orgdb <- if (org_species == "human") org.Hs.eg.db else org.Mm.eg.db
   pcut  <- params$pvalue_cutoff %||% 0.05
 
   # DEG test: wilcox (default), MAST, DESeq2, t. MAST/DESeq2 need their packages;
@@ -66,7 +68,7 @@ tryCatch({
 
     # KEGG enrichment
     ekegg <- enrichKEGG(gene      = gene_ids,
-                         organism  = if (params$species == "human") "hsa" else "mmu",
+                         organism  = if (org_species == "human") "hsa" else "mmu",
                          pvalueCutoff = pcut)
     if (!is.null(ekegg) && nrow(ekegg) > 0) {
       p_kegg <- dotplot(ekegg, showCategory = 20) +
@@ -82,7 +84,7 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      organism      = params$species %||% "human",
+      organism      = org_species,
       deg_test      = deg_test,
       pvalue_cutoff = pcut,
       qvalue_cutoff = params$qvalue_cutoff %||% 0.2

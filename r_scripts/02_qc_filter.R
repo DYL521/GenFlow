@@ -21,13 +21,15 @@ tryCatch({
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   save_plot(p_pre, pid, "02_qc_prefilter", width = 14, height = 5)
 
+  # Backend sends max_mt_pct; tolerate the legacy mt_pct key as a fallback.
+  mt_thr <- params$max_mt_pct %||% params$mt_pct %||% 25
   log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%%...",
-           params$min_genes, params$max_genes, params$mt_pct))
+           params$min_genes, params$max_genes, mt_thr))
   n_before <- ncol(seurat)
   seurat <- subset(seurat,
     subset = nFeature_RNA >= params$min_genes &
              nFeature_RNA <= params$max_genes &
-             percent.mt   <= params$mt_pct)
+             percent.mt   <= mt_thr)
   n_after <- ncol(seurat)
 
   p_post <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),
@@ -48,7 +50,7 @@ tryCatch({
     params_used = list(
       min_genes     = params$min_genes,
       max_genes     = params$max_genes,
-      mt_pct        = params$mt_pct,
+      mt_pct        = mt_thr,
       doubletfinder = isTRUE(params$doubletfinder)
     ),
     stats = list(

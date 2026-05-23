@@ -12,16 +12,20 @@ tryCatch({
   log_step(STEP, STEP_NAME, 10, "Loading filtered object...")
   seurat <- load_seurat(pid, "02_filtered.rds")
 
-  if (params$norm_method == "SCTransform") {
+  # Backend sends method/n_variable_features; tolerate legacy norm_method/n_hvg.
+  norm_method <- params$method %||% params$norm_method %||% "LogNormalize"
+  n_hvg       <- params$n_variable_features %||% params$n_hvg %||% 2000
+
+  if (norm_method == "SCTransform") {
     log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
     seurat <- SCTransform(seurat, vars.to.regress = "percent.mt",
-                          variable.features.n = params$n_hvg, verbose = FALSE)
+                          variable.features.n = n_hvg, verbose = FALSE)
   } else {
     log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
                             scale.factor = 10000, verbose = FALSE)
     seurat <- FindVariableFeatures(seurat, selection.method = "vst",
-                                   nfeatures = params$n_hvg, verbose = FALSE)
+                                   nfeatures = n_hvg, verbose = FALSE)
     seurat <- ScaleData(seurat, vars.to.regress = "percent.mt", verbose = FALSE)
   }
 
@@ -40,14 +44,14 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      norm_method = params$norm_method,
-      n_hvg       = params$n_hvg
+      norm_method = norm_method,
+      n_hvg       = n_hvg
     ),
     stats = list(
       n_hvg_selected = length(VariableFeatures(seurat)),
-      norm_method    = params$norm_method
+      norm_method    = norm_method
     ),
     started_at = STEP_START
   )
-  log_done(STEP, STEP_NAME, sprintf("Normalized %d cells, %d HVG selected.", ncol(seurat), params$n_hvg))
+  log_done(STEP, STEP_NAME, sprintf("Normalized %d cells, %d HVG selected.", ncol(seurat), n_hvg))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })
