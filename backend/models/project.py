@@ -101,7 +101,8 @@ STEP_DEFAULT_PARAMS: dict = {
     4:  {"enable_harmony": True, "batch_key": "sample"},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25},
-    7:  {"database": "human", "min_cells": 10},
+    7:  {"database": "human", "min_cells": 10,
+        "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2},
     9:  {"subtype_resolution": 0.3},
     10: {"subtype_resolution": 0.3},
@@ -140,6 +141,7 @@ STEP_PARAM_SCHEMA: dict = {
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
+        {"key": "db_subset", "label": "LR 数据库子集",   "type": "multi",  "options": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"], "desc": "纤维化研究建议包含 ECM-Receptor"},
         {"key": "min_cells", "label": "最少细胞数",      "type": "int",    "desc": "细胞类型至少需要的细胞数"},
     ],
     8: [

@@ -24,13 +24,19 @@ tryCatch({
   db_name <- if (params$species == "human") "CellChatDB.human" else "CellChatDB.mouse"
   CellChatDB <- get(db_name)
 
+  # LR database subsets to include. Defaults to Secreted Signaling (prior
+  # behaviour). Fibrosis studies should add "ECM-Receptor".
+  db_subset <- params$db_subset
+  if (is.null(db_subset) || length(db_subset) == 0) db_subset <- "Secreted Signaling"
+  log_step(STEP, STEP_NAME, 12, sprintf("CellChat DB subsets: %s", paste(db_subset, collapse = ", ")))
+
   create_cellchat <- function(seurat_sub, group_label) {
     log_step(STEP, STEP_NAME, 20, sprintf("Creating CellChat object for %s...", group_label))
     # Use data matrix directly to avoid CellChat 1.x / SeuratObject 5.x slot incompatibility
     data.input <- GetAssayData(seurat_sub, assay = "RNA", layer = "data")
     meta <- seurat_sub@meta.data
     cc <- createCellChat(object = data.input, meta = meta, group.by = "cell_type")
-    CellChatDB.use <- subsetDB(CellChatDB, search = "Secreted Signaling")
+    CellChatDB.use <- subsetDB(CellChatDB, search = db_subset, key = "annotation")
     cc@DB <- CellChatDB.use
     cc <- subsetData(cc)
     cc <- identifyOverExpressedGenes(cc)
@@ -92,8 +98,9 @@ tryCatch({
   n_ints <- tryCatch(sum(cc_merged@net[[1]]$count > 0), error = function(e) NA_integer_)
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      database  = params$species %||% "human",
-      min_cells = params$cellchat_min_cells %||% 10
+      database   = params$species %||% "human",
+      db_subset  = db_subset,
+      min_cells  = params$cellchat_min_cells %||% 10
     ),
     stats = list(
       n_interactions = n_ints,
