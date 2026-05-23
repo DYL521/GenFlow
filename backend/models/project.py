@@ -96,7 +96,7 @@ class Project(Document):
 
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
-    2:  {"min_genes": 200, "max_genes": 6000, "max_mt_pct": 20},
+    2:  {"min_genes": 200, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"]},
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
@@ -106,9 +106,9 @@ STEP_DEFAULT_PARAMS: dict = {
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20},
-    9:  {"subtype_resolution": 0.3},
-    10: {"subtype_resolution": 0.3},
-    11: {"subtype_resolution": 0.3},
+    9:  {"subtype_resolution": 0.3, "enabled": True},
+    10: {"subtype_resolution": 0.3, "enabled": True},
+    11: {"subtype_resolution": 0.3, "enabled": True},
     12: {"title": ""},
 }
 
@@ -119,9 +119,10 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "genome",       "label": "参考基因组",      "type": "select", "options": ["GRCh38", "GRCm38"], "desc": "物种参考基因组版本"},
     ],
     2: [
-        {"key": "min_genes",    "label": "最少基因数",           "type": "int",   "desc": "过滤低质量细胞"},
-        {"key": "max_genes",    "label": "最多基因数",           "type": "int",   "desc": "过滤双联体"},
-        {"key": "max_mt_pct",   "label": "线粒体比例上限 (%)",   "type": "float", "desc": "过滤死亡细胞"},
+        {"key": "min_genes",      "label": "最少基因数",           "type": "int",   "desc": "过滤低质量细胞"},
+        {"key": "max_genes",      "label": "最多基因数",           "type": "int",   "desc": "过滤双联体"},
+        {"key": "max_mt_pct",     "label": "线粒体比例上限 (%)",   "type": "float", "desc": "过滤死亡细胞"},
+        {"key": "max_percent_hb", "label": "血红蛋白比例上限 (%)", "type": "float", "desc": "100=关闭；血液污染时下调"},
     ],
     3: [
         {"key": "method",               "label": "标准化方法", "type": "select", "options": ["LogNormalize", "SCTransform"], "desc": "SCTransform 适合多样本"},
@@ -159,9 +160,12 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "p_adj_method",   "label": "多重检验校正", "type": "select", "options": ["BH", "bonferroni", "holm", "BY", "none"], "desc": "富集 p 值校正方法"},
         {"key": "top_terms",      "label": "展示 top N 富集项", "type": "int", "desc": "dotplot 展示的富集条目数"},
     ],
-    9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "EC 亚群聚类分辨率"}],
-    10: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "LSEC 亚群聚类分辨率"}],
-    11: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "Mac 亚群聚类分辨率"}],
+    9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "EC 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 EC 亚群分析"}],
+    10: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "LSEC 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 LSEC 亚群分析"}],
+    11: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "Mac 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 Mac 亚群分析"}],
     12: [{"key": "title", "label": "报告标题", "type": "str", "desc": "留空则使用项目名称"}],
 }
 

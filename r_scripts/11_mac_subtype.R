@@ -17,6 +17,11 @@ MAC_SUBTYPES <- list(
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
+  if (!isTRUE(params$enabled %||% TRUE)) {
+    log_done(STEP, STEP_NAME, "用户已关闭此步骤 — 跳过。"); quit(status = 0)
+  }
+  sub_res <- params$subtype_resolution %||% 0.35
+
   log_step(STEP, STEP_NAME, 10, "Subsetting Macrophage cells...")
   seurat <- load_seurat(pid, "06_annotated.rds")
   mac_cells <- WhichCells(seurat, expression = cell_type == "Macrophage")
@@ -32,7 +37,7 @@ tryCatch({
   sub <- RunPCA(sub, npcs = 15, verbose = FALSE)
   sub <- RunUMAP(sub, dims = 1:15, verbose = FALSE)
   sub <- FindNeighbors(sub, dims = 1:15, verbose = FALSE)
-  sub <- FindClusters(sub, resolution = 0.35, verbose = FALSE)
+  sub <- FindClusters(sub, resolution = sub_res, verbose = FALSE)
 
   sub <- JoinLayers(sub)
 
@@ -70,7 +75,7 @@ tryCatch({
 
   save_seurat(sub, pid, "11_mac_subtype.rds")
   write_audit(pid, STEP, STEP_NAME,
-    params_used = list(subtype_resolution = 0.35),
+    params_used = list(subtype_resolution = sub_res),
     stats = list(
       n_subtypes    = length(unique(sub$mac_subtype)),
       subtype_names = unique(sub$mac_subtype)

@@ -14,6 +14,7 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 20, "Computing QC metrics...")
   seurat[["percent.mt"]] <- PercentageFeatureSet(seurat, pattern = "^MT-")
+  seurat[["percent.hb"]] <- PercentageFeatureSet(seurat, pattern = "^HB[AB]")
 
   # Pre-filter violin plots
   p_pre <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),
@@ -23,13 +24,16 @@ tryCatch({
 
   # Backend sends max_mt_pct; tolerate the legacy mt_pct key as a fallback.
   mt_thr <- params$max_mt_pct %||% params$mt_pct %||% 25
-  log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%%...",
-           params$min_genes, params$max_genes, mt_thr))
+  # Hemoglobin% upper bound; default 100 = off (filter only when user lowers it).
+  hb_thr <- params$max_percent_hb %||% 100
+  log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%% hb_pct=%.1f%%...",
+           params$min_genes, params$max_genes, mt_thr, hb_thr))
   n_before <- ncol(seurat)
   seurat <- subset(seurat,
     subset = nFeature_RNA >= params$min_genes &
              nFeature_RNA <= params$max_genes &
-             percent.mt   <= mt_thr)
+             percent.mt   <= mt_thr &
+             percent.hb   <= hb_thr)
   n_after <- ncol(seurat)
 
   p_post <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),
@@ -51,6 +55,7 @@ tryCatch({
       min_genes     = params$min_genes,
       max_genes     = params$max_genes,
       mt_pct        = mt_thr,
+      hb_pct        = hb_thr,
       doubletfinder = isTRUE(params$doubletfinder)
     ),
     stats = list(
