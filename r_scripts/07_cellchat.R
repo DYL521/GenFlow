@@ -1,16 +1,38 @@
 suppressPackageStartupMessages({
-  library(Seurat); library(CellChat); library(ggplot2); library(patchwork)
+  library(Seurat); library(ggplot2); library(patchwork); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R")
 STEP <- 7; STEP_NAME <- "细胞通讯分析"
 STEP_START <- Sys.time()
 
+# CellChat is an optional GitHub-only dep. Treat its absence as a soft-skip
+# (worker images built without it can still run the rest of the pipeline) —
+# a noisy hard failure here would block the report unnecessarily.
+has_cellchat <- requireNamespace("CellChat", quietly = TRUE)
+if (has_cellchat) suppressPackageStartupMessages(library(CellChat))
+
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
-  if (!params$cellchat_enable) {
+  if (!isTRUE(params$cellchat_enable %||% TRUE)) {
     log_done(STEP, STEP_NAME, "CellChat disabled — skipping.")
+    quit(status = 0)
+  }
+
+  if (!has_cellchat) {
+    # Emit a placeholder JSON so step12 (report) can render a graceful "skipped"
+    # note instead of breaking on missing inputs.
+    skip_note <- list(
+      status = "skipped",
+      reason = "CellChat package not installed in worker image",
+      hint   = "Install via remotes::install_github('jinworks/CellChat') and rebuild Dockerfile.r-base"
+    )
+    sk_tmp <- file.path(tempdir(), "07_cellchat_skipped.json")
+    writeLines(toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp)
+    oss_upload(sk_tmp, sprintf("projects/%s/results/07_cellchat_skipped.json", pid))
+    file.remove(sk_tmp)
+    log_done(STEP, STEP_NAME, "CellChat not installed — step skipped, downstream steps will proceed.")
     quit(status = 0)
   }
 

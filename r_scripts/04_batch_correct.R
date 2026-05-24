@@ -26,7 +26,7 @@ tryCatch({
              params$batch_key, n_samples, harmony_theta))
     seurat <- RunHarmony(seurat, group.by.vars = params$batch_key,
                          reduction.use = "pca", theta = harmony_theta,
-                         max.iter.harmony = harmony_iter, verbose = FALSE)
+                         max_iter = harmony_iter, verbose = FALSE)
     reduction_use <- "harmony"
   } else {
     log_step(STEP, STEP_NAME, 50, "Single sample — skipping Harmony.")

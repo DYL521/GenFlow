@@ -1,5 +1,5 @@
 suppressPackageStartupMessages({
-  library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
+  library(Seurat); library(ggplot2); library(patchwork); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R")
@@ -49,13 +49,30 @@ tryCatch({
   score_cols <- paste0(names(LIVER_MARKERS), "1")
   score_cols <- score_cols[score_cols %in% colnames(seurat@meta.data)]
 
+  # Confidence below this threshold → "Unknown" instead of forcing a label.
+  # Real-world auto-annotation often has 15-25% of clusters that match no
+  # canonical type (cycling cells, doublets, novel populations) — forcing a
+  # which.max label on those produces the kind of mislabels that wreck
+  # downstream subtype analysis. Surfacing them as "Unknown" routes them
+  # through AnnotationReview for the user to triage.
+  confidence_min <- params$confidence_min %||% 0.3
+
   cluster_ids <- levels(Idents(seurat))
-  cell_type_map <- sapply(cluster_ids, function(cl) {
+  cell_type_map <- character(length(cluster_ids))
+  names(cell_type_map) <- cluster_ids
+  cluster_confidence <- numeric(length(cluster_ids))
+  names(cluster_confidence) <- cluster_ids
+  for (cl in cluster_ids) {
     cells_in_cl <- WhichCells(seurat, idents = cl)
     mean_scores <- colMeans(seurat@meta.data[cells_in_cl, score_cols, drop = FALSE])
-    best <- names(which.max(mean_scores))
-    sub("1$", "", best)
-  })
+    sorted <- sort(mean_scores, decreasing = TRUE)
+    best  <- names(sorted)[1]
+    margin <- sorted[1] - (if (length(sorted) > 1) sorted[2] else 0)
+    denom  <- abs(sorted[1]) + abs(if (length(sorted) > 1) sorted[2] else 0) + 1e-6
+    conf   <- max(0, min(1, margin / denom))
+    cluster_confidence[cl] <- conf
+    cell_type_map[cl] <- if (conf < confidence_min) "Unknown" else sub("1$", "", best)
+  }
 
   seurat$cell_type <- unname(cell_type_map[as.character(Idents(seurat))])
 
@@ -85,7 +102,78 @@ tryCatch({
 
   save_seurat(seurat, pid, "06_annotated.rds")
 
+  # Per-cluster summary JSON consumed by AnnotationReview UI.
+  # Frontend pulls this to show real cluster list (instead of MOCK_CLUSTERS),
+  # lets the user rename/merge/skip, then writes back via PATCH /annotation.
+  cluster_summary <- lapply(cluster_ids, function(cl) {
+    cells_in_cl <- WhichCells(seurat, idents = cl)
+    top5 <- all_markers %>%
+      filter(cluster == cl) %>%
+      arrange(desc(avg_log2FC)) %>%
+      head(5) %>%
+      pull(gene)
+    list(
+      id              = paste0("c", cl),
+      cluster_id      = as.character(cl),
+      cell_count      = length(cells_in_cl),
+      suggested_type  = unname(cell_type_map[cl]),
+      confidence      = round(unname(cluster_confidence[cl]), 3),
+      top_markers     = as.character(top5),
+      status          = "unreviewed"
+    )
+  })
+  cs_tmp <- file.path(tempdir(), "06_cluster_summary.json")
+  writeLines(toJSON(cluster_summary, auto_unbox = TRUE, pretty = TRUE), cs_tmp)
+  oss_upload(cs_tmp, sprintf("projects/%s/results/06_cluster_summary.json", pid))
+  file.remove(cs_tmp)
+
+  # Sample-purity sanity check: when grouping declares CD45+ enrichment in
+  # sample names (regex match) but >15% cells land in non-immune labels, the
+  # FACS sort is likely impure or those clusters are mis-labeled. Surface as
+  # a warning the report will render with a red callout.
   ct_counts <- table(seurat$cell_type)
+  non_immune <- c("EC", "LSEC", "Epithelia", "Mesenchyme")
+  n_non_immune <- sum(ct_counts[names(ct_counts) %in% non_immune], na.rm = TRUE)
+  pct_non_immune <- 100 * n_non_immune / sum(ct_counts)
+  sample_names <- unique(seurat$sample)
+  cd45_pos_hint <- any(grepl("cd45[+]|cd45plus|CD45\\+", sample_names, ignore.case = TRUE)) ||
+    any(grepl("cd45[+]", names(params$grouping$samples %||% list()), ignore.case = TRUE))
+  warnings_out <- list()
+  if (cd45_pos_hint && pct_non_immune > 15) {
+    warnings_out[["facs_purity"]] <- list(
+      severity = "high",
+      pct_non_immune = round(pct_non_immune, 1),
+      message = sprintf(
+        "样本名提示 CD45+ 富集, 但 %.1f%% 细胞被注释为非免疫细胞 (EC/Epithelia/Mesenchyme). 可能是 FACS 纯度不足或 marker module 误标 — 请在注释审核界面 review.",
+        pct_non_immune)
+    )
+  } else if (pct_non_immune > 25) {
+    # Generic high non-immune share — fires regardless of sample naming.
+    # 25% is generous for whole-tissue scRNA-seq too; above this implies
+    # either real heterogeneity or noisy auto-annotation worth a look.
+    warnings_out[["high_non_immune"]] <- list(
+      severity = "medium",
+      pct_non_immune = round(pct_non_immune, 1),
+      message = sprintf(
+        "%.1f%% 细胞被注释为非免疫 (EC/Epithelia/Mesenchyme). 如果样本是免疫富集 (CD45+) 这是异常高, 建议审核; 如果是全组织样本则正常.",
+        pct_non_immune)
+    )
+  }
+  unknown_pct <- 100 * (ct_counts["Unknown"] %||% 0) / sum(ct_counts)
+  if (!is.na(unknown_pct) && unknown_pct > 10) {
+    warnings_out[["unknown_clusters"]] <- list(
+      severity = "medium",
+      pct_unknown = round(unknown_pct, 1),
+      message = sprintf("%.1f%% 细胞落在 Unknown cluster (低置信). 建议在 AnnotationReview 中根据 marker 人工命名.", unknown_pct)
+    )
+  }
+  if (length(warnings_out) > 0) {
+    w_tmp <- file.path(tempdir(), "06_annotation_warnings.json")
+    writeLines(toJSON(warnings_out, auto_unbox = TRUE, pretty = TRUE), w_tmp)
+    oss_upload(w_tmp, sprintf("projects/%s/results/06_annotation_warnings.json", pid))
+    file.remove(w_tmp)
+  }
+
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
       marker_source = params$marker_source %||% "builtin",

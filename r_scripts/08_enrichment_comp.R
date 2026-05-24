@@ -34,6 +34,23 @@ tryCatch({
     deg_test <- "wilcox"
   }
 
+  # Housekeeping / ribosomal / mitochondrial / lncRNA genes pollute KEGG
+  # pathway enrichment — they're shared across many "Neurodegenerative" /
+  # "Proteasome" / "Oxidative phosphorylation" pathways, so the top hits
+  # become uninterpretable when these dominate the input. Filter them out
+  # of the gene list passed to bitr/enrichGO/enrichKEGG (keep them in the
+  # DEG CSV so users can still inspect them).
+  is_housekeeping <- function(g) {
+    # mt / ribo / lncRNA / heat shock / sex-linked + nuclear-encoded mito
+    # complex genes (NDUF*, ATP5*, COX*, UQCR*, SDH*) — the last family is
+    # what drives "Parkinson/Huntington/Alzheimer" KEGG hits on broad DE
+    # lists and obscures real signal.
+    grepl("^(MT-|MTRNR|MTATP|MTND|MTCO|MTCYB|RPS|RPL|MRPS|MRPL|RNA[0-9]|HSPA|HSPB|HSP90|MALAT1|NEAT1|XIST|TSIX)", g) |
+      grepl("^(LINC|MIR|SNOR|RPSAP|RPLP|EEF1)", g) |
+      grepl("^(IGH[ADEGM]|IGHV|IGK[CV]|IGL[CV]|IGLL|IGJ|JCHAIN|TR[ABGD][CV])", g) |
+      grepl("^(NDUF[ABCSV]|ATP5|ATP6V|COX[0-9]|UQCR|SDH[ABCD]|CYC1)", g)
+  }
+
   run_enrichment <- function(cell_type_label, group1, group2) {
     log_step(STEP, STEP_NAME, 30, sprintf("DEG: %s in %s vs %s...", cell_type_label, group1, group2))
     cells <- WhichCells(seurat, expression = cell_type == cell_type_label)
@@ -49,8 +66,23 @@ tryCatch({
     save_csv(deg, pid, sprintf("08_deg_%s_%s_vs_%s.csv",
              gsub(" ", "_", cell_type_label), group2, group1))
 
+    # Enrichment gene list: drop housekeeping/ribo/mt + cap at top-N by |logFC|.
+    # On 5-10k DEGs, KEGG returns hundreds of "significant" pathways dominated
+    # by the largest term sizes — capping focuses on the biology the user
+    # actually wants to see. Keeps DEG CSV unchanged.
+    deg_for_enrich <- deg[!is_housekeeping(rownames(deg)), , drop = FALSE]
+    n_filtered <- nrow(deg) - nrow(deg_for_enrich)
+    top_for_enrich <- params$top_for_enrichment %||% 500
+    if (nrow(deg_for_enrich) > top_for_enrich) {
+      ord <- order(abs(deg_for_enrich$avg_log2FC), decreasing = TRUE)
+      deg_for_enrich <- deg_for_enrich[ord[seq_len(top_for_enrich)], , drop = FALSE]
+    }
+    log_step(STEP, STEP_NAME, 35, sprintf(
+      "%s: enrichment input = %d genes (dropped %d housekeeping; capped at top |logFC|).",
+      cell_type_label, nrow(deg_for_enrich), n_filtered))
+
     # GO enrichment
-    gene_ids <- bitr(rownames(deg), fromType = "SYMBOL", toType = "ENTREZID",
+    gene_ids <- bitr(rownames(deg_for_enrich), fromType = "SYMBOL", toType = "ENTREZID",
                      OrgDb = orgdb, drop = TRUE)$ENTREZID
     if (length(gene_ids) < 5) return(NULL)
 
