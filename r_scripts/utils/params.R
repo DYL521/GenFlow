@@ -48,5 +48,11 @@ load_params <- function(raw) {
     s_df <- defaults$grouping$samples
     defaults$grouping$samples <- lapply(seq_len(nrow(s_df)), function(i) as.list(s_df[i, ]))
   }
+  # Same fix for annotation_overrides (consumed by 06b_apply_overrides.R).
+  if (!is.null(defaults$annotation_overrides) &&
+      is.data.frame(defaults$annotation_overrides)) {
+    o_df <- defaults$annotation_overrides
+    defaults$annotation_overrides <- lapply(seq_len(nrow(o_df)), function(i) as.list(o_df[i, ]))
+  }
   defaults
 }

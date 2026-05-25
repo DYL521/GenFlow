@@ -19,10 +19,25 @@ format:
     toc: true
     toc-location: left
     toc-title: "目录"
+    toc-depth: 3
+    toc-expand: true
+    # H2 section numbering — pairs with the 一/二/三/四/五 prefixes in
+    # section titles for visual grouping in the TOC sidebar.
     number-sections: false
     fig-width: 8
     fig-height: 6
     lang: zh
+    # Click-to-zoom lightbox JS for every figure.
+    include-after-body: lightbox.html
+crossref:
+  fig-title: "图"
+  tbl-title: "表"
+  fig-prefix: "图"
+  tbl-prefix: "表"
+  title-delim: " ·"
+bibliography: genflow_refs.bib
+csl: https://www.zotero.org/styles/nature  # 默认 Nature 风格; 投其它刊时换 .csl 文件即可
+link-citations: true
   typst:
     papersize: a4
     toc: true
@@ -52,6 +67,12 @@ stats <- load_stats()
   <span class="meta-badge">📅 `r format(Sys.Date(), '%Y-%m-%d')`</span>
 </div>
 
+```{r}
+#| echo: false
+#| output: asis
+render_run_summary()
+```
+
 ---
 
 {{< include sections/01_overview.qmd >}}
@@ -71,3 +92,13 @@ stats <- load_stats()
 {{< include sections/08_lsec_subtype.qmd >}}
 
 {{< include sections/09_mac_subtype.qmd >}}
+
+{{< include sections/99_glossary.qmd >}}
+
+```{r}
+#| echo: false
+#| output: asis
+# Render the parameter appendix last — by this point every section has
+# called method_box() and cached its params via .GENFLOW_PARAMS_CACHE.
+render_params_appendix()
+```

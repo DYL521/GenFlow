@@ -1,5 +1,5 @@
 suppressPackageStartupMessages({
-  library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
+  library(Seurat); library(ggplot2); library(patchwork); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R")
@@ -60,8 +60,30 @@ tryCatch({
   p_grp  <- DimPlot(sub, group.by = "group", reduction = "umap") + ggtitle("By Group")
   save_plot(p_umap | p_grp, pid, "10_lsec_subtype_umap", width = 14, height = 6)
 
+  # On small cell pools (a few hundred), default min.pct=0.25 + logfc=0.25
+  # routinely returns 0 markers. Try a fall-back relaxed pass before giving
+  # up so the report has SOMETHING actionable.
   markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.25,
                             logfc.threshold = 0.25, verbose = FALSE)
+  if (nrow(markers) == 0) {
+    log_step(STEP, STEP_NAME, 80,
+      "No markers at default thresholds — retrying with min.pct=0.1, logfc=0.1...")
+    markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.1,
+                              logfc.threshold = 0.1, verbose = FALSE)
+  }
+  if (nrow(markers) == 0) {
+    # Still empty — emit a placeholder explaining why.
+    skip_note <- list(
+      reason = sprintf("LSEC 亚群细胞数过少 (%d 个), 即使放宽阈值也找不到统计显著的标志基因",
+                       ncol(sub)),
+      n_cells = ncol(sub),
+      n_subtypes = length(unique(sub$lsec_subtype))
+    )
+    sk_tmp <- file.path(tempdir(), "10_lsec_subtype_markers_skipped.json")
+    writeLines(jsonlite::toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp)
+    oss_upload(sk_tmp, sprintf("projects/%s/results/10_lsec_subtype_markers_skipped.json", pid))
+    file.remove(sk_tmp)
+  }
   save_csv(markers, pid, "10_lsec_subtype_markers.csv")
 
   prop_df <- sub@meta.data %>%

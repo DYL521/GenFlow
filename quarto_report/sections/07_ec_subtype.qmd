@@ -1,8 +1,8 @@
-## 内皮细胞亚群分析 {#sec-ec-subtype}
+## 五、内皮细胞 (EC) 亚群分析 {#sec-ec-subtype}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(9,
   description = "对内皮细胞（EC）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
   param_labels = c(subtype_resolution = "聚类分辨率"),

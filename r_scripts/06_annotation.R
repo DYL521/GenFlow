@@ -105,6 +105,13 @@ tryCatch({
   # Per-cluster summary JSON consumed by AnnotationReview UI.
   # Frontend pulls this to show real cluster list (instead of MOCK_CLUSTERS),
   # lets the user rename/merge/skip, then writes back via PATCH /annotation.
+  # Three-tier confidence band so the UI can colour clusters by trust level:
+  #   high   ≥ 0.7   — green, auto-approve candidate
+  #   medium 0.3-0.7 — amber, worth a glance
+  #   low    < 0.3   — red,   already labelled "Unknown" by upstream logic
+  conf_band <- function(conf) {
+    if (conf >= 0.7) "high" else if (conf >= 0.3) "medium" else "low"
+  }
   cluster_summary <- lapply(cluster_ids, function(cl) {
     cells_in_cl <- WhichCells(seurat, idents = cl)
     top5 <- all_markers %>%
@@ -112,12 +119,14 @@ tryCatch({
       arrange(desc(avg_log2FC)) %>%
       head(5) %>%
       pull(gene)
+    conf <- unname(cluster_confidence[cl])
     list(
       id              = paste0("c", cl),
       cluster_id      = as.character(cl),
       cell_count      = length(cells_in_cl),
       suggested_type  = unname(cell_type_map[cl]),
-      confidence      = round(unname(cluster_confidence[cl]), 3),
+      confidence      = round(conf, 3),
+      confidence_band = conf_band(conf),
       top_markers     = as.character(top5),
       status          = "unreviewed"
     )

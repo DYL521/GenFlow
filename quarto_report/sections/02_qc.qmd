@@ -1,8 +1,8 @@
-## 数据质控与处理 {#sec-qc}
+## 二、数据质控与处理 {#sec-qc}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(2,
   description = "使用 Seurat {sw$Seurat} 进行质量控制。基于每个细胞的检测基因数（nFeature_RNA）和线粒体基因比例（percent.mt）进行过滤，以去除低质量细胞和可能的空液滴。保留 nFeature_RNA ∈ [{p$min_genes}, {p$max_genes}]、线粒体比例 ≤ {p$mt_pct}% 的细胞。过滤后保留 {format(as.integer(st$cells_after), big.mark=',')} 个细胞（共 {format(as.integer(st$cells_before), big.mark=',')}，保留率 {st$retention_pct}%）。",
   param_labels = c(

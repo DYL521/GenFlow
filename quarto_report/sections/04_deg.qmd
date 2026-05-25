@@ -1,8 +1,8 @@
-## 差异表达分析 {#sec-deg}
+## 四、差异表达分析 {#sec-deg}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(8,
   description = "基于细胞类型注释结果，对内皮细胞（EC）和巨噬细胞（Macrophage）进行差异基因分析（Wilcoxon 检验，log2FC > 0.25，adjusted p < 0.05）。",
   param_labels = c(

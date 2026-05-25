@@ -96,26 +96,100 @@ tryCatch({
     save_plot(p_count, pid, "07_cellchat_compare_count", width = 8, height = 5)
   }, error = function(e) message("compareInteractions plot skipped: ", conditionMessage(e)))
 
+  # netVisual_diffInteraction draws via the active graphics device and
+  # opens a default `Rplots.pdf` in getwd() if none is set — that file
+  # often isn't writable in the worker container, so the call throws
+  # "cannot open file 'Rplots.pdf'". Pre-open a real PDF device in
+  # tempdir, render into it, then save_plot snapshots the result.
   tryCatch({
-    p_diff <- netVisual_diffInteraction(cc_merged, weight.scale = TRUE)
-    save_plot(p_diff, pid, "07_cellchat_diff_network", width = 10, height = 8)
+    rp_tmp <- file.path(tempdir(), "diffnet_render.pdf")
+    pdf(rp_tmp, width = 10, height = 8); on.exit(try(dev.off(), silent = TRUE), add = TRUE)
+    netVisual_diffInteraction(cc_merged, weight.scale = TRUE)
+    dev.off()
+    # Copy + register as a step output so the report picks it up.
+    oss_upload(rp_tmp, sprintf("projects/%s/figures/07_cellchat_diff_network.pdf", pid))
+    # Also render PNG for the HTML report
+    png_tmp <- sub("\\.pdf$", ".png", rp_tmp)
+    png(png_tmp, width = 1000, height = 800); netVisual_diffInteraction(cc_merged, weight.scale = TRUE); dev.off()
+    oss_upload(png_tmp, sprintf("projects/%s/figures/07_cellchat_diff_network.png", pid))
   }, error = function(e) message("diffInteraction plot skipped: ", conditionMessage(e)))
 
+  # netVisual_bubble with all pairs becomes unreadable on real data: 18 cell
+  # types × dozens of LR pairs collide into a grid where labels overlap.
+  # Strategy:
+  #   1) Render a "focused" bubble keeping only the top-N most significant LR
+  #      pairs across both conditions (default 30) — the headline figure
+  #      embedded in the report body.
+  #   2) Render a "full" bubble with all pairs at higher resolution for users
+  #      who want to inspect everything — linked from the report appendix.
   tryCatch({
-    p_bubble <- netVisual_bubble(cc_merged, comparison = c(1, 2),
-                                 angle.x = 45, remove.isolate = FALSE)
-    save_plot(p_bubble, pid, "07_cellchat_bubble", width = 14, height = 8)
-  }, error = function(e) message("bubble plot skipped: ", conditionMessage(e)))
+    p_bubble_full <- netVisual_bubble(cc_merged, comparison = c(1, 2),
+                                       angle.x = 45, remove.isolate = TRUE)
+    save_plot(p_bubble_full, pid, "07_cellchat_bubble_full", width = 26, height = 14)
+  }, error = function(e) message("bubble (full) skipped: ", conditionMessage(e)))
 
   tryCatch({
-    p_heat <- netAnalysis_signalingChanges_scatter(cc_merged, idents.use = NULL)
-    save_plot(p_heat, pid, "07_cellchat_pathway_scatter", width = 10, height = 8)
+    # Aggressive subset for the "headline" bubble so x-axis (source→target
+    # cell-type pairs) stays readable: pick top-N cell types by cell count
+    # and the top-K LR pairs by aggregated communication probability.
+    # With 18 cell types the full grid is 18×18=324 columns × 30 rows;
+    # 5×5=25 columns × 20 LR rows fits comfortably in a 14×9 figure.
+    lr_top <- tryCatch({
+      lr <- subsetCommunication(cc_merged)
+      if (is.data.frame(lr) && nrow(lr) > 0) {
+        ag <- aggregate(prob ~ interaction_name, data = lr, sum)
+        head(ag[order(-ag$prob), "interaction_name"], 20)
+      } else character(0)
+    }, error = function(e) character(0))
+
+    # Top cell types by cell count in the merged object.
+    cell_counts <- table(cc_merged@idents$joint)
+    top_ct <- names(sort(cell_counts, decreasing = TRUE))
+    # Drop synthetic "Unknown" / "Drop" from the focused view.
+    top_ct <- top_ct[!top_ct %in% c("Unknown", "Drop")]
+    top_ct <- head(top_ct, 5)
+
+    args <- list(object = cc_merged, comparison = c(1, 2),
+                 angle.x = 45, remove.isolate = TRUE,
+                 sources.use = top_ct, targets.use = top_ct)
+    if (length(lr_top) > 0) {
+      args$pairLR.use <- data.frame(interaction_name = lr_top)
+    }
+    p_bubble <- do.call(netVisual_bubble, args)
+    save_plot(p_bubble, pid, "07_cellchat_bubble", width = 14, height = 9)
+  }, error = function(e) message("bubble plot skipped: ", conditionMessage(e)))
+
+  # netAnalysis_signalingChanges_scatter requires a specific cell type
+  # for `idents.use`; NULL errors with "argument is of length zero".
+  # Pick the most abundant cell type in the merged object (typically the
+  # most biologically informative).
+  tryCatch({
+    cell_types <- levels(cc_merged@idents$joint)
+    if (length(cell_types) > 0) {
+      # Prefer Macrophage / EC / LSEC if present (biologically central to
+      # cirrhosis), otherwise the first available cell type.
+      preferred <- c("Macrophage", "EC", "LSEC", "T_cell")
+      pick <- preferred[preferred %in% cell_types][1]
+      if (is.na(pick)) pick <- cell_types[1]
+      p_heat <- netAnalysis_signalingChanges_scatter(cc_merged, idents.use = pick)
+      save_plot(p_heat, pid, "07_cellchat_pathway_scatter", width = 10, height = 8)
+    }
   }, error = function(e) message("pathway scatter skipped: ", conditionMessage(e)))
 
   tryCatch({
     pathway_df <- as.data.frame(cc_merged@net[[1]]$count)
     save_csv(pathway_df, pid, "07_cellchat_pathways.csv")
   }, error = function(e) message("pathway CSV skipped: ", conditionMessage(e)))
+
+  # Per-condition LR-pair list — Result page summary endpoint counts the
+  # rows to surface "LR pairs" KPI. Concatenate ctrl + disease into one
+  # long table tagged by condition.
+  tryCatch({
+    lr_ctrl <- subsetCommunication(cc_ctrl); lr_ctrl$condition <- ctrl_grp
+    lr_dis  <- subsetCommunication(cc_dis);  lr_dis$condition  <- dis_grp
+    lr_all  <- rbind(lr_ctrl, lr_dis)
+    save_csv(lr_all, pid, "07_cellchat_lr_pairs.csv")
+  }, error = function(e) message("LR pair CSV skipped: ", conditionMessage(e)))
 
   # Save RDS for downstream
   tmp <- file.path(tempdir(), "07_cellchat.rds")

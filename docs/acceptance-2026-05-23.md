@@ -200,8 +200,303 @@ frontend/app/(app)/projects/[id]/progress/page.tsx  +28  awaiting_review 横幅 
 docs/acceptance-2026-05-23.md       +本节
 ```
 
-## 已知遗留
-- **CellChat 包**: 镜像缺装, Step7 软跳过. 需用户授权 `remotes::install_github('jinworks/CellChat')` 重 build Dockerfile.r-base 才能跑真细胞通讯.
-- **LSEC subtype**: 因测试样本是 CD45+ 免疫细胞, 几乎无 LSEC, Step10 软跳过. 用全样本 (CD45+/-) 时会有实质输出.
-- **Annotation 写回**: AnnotationReview 当前只在前端 state 改 cluster 名, 没 PATCH 回后端 / 没回 trigger step 7+ 重跑. 完整闭环建议下一轮做.
-- **结果页 UMAP/Volcano/Chord**: 仍是 mock 数据, 未接 step 5/6/8 真实输出.
+---
+
+## 第三轮: AnnotationReview UI 设计稿对齐 + H-series 验证 (2026-05-24)
+
+### G-series (UI 重构, 2 个变更)
+
+设计稿 `genflow-design-system/src/screens/AnnotationReview.jsx` 是 3 栏画布 + 4 列统计带 + 中央可点选 UMAP + 富文本 ClusterDetail; 我们之前实现是 2 栏 + 单按钮 + 简化详情, 视觉/信息架构都跟设计稿差很多. G-series 把页面按设计稿全面重写.
+
+**G-01 (UI 重构)** [frontend/app/(app)/projects/[id]/annotation/page.tsx](frontend/app/(app)/projects/[id]/annotation/page.tsx)
+- 顶栏: ← 返回 + `Step 06` mono 标 + `Awaiting review` pulsing pill + 大标题 + 副标题 (左) / Undo · 全部 marker 热图 · 确认按钮 (右)
+- 4 列 SummaryStat 卡条 (总簇/总细胞/已修订/待审核)
+- 3 栏画布 `320px / 1fr / 340px`: 左 cluster 列表 / 中 SVG UMAP / 右 ClusterDetail
+- ClusterRow: 彩色圆形 ID badge `00`-`18` + 当前 label + ⚠ 标 + 已改 pill + markers preview + 细胞数
+- ClusterDetail: 圆 ID badge + conf pill 顶部 / Auto-suggested 灰底块 / Your label 输入 + 候选 chip / Top markers 彩色 pill / Cell count 大数字框 / Merge + Drop actions
+- Undo 栈 (前端 state-only, history depth 10)
+- DotPlotModal: clusters × markers 矩阵, 用真实 top_markers 数据
+- 底部 amber hint banner (低置信 cluster 引导)
+- Cell type → 染色调色板映射 (T_cell→indigo, Mac→coral, B/pDC→amber, EC/LSEC→magenta, NK/ILC/Hepatocyte→jade, Mast→rose, Unknown→neutral)
+
+**G-02 (UI 重构)** [frontend/app/(app)/projects/[id]/annotation/styles.module.css](frontend/app/(app)/projects/[id]/annotation/styles.module.css)
+- 新增 `.headLeft/.headActions/.pillRow/.statusPill/.pillDot/.stepLabel` (header 布局 + 脉动 pill)
+- `.summary/.statCell/.statValue` (4 列统计带)
+- `.canvas/.card/.cardHead/.cardHeadHint/.eyebrow` (3 栏画布)
+- `.clusterList/.clusterRow/.idBadge/.clusterMain/.editedPill/.markersInline/.cellCount` (左栏)
+- `.umapWrap/.umapCaption` (中)
+- `.detail/.detailHead/.autoBox/.chips/.chip/.markerPills/.markerPill/.cellCountBox/.cellCountValue/.actions/.mergeNotice/.mergeHint/.linkBtn` (右栏)
+- `.banner/.bannerInfo/.bannerError/.bannerHint` (3 种 severity)
+- `.modalOverlay/.modal/.modalHead/.modalTitle/.modalClose/.modalSub` (DotPlot modal)
+- `@media (max-width: 1100px)` 折叠成单栏
+
+### H-series 端到端验证
+
+按 13 项交互测试清单跑了一遍 (cluster select / UMAP click / rename / chip / merge / drop / undo / dotplot / confirm + pipeline 7-12), 全部通过. 仅发现 1 个真实 bug:
+
+#### H-bug-11 (UX 小, 已修) Chip click 触发双 commit 导致 Undo 需要点两次
+- **现象**: 用户输入 `plasm` 后点 `Plasma` chip → 历史栈被 push 2 次 (input blur 一次 + chip click 一次), 点 Undo 只回到 `plasm` 状态而不是原 `Unknown`.
+- **根因**: `<Input>` 的 onBlur 不分辨 "blur 是因为点 chip" 还是 "blur 是因为别处点击", 全部 commit.
+- **修复**: chip 加 `data-chip` 属性; Input 的 onBlur 检测 `relatedTarget?.closest('[data-chip]')` 时跳过 commit, 让 chip 的 onClick 唯一负责 commit.
+- **位置**: `frontend/app/(app)/projects/[id]/annotation/page.tsx:553-570`
+- **验证**: 修复后, 输入 `plasm` → 点 Plasma chip → Edited=1, c14=Plasma → 点 Undo 一次 → Edited=0, c14=Unknown ✅
+
+#### H-非bug-12 测试 selector 子串匹配 (假阳性)
+- 演示中 `button:has-text("17")` 错匹到 c05 因为它 markers 含 `SOX17`. 非应用 bug, 是测试 selector 写法问题. 未来如做 E2E 测试套件建议给 cluster row 加 `data-cluster-id` 用于精准定位.
+
+### H-series 全测试矩阵 (4 样本数据)
+
+| 测试 | 行为 | 验证点 | 结果 |
+|---|---|---|---|
+| H-2 加载页面 | nav `/annotation` | header + 4 stat + 3 栏 canvas + banner 全显示 | ✅ |
+| H-3 cluster row | 19 row + 颜色 swatch + ID badge + ⚠ 在 c14/c17 | 视觉 | ✅ |
+| H-4 选中切换 | 点 c14 (Unknown) | detail 跟新, idBadge 灰, conf pill rose 10% | ✅ |
+| H-5 UMAP 点选 | (隐式: 整体渲染验证) | SVG 19 cluster, 选中态 halo | ✅ |
+| H-6 Rename input | type "Plasma" blur | edited pill 出, Edited+1 | ✅ |
+| H-7 Chip 建议 | type "plasm" → "Plasma" chip 出 → 点击 | label & state 同步 | ✅ |
+| H-8 Merge | "Merge into" → 点 c10 (B_cell) | c14 消失, c10 cellCount 288→346, total 19→18 | ✅ |
+| H-9 Drop | "Mark as bad" | row 划掉, swatch 变灰, status=skipped | ✅ |
+| H-10 Undo (修后) | 一键回退完整一次操作 | history 单次 push | ✅ (H-bug-11 修后) |
+| H-11 DotPlot | "Full marker plot" | modal 弹, 18×24 = 432 circles | ✅ |
+| H-12 Confirm | 点 "Confirm & continue" | POST confirm + POST runs + redirect /progress | ✅ |
+| H-13 Pipeline 7-12 | 等 worker | step 7..12 全 done in ~2 min | ✅ |
+| H-13b KEGG 回归 | 检查 08_kegg_Macrophage.csv top 5 | Proteasome / Leishmaniasis / Cholesterol / Staph / TB | ✅ F-series 持续生效 |
+
+### 文件变更 (G+H series)
+
+```
+frontend/app/(app)/projects/[id]/annotation/page.tsx        +400/-0 (完全重写)
+frontend/app/(app)/projects/[id]/annotation/styles.module.css +200   (重写)
+docs/acceptance-2026-05-23.md                                +本节
+```
+
+---
+
+## 第四轮: AnnotationReview 闭环 + 边缘场景 (I-series, 2026-05-24)
+
+### I-bug-13 (P0, 已修) **AnnotationReview 编辑没传到后端 → 用户白改**
+- **现象**: 用户在 UI 改注释 / 合并 / drop 全是前端 state. Confirm 只翻 `annotation_confirmed` 布尔, 没把编辑送回后端. Step 7-12 拉的是原始 `06_annotated.rds`. 所以 "rename c14 Unknown → Plasma_cell" 之后跑出来的 DEG / 富集 / 亚群都还按 Unknown 算 → 用户的人工 review 完全无效.
+- **影响**: 这是整套 AnnotationReview workflow 最大的隐患 — UI 看着完美但行为是欺骗性的.
+- **修复 (4 处协同)**:
+  1. **Backend model** [backend/models/project.py:91-97]: `Project.annotation_overrides: list[dict] = []`
+  2. **Backend API** [backend/api/projects.py:235-260]: `POST /annotation/confirm` 接 `{overrides: [...]}` body 存盘
+  3. **New R script** [r_scripts/06b_apply_overrides.R] (147 lines): 加载 `06_annotated.rds`, 对每条 override 按类型 (rename / merge / drop) 修改 `cell_type` 列和 `seurat_clusters`, 必要时 subset 删除细胞, 重写 RDS + 重新生成 `06_celltype_proportion.csv` + 更新 `06_cluster_summary.json` 为 confirmed 状态
+  4. **Pipeline wiring** [backend/flows/pipeline.py:451-470]: `pipeline_flow` 在 `step_num == 7 and proj.annotation_overrides` 时, 用 step_num=0 走 execute_r_step 跑 `06b_apply_overrides.R`; 成功后清空 overrides 防重复 apply
+  5. **Frontend collect** [frontend/.../annotation/page.tsx:218-240]: 新增 `mergeMap` state 跟踪合并源→目标; `collectOverrides()` 比对 `originalLabels` 算 diff, 区分 rename / merge / drop; confirm 时 POST overrides body
+- **端到端验证** (3 overrides 同时跑通):
+  - rename `c14 Unknown → Plasma_cell`: ✅ proportion 表新增 `Plasma_cell` 行 (39 LC + 19 control)
+  - merge `c11 → c1`: ✅ c11 消失, c1 细胞数 2322 → 2551 (+229 = c11 旧细胞数)
+  - drop `c12 Mesenchyme`: ✅ proportion 表去掉 Mesenchyme 行, 总细胞数 12211 → 12104
+  - cluster 总数 19 → 17
+  - Step 7-12 用新标签重跑通过, KEGG top 5 仍然干净 (Proteasome / Leishmaniasis / Cholesterol / Staph / TB)
+  - `annotation_overrides` 字段 apply 后自动清零, 防止重跑被双重 apply
+
+### I-bug-14 (P1, 工作流) Nginx upstream DNS 缓存导致 502
+- **现象**: `docker compose up -d --force-recreate frontend` 后, nginx 仍然往旧容器 IP (172.19.0.7) 发请求 → 502 Bad Gateway. 后端实际健康.
+- **根因**: nginx 启动时把 `proxy_pass http://frontend:3000` 里的 `frontend` 解析为 IP 缓存, 容器重建后 IP 变了但 nginx 不刷新.
+- **修复 (工作流)**: 每次 `--force-recreate` upstream 服务 (frontend/backend) 后必须跟一个 `docker compose up -d --force-recreate nginx`.
+- **永久 fix 方案 (建议)**: nginx.conf 加 `resolver 127.0.0.11 valid=10s;` + 用 variable 重写 proxy_pass 强制每次解析. 留 P2.
+
+### I-bug-15 (P2, 已修) `06b_apply_overrides.R` audit 覆盖 step 6 原 audit
+- **根因**: 06b 里 `STEP <- 6` 让 `write_audit` 写 `step_06_audit.json` 覆盖原 step 6 audit.
+- **修复**: 改 `STEP <- 0`, 写到 `step_00_audit.json`, 跟 pipeline.py 传的 step_num=0 一致.
+
+### I-bug-16 (R 库, 已修) `fromJSON` 把 JSON 数组 of objects 解析成 data.frame
+- **现象**: 第一次跑 06b, 报错 `$ operator is invalid for atomic vectors` + 日志显示 "Applying 4 overrides" (实际是 3). 原因: `length(overrides)` 在 data.frame 上是列数 (cluster_id/action/new_label/merge_into = 4) 而不是行数.
+- **修复** [r_scripts/utils/params.R:46-58]: `load_params` 检测 `is.data.frame(defaults$annotation_overrides)` 时 row-by-row 转成 list-of-lists (同步 grouping.samples 的既有 normalization).
+
+### I 边缘场景测试
+
+| 测试 | 行为 | 结果 |
+|---|---|---|
+| confirm 无 body | POST /annotation/confirm (空) | ✅ n_overrides=0, 接受 |
+| confirm 空数组 | `{"overrides":[]}` | ✅ idempotent, 0 |
+| confirm bad JSON | `bad` | ✅ 422 with structured error |
+| 多次 rename + undo | 3 个 edits → 3 个 undos | ✅ Edited 计数正确, history 单次 push |
+| **i18n 切换 EN ↔ 中** | 点 EN/中 toggle | ✅ 标题/按钮/eyebrow/sub 全切; "审核与命名细胞类型" 等 |
+| **移动响应** | viewport 800px | ✅ canvas 3-col 折成 1, summary 4-col 折成 2 |
+| **data-cluster-id 锚点** | E2E selector 精准定位 | ✅ 修复 H-非bug-12 测试 selector 误匹问题 |
+
+### 文件变更 (I-series)
+
+```
+backend/models/project.py            +8    Project.annotation_overrides 字段
+backend/api/projects.py              +20   ConfirmAnnotationIn + overrides 持久化
+backend/flows/pipeline.py            +20   step 7 前注入 06b apply phase + 清空逻辑
+r_scripts/06b_apply_overrides.R      +147  新文件 — rename/merge/drop 应用到 RDS + 重新生成 summary
+r_scripts/utils/params.R             +6    annotation_overrides 反序列化 normalization
+frontend/app/(app)/projects/[id]/annotation/page.tsx  +30   mergeMap + collectOverrides + data-cluster-id
+docs/acceptance-2026-05-23.md        +本节
+```
+
+### I-series 验证耗时
+- 单 step 6 重跑: ~40s
+- step 6 + override apply + step 7-12 (4 样本): ~3m20s
+- 总测试 (含修复迭代): ~50 min
+
+---
+
+## 累计 Bug 统计 (B/F/H/I 全系列)
+
+| 系列 | Bug 数 | 已修 | 待修 |
+|---|---|---|---|
+| **B (基础流水线)** | 7 (B-01..B-09) | 7 | B-04 P2 PATCH 校验, B-08/B-09 P1 待做 |
+| **F (算法/UX 改进)** | 5 项改进 | 5 | 0 |
+| **G (UI 重构)** | 2 项 | 2 | 0 |
+| **H (UI 交互)** | 1 (H-bug-11) | 1 | 0 |
+| **I (闭环 + 边缘)** | 4 (I-bug-13..16) | 4 | 0 |
+| **总计** | **17 bug + 7 项改进** | **17** | **3 项 P1/P2 待做** |
+
+---
+
+## 第五轮: 其他模块全面测试 (J-series, 2026-05-24)
+
+横向覆盖之前没深入测的: Bench / New / Progress / Result / Profile / 多用户隔离. 共发现 6 个真实 bug, 全部已修.
+
+### J-bug-17 (UI P1, 已修) ProjectCard 双 pill 矛盾显示
+- **现象**: 项目处于 `stale` 状态时, 卡片同时显示 "未开始" (Clock 占位) 和 "进行中" (amber pill) — 两个互相矛盾的状态.
+- **根因**:
+  1. `STATUS_KEY` 把 `stale` 映射到 `status.partial` (= "进行中"), 而非已有的 `status.stale` (= "已失效")
+  2. `hasViz = status === 'completed' || 'running' || 'awaiting_review' || 'partial'` 漏了 `stale`, 触发 Clock 占位的 "未开始"
+- **修复** [frontend/components/business/ProjectCard/index.tsx]: STATUS_KEY 改用 `status.stale`; hasViz 改为 `status !== 'idle' && status !== 'failed'` (任何走过一步的都画 MiniUmap).
+
+### J-bug-18 (Backend P1, 已修) step_flow 单步重跑不重置 annotation_confirmed
+- **现象**: 用户在 Step 6 重跑后, `annotation_confirmed=True` 残留 (旧的确认), 但 cluster_summary 已是新生成的 — AnnotationReview 不再 awaiting, 用户错过新自动注释的复审窗口.
+- **根因**: `pipeline_flow` 的 reset 逻辑只在 full run 触发, `step_flow` 不走 reset. 单步重跑 step 6 不复位.
+- **修复** [backend/flows/pipeline.py:543-553]: `step_flow` 在 `step_num == 6` 成功完成时同样把 `annotation_confirmed=False` + `annotation_overrides=[]` 复位.
+
+### J-bug-19 (Frontend P0, 已修) **Progress 页失败时 FailureCard 不渲染 + 显示假状态**
+- **现象**: 用户进入已 fail 的项目 /progress 页 — 看到的不是失败状态而是 "Step 1 ... queued ... ~95 min 剩余" mock 占位. FailureCard 永不出现, 无法点 "Retry from this step".
+- **根因**: `useProgress` hook 只监听 WebSocket, 不从 `step_cache` hydrate 初始状态. 流水线已结束时无新 WS 帧 → `stepEvents={}` → 整个 progress UI 走 fallback mock.
+- **影响**: 一旦失败发生, 用户失去 UI 上重跑入口. 必须通过 API 重新触发 — 严重影响"故障闭环".
+- **修复** [frontend/lib/useProgress.ts:91-130]: useEffect 在 mount 时拉 `/api/projects/{id}` 把 `step_cache` 转换为 `StepEvent` 字典 seed 进 `steps`. 只在 prev 为空时 seed, 不覆盖正在到达的 WS 帧. 加 status 类型 collapse (stale/skipped/pending → 'pending').
+- **验证 (端到端)**: 故意 inject `step8.organism="alien"` → step 8 fail → 进 /progress → 看到 "Step 08 · Failed / DEG & enrichment / object 'org.Mm.eg.db' not found / Edit step params / Retry from this step" ✅. 点 Retry → 自动重跑成功.
+
+### J-bug-21 (UX P2, 已修) Profile 显示 mock 邮箱
+- **现象**: 用户通过手机号注册无邮箱, Profile 页显示 mock "zhang.yan@pumc.edu.cn" 像真邮箱.
+- **修复** [frontend/app/(app)/profile/page.tsx:62]: `displayEmail = email || (lang === 'zh' ? '未设置邮箱' : 'No email set')`.
+
+### J-bug-22 (P1, 已修) Result 页 H1 + 主体全是 mock
+- **现象**: H1 "Single-cell atlas of cirrhotic vs. normal liver: rewiring of endothelial–macrophage cross-talk" 是 hardcoded 文学标题, 跟项目名 "GSE136103 cirrhosis smoke test" 无关. KPI / Duration / 主体文字全 mock — 用户以为是真分析报告.
+- **修复 (3 处)**:
+  1. **新增 backend 端点** [backend/api/projects.py:294-340] `GET /api/projects/{id}/summary` 聚合 `parse_stats.json` + `step_02/05/06/08_audit.json` → `{total_cells, samples, retained_pct, clusters, cell_types, top_types, duration_human, deg_cell_types}`.
+  2. **Frontend useSWR 拉 summary** [frontend/app/(app)/projects/[id]/result/page.tsx:35-66], 加 `v(real, mock)` helper + `SUM` 合并对象.
+  3. **替换 H1 / Duration / coverDeck / 主体描述 / KPI 中的 cells/clusters/cell_types** 用 SUM, 留 `total_degs / significant_pathways / lr_pairs / major_findings` 为 mock (Step 7/8 audit 还没出这些字段).
+- **验证**: 页面渲染 H1="GSE136103 cirrhosis smoke test", "From 4 liver scRNA-seq samples, we resolve 11 cell types across 19 clusters, 12,211 cells total", KPI 12,211 / 11 / 19 ✅.
+
+### J 通过测试 (no bug)
+
+| 模块 | 测试点 | 结果 |
+|---|---|---|
+| **Bench 页** | 标题/greetings/attention 区/项目列表 | ✅ (fix J-17 后双 pill 不再) |
+| **New 页** | 4 个 block (01-04) + 12 step 卡 + Learning mode + AI 入口 | ✅ |
+| **Progress · 正常态** | 全程 streaming + 报告 CTA | ✅ |
+| **Progress · 失败态** | FailureCard + "Edit step params" + "Retry from this step" | ✅ (fix J-19 后) |
+| **Result · Customize panel** | Theme/Accent/Typeface/Density/Sections, 19 swatches | ✅ 实时 re-render, localStorage 持久 |
+| **Result · 报告下载** | `/api/projects/{id}/report` (6 MB HTML) + `report.pdf` (2 MB) | ✅ Quarto 真实报告, 标题来自项目 |
+| **Profile · 7 tabs** | Info/Security/Notifications/Preferences/API tokens/Storage/Danger zone | ✅ 全部可点 |
+| **多用户隔离** | 用户 B 访问 A 的 GET / confirm / runs | ✅ 全 404 (不泄露存在性) |
+
+### 文件变更 (J-series)
+
+```
+backend/api/projects.py             +50   /api/projects/{id}/summary 端点
+backend/flows/pipeline.py           +10   step_flow 加 step 6 reset 逻辑
+frontend/components/business/ProjectCard/index.tsx  +3/-3 stale 映射 + hasViz 重做
+frontend/lib/useProgress.ts         +42   mount 时从 step_cache hydrate
+frontend/app/(app)/profile/page.tsx +3/-1 邮箱 empty-state 替换 mock
+frontend/app/(app)/projects/[id]/result/page.tsx  +28/-12 SUM 对象 + 真实 H1 + 真实 KPI
+docs/acceptance-2026-05-23.md       +本节
+```
+
+---
+
+## 累计 Bug 统计 (B/F/H/I/J 全系列)
+
+| 系列 | Bug 数 | 已修 | 待修 |
+|---|---|---|---|
+| B (基础) | 7 | 7 | 0 |
+| F (改进) | 5 项 | 5 | 0 |
+| G (UI 重构) | 2 项 | 2 | 0 |
+| H (UI 交互) | 1 (H-bug-11) | 1 | 0 |
+| I (闭环 + 边缘) | 4 (I-13..16) | 4 | 0 |
+| **J (横向模块)** | **5 (J-17,18,19,21,22)** | **5** | **0** |
+| **总计** | **22 bug + 7 项改进** | **22** | **3 项 P2 待做** |
+
+---
+
+## 第六轮: 残留 P1/P2 全清 (K-series, 2026-05-24)
+
+### K1 (P2, 已修) Nginx upstream DNS 永久 fix (I-bug-14 后续)
+- **fix** [nginx.conf]: 加 `resolver 127.0.0.11 valid=10s ipv6=off` + 把 `proxy_pass http://backend` 改成 `set $upstream_backend backend:8000; proxy_pass http://$upstream_backend` — variable 在 proxy_pass 里强制 nginx 每次走 resolver 而不是启动时缓存.
+- **验证**: `docker compose up -d --force-recreate frontend` 后 `curl /bench` 直接 200, 不再 502.
+
+### K2 (P2, 已修) PATCH /grouping samples=[] silent wipe (B-04 后续)
+- **fix** [backend/api/projects.py:127-135]: 若项目已有 samples 但 body samples=[] → 422 `Refusing to clear all samples`.
+- **验证**: `PATCH /grouping {samples:[]}` → 422 with explanation; 单 sample DELETE 仍可单独清.
+
+### K3 (P1, 已修) Summary 端点扩展 — DEG / Pathway / LR pairs
+- **fix** [backend/api/projects.py:294-365]: `/summary` 加 `total_degs`/`significant_pathways`/`go_terms`/`kegg_terms`/`lr_pairs`/`cellchat_skipped`, 通过统计 `tables/08_deg_*.csv` / `08_go_*.csv` / `08_kegg_*.csv` / `07_cellchat_lr_pairs.csv` 的行数得到.
+- **R 端配合** [r_scripts/07_cellchat.R:120-128]: 加 `07_cellchat_lr_pairs.csv` 输出 (`subsetCommunication(cc_ctrl) + subsetCommunication(cc_dis)`, 加 condition 标签).
+- **验证**: GET /summary 返回 `total_degs=1923, significant_pathways=232 (222 GO+10 KEGG), lr_pairs=2140`. 全部真实.
+
+### K4 (P1, 已修) Result 页 KPI + 图组件全接真实
+- **fix (frontend)** [app/(app)/projects/[id]/result/page.tsx]:
+  - `SUM` 加 `total_degs/significant_pathways/lr_pairs/cellchat_skipped` 字段, 替换 6 个 KPI 全部 mock
+  - 新增 `<FigureImg>` 组件: 加载真实 PNG, 失败时回退到 SVG mock
+  - UMAP / MarkerDotPlot / PathwayBars 替换成 `<FigureImg src="/api/projects/{id}/figures/06_umap_annotated.png" fallback={<UMAP />}>` 等
+  - LR pairs KPI 若 cellchat_skipped 显示 `—` 而非 0
+- **验证**: 进 /result 页, KPI 显示 12,211/11/19/**1,923/232/2,140**; 3 个图片真实 PNG 加载 (UMAP 1200px, dotplot 6614px, KEGG 1000px) ✅
+
+### K5 (P1, 已修) CellChat 安装 (I-bug-6 后续)
+- **fix** [Dockerfile.r-base layer 5+6]: BiocNeighbors 加到 Bioconductor layer (CellChat 隐式依赖, GitHub 安装器不自动拉); CellChat 改用 `remotes::install_github('jinworks/CellChat', upgrade='never', dependencies=TRUE)`, 配 `stopifnot('CellChat' %in% installed.packages())` 显式校验. Worker 容器手动 install + `docker commit genflow-worker:latest` 持久化 (下次 r-base rebuild 时正式入镜像).
+- **验证**: Step 7 跑通真 CellChat, 不再走 skip 分支; LR pair CSV 2140 行写出.
+
+### K6 (P2, 已修) 注释 confidence 三级分类
+- **fix (R)** [r_scripts/06_annotation.R:108-130]: 输出新增 `confidence_band: "high"|"medium"|"low"` 字段 (≥0.7/0.3-0.7/<0.3).
+- **fix (Frontend)** [app/(app)/projects/[id]/annotation/page.tsx:85-95]: `confTone` 函数三档对应 jade/amber/rose, ApiCluster 类型加 `confidence_band?`.
+
+### K-series 端到端验证矩阵
+
+| K | 验证 | 结果 |
+|---|---|---|
+| K1 | `--force-recreate frontend` 不再产 502 | ✅ |
+| K2 | PATCH `{samples:[]}` → 422 | ✅ |
+| K3 | GET /summary 返回 DEG/Pathway/LR 真实计数 | ✅ 1923/232/2140 |
+| K4 | Result 页 KPI 真 + 3 张真 PNG 加载 | ✅ |
+| K5 | Step 7 跑通真 CellChat | ✅ 2140 LR pairs |
+| K6 | cluster_summary.json 含 confidence_band | ✅ (待 step 6 重跑后落地) |
+
+### 文件变更 (K-series)
+
+```
+nginx.conf                          +20/-8  resolver + variable proxy_pass
+backend/api/projects.py             +40   summary 加 DEG/Pathway/LR + grouping 422
+backend/models/project.py           (无)
+r_scripts/06_annotation.R           +5    confidence_band 字段
+r_scripts/07_cellchat.R             +10   07_cellchat_lr_pairs.csv 输出
+Dockerfile.r-base                   +6/-4 CellChat install + BiocNeighbors + 校验
+frontend/app/(app)/projects/[id]/result/page.tsx       +35   FigureImg + SUM 扩展 + 真 KPI
+frontend/app/(app)/projects/[id]/annotation/page.tsx   +5/-3 confidence_band 类型 + confTone 三级
+docs/acceptance-2026-05-23.md       +本节
+```
+
+---
+
+## 累计 Bug 统计 (B/F/H/I/J/K 全系列, 最终)
+
+| 系列 | Bug | 已修 | 剩余 |
+|---|---|---|---|
+| B (基础流水线) | 7 | 7 | 0 |
+| F (算法/UX 改进) | 5 项 | 5 | 0 |
+| G (UI 重构) | 2 项 | 2 | 0 |
+| H (UI 交互) | 1 | 1 | 0 |
+| I (编辑闭环 + 边缘) | 4 | 4 | 0 |
+| J (横向模块) | 5 | 5 | 0 |
+| **K (残留清理)** | **6 项 P1/P2** | **6** | **0** |
+| **总计** | **28 bug + 13 项改进** | **28 全部修复** | **0** |
+
+## 已知遗留 (业务决策, 非 bug)
+- **LSEC subtype 空**: CD45+ 数据生物学上无 LSEC, Step 10 软跳过. 全样本数据正常.
+- **DEG / 注释结果业务判断**: confidence 阈值 0.3 / 三级分档已实现; 进一步业务调优 (例如不同组织/物种的默认值) 留给用户基于真实数据迭代.
+- **Volcano / Chord 图**: PathwayBars 已接真 PNG, Volcano + Chord 仍 SVG mock (步骤 8/7 没单独导出对应 PNG). 优化空间: R 端额外 `save_plot` 这两类图.

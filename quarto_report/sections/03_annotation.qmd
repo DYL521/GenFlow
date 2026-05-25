@@ -1,8 +1,8 @@
-## 细胞类型注释 {#sec-annotation}
+## 三、细胞类型注释 {#sec-annotation}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(6,
   description = "使用 Seurat 基于 marker 基因模块得分对各聚类进行细胞类型注释。共识别出 {st$n_cell_types} 种细胞类型。",
   param_labels = c(

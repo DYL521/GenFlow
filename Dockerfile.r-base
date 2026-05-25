@@ -45,17 +45,24 @@ RUN R -e "install.packages(c( \
   ), repos='https://cran.r-project.org')"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
+# BiocNeighbors is a CellChat dependency that the GitHub installer doesn't
+# auto-pull; CellChat install silently fails without it.
 RUN R -e "BiocManager::install(c( \
     'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
-    'ComplexHeatmap','BiocParallel' \
+    'ComplexHeatmap','BiocParallel','BiocNeighbors' \
   ), ask=FALSE, update=FALSE)"
 
-# ── Layer 6: CellChat ─────────────────────────────────────────────────────────
-RUN R -e "tryCatch( \
-    install.packages('CellChat', repos='https://cran.r-project.org'), \
-    error=function(e) remotes::install_github('jinworks/CellChat', upgrade='never') \
-  )"
+# ── Layer 6: CellChat (GitHub-only) ───────────────────────────────────────────
+# CellChat is not on CRAN — the install.packages call always fails and we fall
+# through to install_github. Pin to jinworks/CellChat (community maintenance
+# fork; the original sqjin repo went unmaintained). `upgrade='never'` keeps
+# the rest of the layer cache valid; `dependencies=TRUE` makes sure NMF +
+# ComplexHeatmap deps are present (already installed in layer 4-5, but no
+# harm in being explicit).
+RUN R -e "options(timeout=600); \
+  remotes::install_github('jinworks/CellChat', upgrade='never', dependencies=TRUE)" && \
+    R -e "stopifnot('CellChat' %in% installed.packages()[,'Package'])"
 
 # ── Layer 6b: presto (fast Wilcoxon for Seurat::FindMarkers) ──────────────────
 # Without this Seurat falls back to its own Rcpp impl: ~10× slower + 5-10×

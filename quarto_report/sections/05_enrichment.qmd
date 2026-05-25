@@ -1,8 +1,8 @@
-## 通路富集分析 {#sec-enrichment}
+## 四、通路富集分析 {#sec-enrichment}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(8,
   description = "使用 clusterProfiler 对差异基因进行 GO（BP）和 KEGG 通路富集分析。物种：{p$organism}，p 值阈值：{p$pvalue_cutoff}，q 值阈值：{p$qvalue_cutoff}。",
   param_labels = c(

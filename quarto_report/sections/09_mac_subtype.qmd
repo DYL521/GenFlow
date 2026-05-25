@@ -1,8 +1,8 @@
-## 巨噬细胞亚群分析 {#sec-mac-subtype}
+## 五、巨噬细胞 (Macrophage) 亚群分析 {#sec-mac-subtype}
 
 ```{r}
 #| echo: false
-#| results: asis
+#| output: asis
 method_box(11,
   description = "对巨噬细胞（Macrophage）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
   param_labels = c(subtype_resolution = "聚类分辨率"),

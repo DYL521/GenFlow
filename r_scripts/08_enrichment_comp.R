@@ -1,6 +1,6 @@
 suppressPackageStartupMessages({
   library(Seurat); library(clusterProfiler); library(ggplot2)
-  library(org.Hs.eg.db); library(dplyr)
+  library(org.Hs.eg.db); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R")
@@ -111,6 +111,21 @@ tryCatch({
       save_plot(p_kegg, pid, sprintf("08_kegg_%s", gsub(" ", "_", cell_type_label)),
                 width = 10, height = 8)
       save_csv(as.data.frame(ekegg), pid, sprintf("08_kegg_%s.csv", gsub(" ", "_", cell_type_label)))
+    } else {
+      # No significant KEGG hits — emit a placeholder so the report can show a
+      # meaningful "why missing" message instead of a generic 404.
+      reason <- if (length(gene_ids) < 20) {
+        sprintf("仅 %d 个 DEG 映射到 Entrez ID, 数据点不足以做 KEGG 富集", length(gene_ids))
+      } else {
+        sprintf("KEGG 富集未找到显著通路 (p < %.3f, %d 个输入基因)", pcut, length(gene_ids))
+      }
+      skip_note <- list(reason = reason, n_input_genes = length(gene_ids),
+                         cell_type = cell_type_label, comparison = sprintf("%s_vs_%s", group2, group1))
+      sk_tmp <- file.path(tempdir(), sprintf("08_kegg_%s_skipped.json", gsub(" ", "_", cell_type_label)))
+      writeLines(jsonlite::toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp)
+      oss_upload(sk_tmp, sprintf("projects/%s/results/08_kegg_%s_skipped.json",
+                                 pid, gsub(" ", "_", cell_type_label)))
+      file.remove(sk_tmp)
     }
   }
 
