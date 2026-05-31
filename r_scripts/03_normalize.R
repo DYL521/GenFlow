@@ -24,6 +24,7 @@ tryCatch({
                           variable.features.n = n_hvg, verbose = FALSE)
   } else {
     log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
+    seurat <- JoinLayers(seurat)
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
                             scale.factor = scale_factor, verbose = FALSE)
     seurat <- FindVariableFeatures(seurat, selection.method = "vst",

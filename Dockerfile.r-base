@@ -47,10 +47,13 @@ RUN R -e "install.packages(c( \
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
 # BiocNeighbors is a CellChat dependency that the GitHub installer doesn't
 # auto-pull; CellChat install silently fails without it.
+# glmGamPoi: SCTransform(vst.flavor='v2') needs it for the fast/memory-lean GLM
+# fit; without it Seurat falls back to the native impl which is ~10× slower and
+# OOM-kills on large (>50k cell) merges.
 RUN R -e "BiocManager::install(c( \
     'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
-    'ComplexHeatmap','BiocParallel','BiocNeighbors' \
+    'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi' \
   ), ask=FALSE, update=FALSE)"
 
 # ── Layer 6: CellChat (GitHub-only) ───────────────────────────────────────────

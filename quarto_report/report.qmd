@@ -38,11 +38,6 @@ crossref:
 bibliography: genflow_refs.bib
 csl: https://www.zotero.org/styles/nature  # 默认 Nature 风格; 投其它刊时换 .csl 文件即可
 link-citations: true
-  typst:
-    papersize: a4
-    toc: true
-    number-sections: true
-    lang: zh
 execute:
   echo: false
   warning: false

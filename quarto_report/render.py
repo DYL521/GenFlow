@@ -88,6 +88,11 @@ def render(args):
         if args.organism:
             params.append(f"organism:{args.organism}")
 
+        # HTML is the primary, self-contained deliverable and is required. PDF
+        # (typst) is best-effort: on large reports the Typst pass can fail or be
+        # OOM-killed with no usable stderr — that must not sink the whole report
+        # step when the HTML already rendered.
+        succeeded = []
         for fmt in formats:
             param_flags = []
             for p in params:
@@ -106,11 +111,20 @@ def render(args):
             if result.returncode != 0:
                 print(result.stdout)
                 print(result.stderr, file=sys.stderr)
-                raise RuntimeError(f"Quarto render 失败 (format={fmt}): {result.stderr[-500:]}")
+                msg = f"Quarto render 失败 (format={fmt}, rc={result.returncode}): {result.stderr[-500:]}"
+                if fmt in ("html",):
+                    raise RuntimeError(msg)
+                # best-effort format — warn and keep going
+                print(f"[render.py] ⚠ {msg} — 跳过该格式，继续。", file=sys.stderr, flush=True)
+                continue
+            succeeded.append(fmt)
             print(f"[render.py] {fmt} 生成成功 → {output_dir}", flush=True)
 
-    # 统一输出文件名
-    _rename_outputs(output_dir, formats)
+        if not succeeded:
+            raise RuntimeError("Quarto render 失败：没有任何格式成功生成")
+
+    # 统一输出文件名（仅重命名成功生成的格式）
+    _rename_outputs(output_dir, succeeded)
 
 
 def _rename_outputs(output_dir: Path, formats: list):
