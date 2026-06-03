@@ -29,7 +29,7 @@ export function Volcano({ height = 280 }: { height?: number }) {
         const sig = p.sig > 1.3
         const up = p.lfc > 1
         const down = p.lfc < -1
-        const fill = sig && up ? 'var(--stain-rose)' : sig && down ? 'var(--stain-jade)' : 'var(--ink-faint)'
+        const fill = sig && up ? 'var(--primary)' : sig && down ? 'var(--stain-indigo)' : 'var(--ink-faint)'
         return <circle key={i} cx={x(p.lfc)} cy={y(p.sig)} r="0.6" fill={fill} opacity={0.75} />
       })}
     </svg>

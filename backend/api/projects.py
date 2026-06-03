@@ -40,8 +40,24 @@ async def _proj_out(proj: Project) -> dict:
 
     pipeline_status = "running" if active else "idle"
 
+    # Annotation gate: step 6 done + user hasn't confirmed → paused state.
+    # Surfaced separately so the UI can show a "Review annotations" CTA
+    # instead of an ambiguous "partial".
+    step6 = next((c for c in cache if c.step == 6), None)
+    awaiting_review = (
+        proj.require_annotation_review
+        and step6 is not None
+        and step6.status == "done"
+        and not proj.annotation_confirmed
+        and not any_step_running
+        and pipeline_status == "idle"
+        and not all(c.status in ("done", "skipped") for c in cache)
+    )
+
     if pipeline_status == "running" or any_step_running:
         display = "running"
+    elif awaiting_review:
+        display = "awaiting_review"
     elif all(c.status in ("done", "skipped") for c in cache) and cache:
         display = "completed"
     elif any(c.status == "failed" for c in cache):
@@ -68,6 +84,15 @@ async def _proj_out(proj: Project) -> dict:
         "steps_done": sum(1 for c in cache if c.status == "done"),
         "steps_total": len(cache),
         "step_cache": [c.model_dump() for c in cache],
+        "annotation_confirmed": proj.annotation_confirmed,
+        "awaiting_annotation_review": awaiting_review,
+        # Wall-clock start of the currently active run (None when idle) so
+        # the Progress page can show "elapsed since pipeline started"
+        # instead of "elapsed since page mount" — fixes the timer reset
+        # on every reload bug.
+        "current_run_started_at": (
+            active.started_at.isoformat() if active and active.started_at else None
+        ),
     }
 
 
@@ -115,6 +140,17 @@ async def update_grouping(
     active = await _active_run(project_id)
     if active:
         raise HTTPException(400, "分析正在运行中，请等待完成后再修改分组配置")
+
+    # Reject empty samples list when there are already-uploaded samples on the
+    # project — caller almost certainly sent a wrong-shape payload (e.g.
+    # `{"grouping": {...}}` instead of the inner object), and silently wiping
+    # the metadata while leaving the files in place caused B-04 corruption.
+    if (proj.grouping and proj.grouping.samples) and not body.samples:
+        raise HTTPException(
+            422,
+            "Refusing to clear all samples — pass the full samples array to "
+            "intentionally wipe (or DELETE individual samples first).",
+        )
 
     # Preserve oss_prefix — frontend doesn't carry it
     existing_prefix: dict[str, str] = {}
@@ -209,6 +245,168 @@ async def get_report_pdf(project_id: str):
         fname = f"GenFlow_report_{project_id[:8]}.pdf"
         return FileResponse(str(pdf), media_type="application/pdf", filename=fname)
     raise HTTPException(501, "OSS PDF serving not implemented")
+
+
+class ConfirmAnnotationIn(BaseModel):
+    overrides: List[dict] = []
+
+
+@router.post("/{project_id}/annotation/confirm")
+async def confirm_annotation(
+    project_id: str,
+    body: Optional[ConfirmAnnotationIn] = None,
+    user: User = Depends(get_current_user),
+):
+    """User signed off on auto-annotation — flip the gate so pipeline_flow
+    proceeds past step 7 on the next run. Idempotent.
+
+    `body.overrides` carries the AnnotationReview edits (rename / merge / drop)
+    that step `06b_apply_overrides.R` will apply to 06_annotated.rds before
+    Step 7 runs.
+    """
+    proj = await _get_proj(project_id, user)
+    proj.annotation_confirmed = True
+    proj.annotation_overrides = body.overrides if body and body.overrides else []
+    proj.updated_at = datetime.now(timezone.utc)
+    await proj.save()
+    return {
+        "id": str(proj.id),
+        "annotation_confirmed": True,
+        "n_overrides": len(proj.annotation_overrides),
+    }
+
+
+@router.get("/{project_id}/summary")
+async def get_project_summary(project_id: str, user: User = Depends(get_current_user)):
+    """Aggregate the few headline numbers the Result page needs (cells, clusters,
+    cell types, retention, duration) from on-disk audit JSONs so the page
+    doesn't have to keep using mock fixtures. Returns null fields when a
+    step hasn't run yet — frontend should fall back to its placeholders."""
+    proj = await _get_proj(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        return {}
+    import json as _json
+    sr = Path(settings.local_storage_root).resolve()
+    base = sr / "projects" / project_id / "results"
+
+    def _read(p: Path):
+        try:
+            return _json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    parse = _read(base / "parse_stats.json") or {}
+    qc = _read(base / "step_02_audit.json") or {}
+    ann = _read(base / "step_06_audit.json") or {}
+    clu = _read(base / "step_05_audit.json") or {}
+    enr = _read(base / "step_08_audit.json") or {}
+
+    # Pipeline wall-clock = sum of all step durations we can find.
+    duration_sec = 0.0
+    for n in range(1, 13):
+        a = _read(base / f"step_{n:02d}_audit.json") or {}
+        d = a.get("duration_sec")
+        if isinstance(d, (int, float)):
+            duration_sec += float(d)
+
+    # DEG / pathway / cell-comm counts — scan the step-8/11/7 CSV outputs.
+    # Each CSV's row count (minus header) is the natural metric. Failures
+    # (missing file / unreadable) just leave the key absent so the frontend
+    # falls back to mock.
+    tables = sr / "projects" / project_id / "tables"
+    def _count_csv_rows(name: str) -> int:
+        fp = tables / name
+        if not fp.exists():
+            return 0
+        try:
+            with fp.open("rb") as fh:
+                # subtract 1 for header; some files end with newline (don't count)
+                lines = sum(1 for _ in fh)
+                return max(0, lines - 1)
+        except Exception:
+            return 0
+
+    total_degs = sum(
+        _count_csv_rows(f.name) for f in tables.glob("08_deg_*.csv")
+    ) if tables.exists() else 0
+    go_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_go_*.csv")) if tables.exists() else 0
+    kegg_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_kegg_*.csv")) if tables.exists() else 0
+    significant_pathways = go_terms + kegg_terms
+
+    # CellChat LR pair count — Step 7 dumps `07_cellchat_lr_pairs.csv` on success.
+    # If CellChat was skipped (`07_cellchat_skipped.json` exists) report 0.
+    lr_pairs = _count_csv_rows("07_cellchat_lr_pairs.csv")
+    cellchat_skipped = (base / "07_cellchat_skipped.json").exists()
+
+    def _fmt_duration(s: float) -> str:
+        if not s:
+            return ""
+        h = int(s // 3600)
+        m = int((s % 3600) // 60)
+        return f"{h}h {m}min" if h else f"{m}min"
+
+    return {
+        "project_name": proj.name,
+        "updated_at": proj.updated_at.isoformat() if proj.updated_at else None,
+        "total_cells": qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
+        "samples": parse.get("n_samples"),
+        "retained_pct": qc.get("stats", {}).get("retention_pct"),
+        "clusters": clu.get("stats", {}).get("n_clusters"),
+        "cell_types": ann.get("stats", {}).get("n_cell_types"),
+        "top_types": ann.get("stats", {}).get("top_types") or [],
+        "duration_sec": round(duration_sec, 1) if duration_sec else None,
+        "duration_human": _fmt_duration(duration_sec),
+        "deg_cell_types": enr.get("stats", {}).get("cell_types_analysed") or [],
+        "total_degs": total_degs or None,
+        "significant_pathways": significant_pathways or None,
+        "go_terms": go_terms or None,
+        "kegg_terms": kegg_terms or None,
+        "lr_pairs": lr_pairs or None,
+        "cellchat_skipped": cellchat_skipped,
+    }
+
+
+@router.get("/{project_id}/annotation/warnings")
+async def get_annotation_warnings(project_id: str, user: User = Depends(get_current_user)):
+    """Surface step-6 sanity-check warnings (FACS purity, Unknown%) for the
+    AnnotationReview banner. Empty {} when no warnings emitted."""
+    await _get_proj(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        return {}
+    import json as _json
+    sr = Path(settings.local_storage_root).resolve()
+    fp = (sr / "projects" / project_id / "results" / "06_annotation_warnings.json").resolve()
+    if not str(fp).startswith(str(sr)) or not fp.exists():
+        return {}
+    try:
+        return _json.loads(fp.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+@router.get("/{project_id}/annotation/clusters")
+async def get_annotation_clusters(project_id: str, user: User = Depends(get_current_user)):
+    """Serve per-cluster annotation summary written by step 6 (06_cluster_summary.json).
+
+    Powers the AnnotationReview UI — frontend uses this to show real
+    suggested labels + confidence + top markers instead of mock fixtures.
+    Returns 404 if step 6 hasn't produced the file yet.
+    """
+    await _get_proj(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS cluster summary serving not implemented")
+    import json as _json
+    sr = Path(settings.local_storage_root).resolve()
+    fp = (sr / "projects" / project_id / "results" / "06_cluster_summary.json").resolve()
+    if not str(fp).startswith(str(sr)):
+        raise HTTPException(403, "Access denied")
+    if not fp.exists():
+        raise HTTPException(404, "Cluster summary not generated yet — run step 6 first")
+    try:
+        clusters = _json.loads(fp.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise HTTPException(500, f"Failed to parse cluster summary: {e}")
+    return {"project_id": project_id, "clusters": clusters}
 
 
 @router.get("/{project_id}/figures/{filename}")

@@ -32,7 +32,7 @@ class PipelineRun(Document):
     run_type: str                         # "full" | "step"
     triggered_step: Optional[int] = None
     force: bool = False
-    status: str = "running"               # running|completed|failed|cancelled
+    status: str = "running"               # running|completed|failed|cancelled|awaiting_review
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     ended_at: Optional[datetime] = None
     heartbeat_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

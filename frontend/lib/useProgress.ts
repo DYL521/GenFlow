@@ -89,6 +89,53 @@ export function useProgress(projectId: string): UseProgressReturn {
   const [logsByStep, setLogsByStep] = useState<Record<number, PerStepLog>>({})
   const [connected, setConnected] = useState(false)
 
+  // Hydrate from the project's persisted step_cache on mount so the UI
+  // reflects past runs (failed / done / stale) the moment the user lands.
+  // Without this the page sat on empty stepEvents → fell back to the mock
+  // "Step 1 queued ~95min" placeholder and FailureCard never rendered.
+  // WS frames overlay on top, providing live updates while the pipeline
+  // is actually running.
+  useEffect(() => {
+    if (!projectId) return
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+    if (!token) return
+    fetch(`/api/projects/${projectId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (!d || !Array.isArray(d.step_cache)) return
+        const seeded: Record<number, StepEvent> = {}
+        for (const c of d.step_cache as Array<{
+          step: number; name: string; status: string; error_message?: string
+        }>) {
+          // step_cache.status is the union of pending/ready/running/done/
+          // failed/skipped/stale. WS StepEvent only knows the first four
+          // (+cancelled). Collapse intermediate states to 'pending' for UI;
+          // stale → 'pending' too so PipelineTrack greys it out properly.
+          const uiStatus: StepEvent['status'] = (
+            c.status === 'done' || c.status === 'failed' || c.status === 'running'
+              ? c.status
+              : 'pending'
+          )
+          seeded[c.step] = {
+            type: 'progress',
+            project_id: projectId,
+            step: c.step,
+            step_name: c.name,
+            status: uiStatus,
+            progress_pct: c.status === 'done' ? 100 : 0,
+            message: c.error_message || '',
+            timestamp: new Date().toISOString(),
+          }
+        }
+        // Only seed if the user hasn't already received live WS frames —
+        // never clobber fresher live state with the stale snapshot.
+        setSteps(prev => Object.keys(prev).length === 0 ? seeded : prev)
+      })
+      .catch(() => {})
+  }, [projectId])
+
   // Refs survive across reconnects so we can resume the byte offset.
   const offsetsRef = useRef<Record<number, number>>({})
   const wsRef = useRef<WebSocket | null>(null)

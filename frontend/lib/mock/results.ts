@@ -18,7 +18,12 @@ export const MOCK_SUMMARY = {
   total_cells: 8485,
   samples: 6,
   cell_types: 11,
+  clusters: 17,
+  total_degs: 247,
+  lr_pairs: 24,
+  retained_pct: 79.2,
   significant_pathways: 38,
+  duration: '2h 41min',
   major_findings: {
     zh: [
       'CD8+ T 细胞中检测到 247 个差异表达基因（疾病 vs 对照），主要富集于干扰素响应通路。',

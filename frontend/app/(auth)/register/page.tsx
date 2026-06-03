@@ -9,7 +9,7 @@ import { Tabs } from '@/components/primitives/Tabs'
 import { LangToggle } from '@/components/nav/LangToggle'
 import { ThemeToggle } from '@/components/nav/ThemeToggle'
 import { useT } from '@/lib/i18n'
-import { authRegister } from '@/lib/api'
+import { authRegister, apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -40,8 +40,7 @@ export default function RegisterPage() {
       toastBus.emit({ type: 'success', message: t('reg.success') })
       router.push('/login')
     } catch (e) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      toastBus.emit({ type: 'error', message: detail || '注册失败' })
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, '注册失败') })
     } finally {
       setLoading(false)
     }

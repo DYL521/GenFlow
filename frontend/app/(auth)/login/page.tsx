@@ -2,14 +2,16 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
+import { SpecimenViz } from '@/components/business/SpecimenViz'
 import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
 import { Tabs } from '@/components/primitives/Tabs'
 import { LangToggle } from '@/components/nav/LangToggle'
 import { ThemeToggle } from '@/components/nav/ThemeToggle'
 import { useT } from '@/lib/i18n'
-import { authLogin, authLoginOtp, authSendOtp } from '@/lib/api'
+import { authLogin, authLoginOtp, authSendOtp, apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -59,8 +61,7 @@ export default function LoginPage() {
       setCooldown(60)
       if (r.mock_code) toastBus.emit({ type: 'info', message: `验证码：${r.mock_code}`, duration: 10000 })
     } catch (e) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      toastBus.emit({ type: 'error', message: detail || '发送失败' })
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, '发送失败') })
     } finally {
       setSending(false)
     }
@@ -97,20 +98,26 @@ export default function LoginPage() {
             ))}
           </h1>
           <p className={styles.sub}>{t('login.sub')}</p>
-          <div className={styles.stats}>
-            <div className={styles.stat}>
-              <div className="num">12</div>
-              <div className="label">{t('login.stat.steps')}</div>
+          <div className={styles.heroRow}>
+            <div className={styles.stats}>
+              <div className={styles.stat}>
+                <div className="num">12</div>
+                <div className="label">{t('login.stat.steps')}</div>
+              </div>
+              <div className={styles.stat}>
+                <div className="num">Auto</div>
+                <div className="label">{t('login.stat.auto')}</div>
+              </div>
+              <div className={styles.stat}>
+                <div className="num">HTML</div>
+                <div className="label">{t('login.stat.report')}</div>
+              </div>
             </div>
-            <div className={styles.stat}>
-              <div className="num">Auto</div>
-              <div className="label">{t('login.stat.auto')}</div>
-            </div>
-            <div className={styles.stat}>
-              <div className="num">HTML</div>
-              <div className="label">{t('login.stat.report')}</div>
+            <div className={styles.specimen}>
+              <SpecimenViz progress={0.72} />
             </div>
           </div>
+          <div className={styles.heroFooter}>v2.0.0-beta · scRNA-seq · Single-cell RNA sequencing platform</div>
         </div>
       </section>
 
@@ -151,7 +158,7 @@ export default function LoginPage() {
                 autoComplete="current-password"
                 required
               />
-              <Button size="lg" block loading={loading} type="submit">
+              <Button size="lg" block loading={loading} type="submit" trailing={<ArrowRight size={16} />}>
                 {t('login.submit')}
               </Button>
             </form>
@@ -191,7 +198,7 @@ export default function LoginPage() {
                   </Button>
                 </div>
               </div>
-              <Button size="lg" block loading={loading} type="submit">
+              <Button size="lg" block loading={loading} type="submit" trailing={<ArrowRight size={16} />}>
                 {t('login.submit_otp')}
               </Button>
             </form>

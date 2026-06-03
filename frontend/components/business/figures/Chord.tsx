@@ -39,7 +39,7 @@ export function Chord({ height = 320 }: { height?: number }) {
       {edges.map((e, i) => {
         const p1 = positions[e.a]
         const p2 = positions[e.b]
-        const colors = ['var(--stain-jade)', 'var(--stain-magenta)', 'var(--stain-coral)', 'var(--stain-amber)', 'var(--stain-indigo)']
+        const colors = ['var(--primary)', 'var(--stain-magenta)', 'var(--stain-coral)', 'var(--stain-amber)', 'var(--stain-indigo)']
         return (
           <path
             key={i}

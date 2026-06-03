@@ -1,3 +1,12 @@
+# Patch passlib 1.7.4 + bcrypt 4.x compatibility
+# bcrypt 4.0+ removed __about__ module; passlib tries to read it for version check.
+try:
+    import bcrypt
+    if not hasattr(bcrypt, "__about__"):
+        bcrypt.__about__ = type("obj", (object,), {"__version__": bcrypt.__version__})()
+except Exception:
+    pass
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

@@ -1,37 +1,29 @@
 'use client'
 
 const TERMS = [
-  { name: 'TNF signaling via NFkB', score: 28 },
-  { name: 'Interferon-α response', score: 24 },
-  { name: 'Interferon-γ response', score: 22 },
-  { name: 'Inflammatory response', score: 19 },
-  { name: 'ECM organization', score: 17 },
-  { name: 'Apoptosis', score: 14 },
-  { name: 'Hypoxia', score: 12 },
-  { name: 'Complement', score: 9 },
-  { name: 'Coagulation', score: 7 },
-  { name: 'IL6-JAK-STAT3 signaling', score: 6 },
+  { name: 'Extracellular matrix organization', score: 0.92 },
+  { name: 'TNF signaling pathway', score: 0.88 },
+  { name: 'Cytokine-cytokine receptor interaction', score: 0.85 },
+  { name: 'Leukocyte migration', score: 0.79 },
+  { name: 'Collagen fibril organization', score: 0.74 },
+  { name: 'PI3K-AKT signaling pathway', score: 0.68 },
 ]
 
 export function PathwayBars() {
-  const max = Math.max(...TERMS.map((t) => t.score))
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {TERMS.map((t) => (
-        <div key={t.name} style={{ display: 'grid', gridTemplateColumns: '180px 1fr 40px', gap: 12, alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: 'var(--ink)' }}>{t.name}</span>
-          <div style={{ height: 12, background: 'var(--ink-overlay)', borderRadius: 6, overflow: 'hidden' }}>
-            <div
-              style={{
-                height: '100%',
-                width: `${(t.score / max) * 100}%`,
-                background: 'linear-gradient(90deg, var(--stain-jade), var(--stain-indigo))',
-                borderRadius: 6,
-              }}
-            />
+        <div key={t.name} style={{ display: 'grid', gridTemplateColumns: '1fr 64px', gap: 16, alignItems: 'center' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: 'var(--ink)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {t.name}
+            </div>
+            <div style={{ height: 6, background: 'var(--surface-2)', borderRadius: 99, overflow: 'hidden' }}>
+              <div style={{ width: `${t.score * 100}%`, height: '100%', background: 'var(--primary)', borderRadius: 99 }} />
+            </div>
           </div>
-          <span style={{ fontFamily: 'var(--ff-mono)', fontSize: 11, color: 'var(--ink-dim)' }}>
-            -log₁₀p
+          <span style={{ fontFamily: 'var(--ff-mono)', fontSize: 12, textAlign: 'right', color: 'var(--ink-mid)' }}>
+            {t.score.toFixed(2)}
           </span>
         </div>
       ))}

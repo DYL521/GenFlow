@@ -43,9 +43,20 @@ async def _active_run(project_id: str) -> Optional[PipelineRun]:
     })
 
 
+def _aware(dt):
+    """Mongo round-trips datetimes as tz-naive UTC; re-attach tzinfo so the
+    frontend doesn't misread them as local time (causing an 8h elapsed skew)."""
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _run_out(run: PipelineRun) -> dict:
     now = datetime.now(timezone.utc)
-    age_s = (now - run.heartbeat_at).total_seconds()
+    hb = _aware(run.heartbeat_at)
+    started = _aware(run.started_at)
+    ended = _aware(run.ended_at)
+    age_s = (now - hb).total_seconds()
     return {
         "id": str(run.id),
         "run_number": run.run_number,
@@ -53,9 +64,9 @@ def _run_out(run: PipelineRun) -> dict:
         "triggered_step": run.triggered_step,
         "force": run.force,
         "status": run.status,
-        "started_at": run.started_at.isoformat(),
-        "ended_at": run.ended_at.isoformat() if run.ended_at else None,
-        "heartbeat_at": run.heartbeat_at.isoformat(),
+        "started_at": started.isoformat(),
+        "ended_at": ended.isoformat() if ended else None,
+        "heartbeat_at": hb.isoformat(),
         "is_zombie": run.status == "running" and age_s > ZOMBIE_HEARTBEAT_THRESHOLD_S,
         "failed_at_step": run.failed_at_step,
         "error_summary": run.error_summary,
@@ -65,11 +76,11 @@ def _run_out(run: PipelineRun) -> dict:
                 "name": ss.name,
                 "status": ss.status,
                 "skipped_reason": ss.skipped_reason,
-                "started_at": ss.started_at.isoformat() if ss.started_at else None,
-                "finished_at": ss.finished_at.isoformat() if ss.finished_at else None,
+                "started_at": _aware(ss.started_at).isoformat() if ss.started_at else None,
+                "finished_at": _aware(ss.finished_at).isoformat() if ss.finished_at else None,
                 "duration_seconds": ss.duration_seconds,
                 "error_message": ss.error_message,
-                "outputs": [o.model_dump() for o in ss.outputs],
+                "outputs": [o.model_dump() if hasattr(o, "model_dump") else o for o in ss.outputs],
             }
             for ss in run.step_states
         ],

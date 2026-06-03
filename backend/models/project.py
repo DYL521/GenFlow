@@ -75,6 +75,20 @@ class Project(Document):
 
     result_url: Optional[str] = None
 
+    # Annotation review gate: pipeline_flow pauses after step 6 until the user
+    # confirms (or overrides) the auto-annotation via AnnotationReview. Reset
+    # to False whenever step 6 reruns so a re-annotated project re-enters the
+    # review queue. Skipping the gate is opt-in via require_annotation_review.
+    annotation_confirmed: bool = False
+    require_annotation_review: bool = True
+
+    # User edits captured at AnnotationReview time. Applied by
+    # `06b_apply_overrides.R` before step 7 runs, so downstream subtype/DEG
+    # analyses see the human-curated cell types, not the auto-annotated ones.
+    # Shape: [{ "cluster_id": str, "action": "rename"|"merge"|"drop",
+    #           "new_label": str?, "merge_into": str? }]
+    annotation_overrides: List[dict] = []
+
     def init_step_cache(self):
         """Populate step_cache with all 12 steps in pending/ready state."""
         self.step_cache = [
@@ -96,12 +110,13 @@ class Project(Document):
 
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
-    2:  {"min_genes": 200, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100},
+    2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"]},
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
-    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25, "top_markers_per_cluster": 10},
+    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
+        "top_markers_per_cluster": 10, "confidence_min": 0.3},
     7:  {"database": "human", "min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,

@@ -102,8 +102,9 @@ export function AIAssistant({ name, description, samples, params, onApplyPatch }
       onClick={() => setOpen(true)}
       aria-label={lang === 'zh' ? 'AI 分析建议' : 'AI suggestions'}
     >
-      <Sparkles size={16} />
+      <span className={styles.fabIcon}><Dna size={14} /></span>
       <span>{lang === 'zh' ? 'AI 分析建议' : 'AI suggestions'}</span>
+      <span className={styles.fabBadge}>NEW</span>
     </button>
   )
 

@@ -80,6 +80,8 @@ export const STRINGS: Record<string, StringEntry> = {
   'status.completed':    { zh: '已完成',         en: 'Completed' },
   'status.failed':       { zh: '失败',           en: 'Failed' },
   'status.partial':      { zh: '进行中',         en: 'Partial' },
+  'status.stale':        { zh: '已失效',         en: 'Stale' },
+  'status.awaiting_review': { zh: '等待审核',     en: 'Awaiting review' },
 
   // ── new project ────────────────────────────────────────────────────────
   'new.title':           { zh: '准备新分析',     en: 'Set up a new run' },

@@ -3,6 +3,29 @@ import axios from 'axios'
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
 export const api = axios.create({ baseURL: BASE })
 
+/** Extract human-readable message from FastAPI/Pydantic validation errors. */
+export function apiErrorMessage(e: unknown, fallback = '请求失败'): string {
+  const err = e as { response?: { data?: { detail?: string | unknown[] | Record<string, unknown> } } }
+  const data = err?.response?.data
+  if (typeof data?.detail === 'string') return data.detail
+  if (Array.isArray(data?.detail) && data.detail.length > 0) {
+    return data.detail
+      .map((d: unknown) => {
+        if (typeof d === 'object' && d !== null) {
+          const item = d as { msg?: string; message?: string }
+          return item.msg || item.message || JSON.stringify(d)
+        }
+        return String(d)
+      })
+      .join('; ')
+  }
+  if (typeof data?.detail === 'object' && data.detail !== null) {
+    const obj = data.detail as { msg?: string; message?: string }
+    return obj.msg || obj.message || JSON.stringify(data.detail)
+  }
+  return fallback
+}
+
 api.interceptors.request.use(config => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
   if (token) config.headers.Authorization = `Bearer ${token}`
@@ -59,11 +82,14 @@ export type Project = {
   result_url?: string
   // Runtime derived
   pipeline_status: 'idle' | 'running'
-  display_status: 'idle' | 'running' | 'completed' | 'failed' | 'stale' | 'partial'
+  display_status: 'idle' | 'running' | 'completed' | 'failed' | 'stale' | 'partial' | 'awaiting_review'
   can_run: boolean
   current_run_id?: string
+  current_run_started_at?: string | null
   steps_done: number; steps_total: number
   step_cache: StepCache[]
+  annotation_confirmed?: boolean
+  awaiting_annotation_review?: boolean
 }
 
 // ── PipelineRun ───────────────────────────────────────────────────────────────
@@ -131,8 +157,8 @@ export const presignUpload = (project_id: string, sample_name: string, filename:
   api.post<{ upload_url: string; oss_key: string }>('/api/upload/presign', {
     project_id, sample_name, filename, content_type: 'application/octet-stream'
   }).then(r => r.data)
-export const uploadComplete = (project_id: string, sample_name: string, sample_id: string, oss_key: string) =>
-  api.post('/api/upload/complete', { project_id, sample_name, sample_id, oss_key, file_type: 'auto' }).then(r => r.data)
+export const uploadComplete = (project_id: string, sample_name: string, sample_id: string, oss_key: string, file_type = 'auto') =>
+  api.post('/api/upload/complete', { project_id, sample_name, sample_id, oss_key, file_type }).then(r => r.data)
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 export type SystemConfig = { max_file_size_gb: number; max_samples_per_project: number; max_files_per_upload: number }

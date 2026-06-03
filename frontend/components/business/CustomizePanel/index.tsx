@@ -1,15 +1,15 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { RotateCcw, Save, Trash2 } from 'lucide-react'
+import { Check, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Drawer } from '@/components/primitives/Drawer'
 import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
-import { Switch } from '@/components/primitives/Switch'
+import { Modal } from '@/components/primitives/Modal'
 import { useLang, useT } from '@/lib/i18n'
 import { RESULT_SECTIONS } from '@/lib/mock/results'
 import styles from './styles.module.css'
 
-export type ReportTheme = 'light' | 'dark' | 'paper'
+export type ReportTheme = 'inherit' | 'light' | 'dark' | 'paper'
 export type ReportFont = 'modern' | 'editorial' | 'mono'
 export type ReportDensity = 'spacious' | 'normal' | 'compact'
 export type AccentName = 'jade' | 'magenta' | 'coral' | 'amber' | 'indigo'
@@ -30,7 +30,7 @@ interface SavedVersion {
 }
 
 export const DEFAULT_REPORT_CONFIG: ReportConfig = {
-  theme: 'light',
+  theme: 'inherit',
   font: 'editorial',
   density: 'normal',
   accent: 'jade',
@@ -53,11 +53,20 @@ const ACCENTS: { id: AccentName; color: string }[] = [
   { id: 'indigo', color: 'var(--stain-indigo)' },
 ]
 
+const SWATCH_BG: Record<ReportTheme, { bg: string; fg: string }> = {
+  inherit: { bg: 'linear-gradient(135deg, var(--bg) 50%, var(--surface) 50%)', fg: 'var(--ink)' },
+  light: { bg: '#fafaf9', fg: '#1a1a1a' },
+  paper: { bg: '#f7f1e1', fg: '#2d2418' },
+  dark: { bg: '#181c25', fg: '#e8e6df' },
+}
+
 export function CustomizePanel({ open, onClose, projectId, config, onChange }: Props) {
   const t = useT()
   const { lang } = useLang()
   const [versions, setVersions] = useState<SavedVersion[]>([])
+  const [showSave, setShowSave] = useState(false)
   const [versionName, setVersionName] = useState('')
+  const [justSaved, setJustSaved] = useState(false)
   const lsKey = `gf.report.${projectId}.versions`
 
   useEffect(() => {
@@ -77,37 +86,36 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
     const name = versionName.trim() || (lang === 'zh' ? `版本 ${versions.length + 1}` : `Version ${versions.length + 1}`)
     persist([...versions, { id, name, createdAt: Date.now(), config }])
     setVersionName('')
+    setShowSave(false)
+    setJustSaved(true)
+    setTimeout(() => setJustSaved(false), 1500)
   }
 
   const removeVersion = (id: string) => persist(versions.filter((v) => v.id !== id))
 
-  const restoreVersion = (v: SavedVersion) => onChange(v.config)
-
-  const choice = <T extends string>(
-    label: string,
-    value: T,
-    options: { value: T; label: string }[],
-    onSelect: (v: T) => void
-  ) => (
-    <div className={styles.section}>
-      <p className={styles.label}>{label}</p>
-      <div className={styles.choices}>
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            className={`${styles.choice} ${value === o.value ? styles.active : ''}`}
-            onClick={() => onSelect(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-
   return (
     <Drawer open={open} onClose={onClose} side="right" width={380} title={t('editor.title')}>
+      {/* Theme */}
+      <div className={styles.section}>
+        <p className={styles.label}>{t('editor.theme')}</p>
+        <div className={styles.swatchRow}>
+          {(['inherit', 'light', 'paper', 'dark'] as ReportTheme[]).map((th) => (
+            <button
+              key={th}
+              type="button"
+              className={`${styles.swatchTile} ${config.theme === th ? styles.active : ''}`}
+              onClick={() => onChange({ ...config, theme: th })}
+            >
+              <span className={styles.swatchAa} style={{ background: SWATCH_BG[th].bg, color: SWATCH_BG[th].fg }}>Aa</span>
+              <span className={styles.swatchLabel}>
+                {th === 'inherit' ? (lang === 'zh' ? '跟随' : 'Inherit') : t(`editor.theme.${th}`)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Accent */}
       <div className={styles.section}>
         <p className={styles.label}>{t('editor.accent')}</p>
         <p className={styles.hint}>{t('editor.accent.hint')}</p>
@@ -120,50 +128,81 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
               className={`${styles.swatch} ${config.accent === a.id ? styles.active : ''}`}
               style={{ background: a.color }}
               onClick={() => onChange({ ...config, accent: a.id })}
-            />
+            >
+              {config.accent === a.id && <Check size={14} color="#fff" />}
+            </button>
           ))}
         </div>
       </div>
 
-      {choice(t('editor.theme'), config.theme,
-        [
-          { value: 'light', label: t('editor.theme.light') },
-          { value: 'dark', label: t('editor.theme.dark') },
-          { value: 'paper', label: t('editor.theme.paper') },
-        ],
-        (v) => onChange({ ...config, theme: v }))}
+      {/* Font */}
+      <div className={styles.section}>
+        <p className={styles.label}>{t('editor.font')}</p>
+        <div className={styles.seg}>
+          {([
+            { value: 'modern' as ReportFont, label: t('editor.font.modern'), font: 'var(--ff-sans)' },
+            { value: 'editorial' as ReportFont, label: t('editor.font.editorial'), font: 'var(--ff-editorial)' },
+            { value: 'mono' as ReportFont, label: t('editor.font.mono'), font: 'var(--ff-mono)' },
+          ]).map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              className={`${styles.segBtn} ${config.font === o.value ? styles.active : ''}`}
+              onClick={() => onChange({ ...config, font: o.value })}
+            >
+              <span className={styles.segSample} style={{ fontFamily: o.font }}>Aa</span>
+              <span>{o.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
-      {choice(t('editor.font'), config.font,
-        [
-          { value: 'modern', label: t('editor.font.modern') },
-          { value: 'editorial', label: t('editor.font.editorial') },
-          { value: 'mono', label: t('editor.font.mono') },
-        ],
-        (v) => onChange({ ...config, font: v }))}
+      {/* Density */}
+      <div className={styles.section}>
+        <p className={styles.label}>{t('editor.density')}</p>
+        <div className={styles.seg}>
+          {([
+            { value: 'compact' as ReportDensity, label: t('editor.density.compact') },
+            { value: 'normal' as ReportDensity, label: t('editor.density.normal') },
+            { value: 'spacious' as ReportDensity, label: t('editor.density.spacious') },
+          ]).map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              className={`${styles.segBtn} ${config.density === o.value ? styles.active : ''}`}
+              onClick={() => onChange({ ...config, density: o.value })}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      {choice(t('editor.density'), config.density,
-        [
-          { value: 'spacious', label: t('editor.density.spacious') },
-          { value: 'normal', label: t('editor.density.normal') },
-          { value: 'compact', label: t('editor.density.compact') },
-        ],
-        (v) => onChange({ ...config, density: v }))}
-
+      {/* Section toggles */}
       <div className={styles.section}>
         <p className={styles.label}>{t('editor.sections')}</p>
-        <div className={styles.sections}>
-          {RESULT_SECTIONS.map((s) => (
-            <Switch
-              key={s.id}
-              checked={config.sections[s.id] !== false}
-              onChange={(v) => onChange({ ...config, sections: { ...config.sections, [s.id]: v } })}
-              label={t(s.titleKey)}
-              size="sm"
-            />
-          ))}
+        <div className={styles.sectionToggles}>
+          {RESULT_SECTIONS.map((s, i) => {
+            const on = config.sections[s.id] !== false
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className={styles.sectionRow}
+                onClick={() => onChange({ ...config, sections: { ...config.sections, [s.id]: !on } })}
+              >
+                <span className={`${styles.checkbox} ${on ? styles.checkboxOn : ''}`}>
+                  {on && <Check size={11} color="#fff" />}
+                </span>
+                <span className={styles.sectionNum}>{String(i + 1).padStart(2, '0')}</span>
+                <span className={`${styles.sectionLabel} ${on ? '' : styles.sectionOff}`}>{t(s.titleKey)}</span>
+              </button>
+            )
+          })}
         </div>
       </div>
 
+      {/* Versions */}
       <div className={styles.section}>
         <p className={styles.label}>{t('res.versions')}</p>
         {versions.length === 0 ? (
@@ -171,19 +210,19 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
         ) : (
           <div className={styles.versions}>
             {versions.map((v) => (
-              <div key={v.id} className={styles.version}>
+              <div key={v.id} className={styles.version} onClick={() => onChange(v.config)} role="button" tabIndex={0}>
+                <span className={styles.versionSwatch} style={{ background: SWATCH_BG[v.config.theme === 'inherit' ? 'light' : v.config.theme].bg }}>Aa</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className={styles.versionName}>{v.name}</div>
+                  <div className={styles.versionMeta}>
+                    <span className={styles.versionDot} style={{ background: ACCENTS.find((a) => a.id === v.config.accent)?.color }} />
+                    {v.config.font} · {v.config.density}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => restoreVersion(v)}
-                  style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left', flex: 1 }}
-                >
-                  <span className={styles.versionName}>{v.name}</span>
-                  <div className={styles.versionMeta}>{new Date(v.createdAt).toLocaleString()}</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeVersion(v.id)}
-                  style={{ background: 'transparent', border: 0, color: 'var(--ink-dim)', cursor: 'pointer', padding: 6 }}
+                  onClick={(e) => { e.stopPropagation(); removeVersion(v.id) }}
+                  className={styles.versionDel}
                   aria-label="delete"
                 >
                   <Trash2 size={14} />
@@ -192,25 +231,37 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
             ))}
           </div>
         )}
-        <div className={styles.cta}>
-          <Input
-            placeholder={lang === 'zh' ? '版本名称...' : 'Version name…'}
-            value={versionName}
-            onChange={(e) => setVersionName(e.target.value)}
-          />
-          <Button leading={<Save size={14} />} onClick={saveVersion} block>
-            {t('res.save_version')}
-          </Button>
-          <Button
-            variant="ghost"
-            leading={<RotateCcw size={14} />}
-            onClick={() => onChange(DEFAULT_REPORT_CONFIG)}
-            block
-          >
-            {t('editor.reset')}
-          </Button>
-        </div>
       </div>
+
+      {/* Footer actions */}
+      <div className={styles.footer}>
+        <Button variant="ghost" leading={<RotateCcw size={13} />} onClick={() => onChange(DEFAULT_REPORT_CONFIG)}>
+          {t('editor.reset')}
+        </Button>
+        <span style={{ flex: 1 }} />
+        <Button leading={justSaved ? <Check size={13} /> : <Save size={14} />} onClick={() => setShowSave(true)}>
+          {justSaved ? t('editor.saved') : t('res.save_version')}
+        </Button>
+      </div>
+
+      <Modal
+        open={showSave}
+        onClose={() => setShowSave(false)}
+        title={lang === 'zh' ? '给这个版本起个名字' : 'Name this version'}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowSave(false)}>{t('common.cancel')}</Button>
+            <Button onClick={saveVersion}>{t('common.save')}</Button>
+          </>
+        }
+      >
+        <Input
+          value={versionName}
+          onChange={(e) => setVersionName(e.target.value)}
+          placeholder={lang === 'zh' ? '例如：投稿版 v1' : 'e.g. Submission draft v1'}
+          autoFocus
+        />
+      </Modal>
     </Drawer>
   )
 }

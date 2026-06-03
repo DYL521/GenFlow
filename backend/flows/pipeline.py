@@ -119,6 +119,10 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
         defaults["grouping"] = g
     if step_num == 12 and not defaults.get("title"):
         defaults["title"] = proj.name
+    # The virtual override step (step_num == 0, 06b_apply_overrides.R) reads
+    # the override list straight off the project doc — it's the only consumer.
+    if step_num == 0:
+        defaults["annotation_overrides"] = list(proj.annotation_overrides or [])
     return defaults
 
 
@@ -187,6 +191,10 @@ def _run_r_streaming(
     # out of the log stream so users don't see raw JSON. The original line
     # still goes to the on-disk log file for postmortem download.
     PROGRESS_PREFIX = "__PROGRESS__ "
+    # Captures the message from any `__PROGRESS__ {"status":"failed",...}` frame
+    # so we can surface the real R error to the UI instead of a JSON-laden log
+    # tail. List-of-one so the reader thread can mutate it from inside.
+    last_error_msg: list[str] = []
 
     def reader(pipe, stream_name: str):
         try:
@@ -205,6 +213,10 @@ def _run_r_streaming(
                         payload["project_id"] = project_id
                         payload.setdefault("timestamp",
                             datetime.fromtimestamp(ts, timezone.utc).isoformat())
+                        if payload.get("status") == "failed":
+                            msg = payload.get("message") or ""
+                            if msg:
+                                last_error_msg.append(msg)
                         try:
                             redis.publish(progress_channel, json.dumps(payload))
                         except Exception:
@@ -247,11 +259,22 @@ def _run_r_streaming(
 
     log_path_rel = str(run_log.relative_to(storage.local_root))
     if rc != 0:
-        try:
-            tail = run_log.read_text(encoding="utf-8")[-3000:]
-        except Exception:
-            tail = f"(failed to read log: rc={rc})"
-        return False, tail, log_path_rel
+        # Prefer the structured error captured from `__PROGRESS__ failed` —
+        # it's the R-side conditionMessage(e), much more actionable than a
+        # log tail full of JSON progress lines.
+        if last_error_msg:
+            err = last_error_msg[-1]
+        else:
+            try:
+                # Filter out __PROGRESS__ noise from the tail when falling back.
+                lines = run_log.read_text(encoding="utf-8").splitlines()
+                lines = [ln for ln in lines if "__PROGRESS__" not in ln]
+                err = "\n".join(lines)[-2000:]
+            except Exception:
+                err = f"(failed to read log: rc={rc})"
+            if not err.strip():
+                err = f"R script exited with code {rc} but produced no error message"
+        return False, err, log_path_rel
 
     return True, "", log_path_rel
 
@@ -261,7 +284,11 @@ def _scan_outputs(project_id: str, step_num: int) -> list[FileRef]:
     storage = get_storage()
     sr = storage.local_root
     project_local = storage.project_dir(project_id)
-    prefix = f"step{step_num:02d}_"
+    # R scripts write outputs with a `{NN}_*` prefix (e.g. `06_dotplot_markers.png`,
+    # `01_sample_info.csv`, `04_corrected.rds`). The earlier `step{NN}_` pattern
+    # never matched any real output, so PNG/CSV results never showed up in the UI.
+    nn_prefix = f"{step_num:02d}_"
+    step_prefix = f"step{step_num:02d}_"   # accept both naming styles
     for sub in ("results", "figures", "tables"):
         d = project_local / sub
         if not d.exists():
@@ -269,14 +296,11 @@ def _scan_outputs(project_id: str, step_num: int) -> list[FileRef]:
         for f in d.iterdir():
             if not f.is_file():
                 continue
-            is_step = f.name.startswith(prefix)
-            is_rds = sub == "results" and f.suffix.lower() == ".rds" and (
-                f"step{step_num:02d}" in f.name or f"0{step_num}_" in f.name
-            )
-            if is_step or is_rds:
+            if f.name.startswith(nn_prefix) or f.name.startswith(step_prefix):
                 ext = f.suffix.lower().lstrip(".")
                 ftype = {"rds": "rds", "png": "png", "pdf": "pdf",
-                         "csv": "csv", "tsv": "csv", "html": "html"}.get(ext, "other")
+                         "csv": "csv", "tsv": "csv", "html": "html",
+                         "json": "json"}.get(ext, "other")
                 refs.append(FileRef(key=str(f.relative_to(sr)),
                                     filename=f.name, size_bytes=f.stat().st_size,
                                     file_type=ftype))
@@ -412,6 +436,40 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
 
         for step_num, step_name, script in STEP_DEFINITIONS:
             proj = await Project.get(PydanticObjectId(project_id))
+
+            # Annotation review checkpoint: stop before step 7 if step 6 produced
+            # auto-annotations the user hasn't confirmed. Downstream subtype/DEG
+            # analysis on bad labels is worse than no analysis — better to make
+            # the user click through AnnotationReview first.
+            if (step_num >= 7
+                and proj.require_annotation_review
+                and not proj.annotation_confirmed):
+                await _finish_run(run_id, "awaiting_review",
+                    error_summary=("Step 6 注释已完成, 请在 AnnotationReview 页面确认/修正"
+                                   " cluster 标签后再继续 (调用 POST /annotation/confirm 或点 \"确认并继续\")"))
+                logger.info("Pipeline paused for annotation review at project %s", project_id)
+                return
+
+            # Apply user's annotation overrides (rename / merge / drop) on top
+            # of 06_annotated.rds before the first downstream step that depends
+            # on cell_type labels. Without this the user's edits in the UI are
+            # ignored by Step 7-11 — they all load the raw auto-annotated RDS.
+            # Run once per pipeline run (gated on step_num == 7).
+            if step_num == 7 and proj.annotation_overrides:
+                logger.info("Applying %d annotation override(s) before step 7",
+                            len(proj.annotation_overrides))
+                ok = await execute_r_step(project_id, run_id, 0,
+                    "注释覆盖应用", "06b_apply_overrides.R")
+                if not ok:
+                    await _finish_run(run_id, "failed",
+                        error_summary="Failed to apply annotation overrides before step 7")
+                    return
+                # Clear overrides so a subsequent rerun doesn't double-apply.
+                await Project.get_motor_collection().update_one(
+                    {"_id": PydanticObjectId(project_id)},
+                    {"$set": {"annotation_overrides": []}},
+                )
+
             cache = next((c for c in (proj.step_cache or []) if c.step == step_num), None)
 
             if cache and cache.status == "done" and not cache.stale:
@@ -426,6 +484,14 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
                     failed_at_step=step_num,
                     error_summary=f"Step {step_num} ({step_name}) failed")
                 return
+
+            # Step 6 just produced fresh auto-annotations → invalidate prior
+            # confirmation so the user has to re-review with the new labels.
+            if step_num == 6:
+                await Project.get_motor_collection().update_one(
+                    {"_id": PydanticObjectId(project_id)},
+                    {"$set": {"annotation_confirmed": False}},
+                )
 
         await _finish_run(run_id, "completed")
         await _set_project_result(project_id)
@@ -471,6 +537,15 @@ async def step_flow(project_id: str, run_id: str, step_num: int) -> None:
             next_cache = next((c for c in (proj.step_cache or []) if c.step == step_num + 1), None)
             if next_cache and next_cache.status == "pending":
                 await _update_step_cache(project_id, step_num + 1, status="ready")
+            # Step 6 rerun → invalidate prior annotation confirmation, same as
+            # pipeline_flow does. Without this, a single-step re-annotate keeps
+            # stale annotation_confirmed=True and the user never sees the new
+            # auto labels in AnnotationReview.
+            if step_num == 6:
+                await Project.get_motor_collection().update_one(
+                    {"_id": PydanticObjectId(project_id)},
+                    {"$set": {"annotation_confirmed": False, "annotation_overrides": []}},
+                )
             await _finish_run(run_id, "completed")
         else:
             await _finish_run(run_id, "failed",
