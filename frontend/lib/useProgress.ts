@@ -7,6 +7,11 @@ const WS_BASE = process.env.NEXT_PUBLIC_WS_URL
       ? window.location.origin.replace(/^http/, 'ws')
       : 'ws://localhost:8000')
 
+// HTTP base for the raw `fetch` calls below. Empty string = same origin (works
+// behind nginx); when the API lives on a different host (split-origin dev,
+// separate API domain) NEXT_PUBLIC_API_URL prepends it. Mirrors lib/api.ts.
+const HTTP_BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
+
 // ── Frame types (server → client) ────────────────────────────────────────────
 // Progress events come on channel `progress:{pid}`.
 export interface StepEvent {
@@ -99,7 +104,7 @@ export function useProgress(projectId: string): UseProgressReturn {
     if (!projectId) return
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
     if (!token) return
-    fetch(`/api/projects/${projectId}`, {
+    fetch(`${HTTP_BASE}/api/projects/${projectId}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(r => r.ok ? r.json() : null)
@@ -173,7 +178,7 @@ export function useProgress(projectId: string): UseProgressReturn {
     const fromOffset = offsetsRef.current[step] ?? 0
     try {
       const resp = await fetch(
-        `/api/projects/${projectId}/steps/${step}/log?from_offset=${fromOffset}${fromOffset === 0 ? '&tail=200000' : ''}`,
+        `${HTTP_BASE}/api/projects/${projectId}/steps/${step}/log?from_offset=${fromOffset}${fromOffset === 0 ? '&tail=200000' : ''}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
       if (!resp.ok) return

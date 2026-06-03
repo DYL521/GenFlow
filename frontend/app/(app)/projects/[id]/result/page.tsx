@@ -38,7 +38,7 @@ function FigureImg({ src, alt, fallback, height = 420 }: {
   )
 }
 import { useLang, useT } from '@/lib/i18n'
-import { api, getProject, type Project } from '@/lib/api'
+import { api, assetUrl, getProject, type Project } from '@/lib/api'
 import { RESULT_SECTIONS, MOCK_SUMMARY } from '@/lib/mock/results'
 
 // Real numbers fetched from /api/projects/{id}/summary; we overlay them on
@@ -98,15 +98,16 @@ export default function ResultPage() {
   // Real figure paths served by `/api/projects/{id}/figures/{filename}` after
   // step 5/6/8 ran. Frontend `<FigureImg>` wraps them with a graceful
   // fallback to the SVG mock components when the file 404s (pre-step state).
+  const fig = (name: string) => assetUrl(`/api/projects/${id}/figures/${name}`)
   const FIGS = {
-    umap: `/api/projects/${id}/figures/06_umap_annotated.png`,
-    batch: `/api/projects/${id}/figures/04_batch_umap.png`,
-    elbow: `/api/projects/${id}/figures/04_elbow_plot.png`,
-    dotMarkers: `/api/projects/${id}/figures/06_dotplot_markers.png`,
-    proportion: `/api/projects/${id}/figures/06_celltype_proportion.png`,
-    goEC: `/api/projects/${id}/figures/08_go_EC.png`,
-    goMac: `/api/projects/${id}/figures/08_go_Macrophage.png`,
-    keggMac: `/api/projects/${id}/figures/08_kegg_Macrophage.png`,
+    umap: fig('06_umap_annotated.png'),
+    batch: fig('04_batch_umap.png'),
+    elbow: fig('04_elbow_plot.png'),
+    dotMarkers: fig('06_dotplot_markers.png'),
+    proportion: fig('06_celltype_proportion.png'),
+    goEC: fig('08_go_EC.png'),
+    goMac: fig('08_go_Macrophage.png'),
+    keggMac: fig('08_kegg_Macrophage.png'),
   }
   const [openCustomize, setOpenCustomize] = useState(false)
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
@@ -189,14 +190,14 @@ export default function ResultPage() {
             <Button
               variant="outline"
               leading={<Share2 size={14} />}
-              onClick={() => window.open(`/api/projects/${id}/report`, '_blank')}
+              onClick={() => window.open(assetUrl(`/api/projects/${id}/report`), '_blank')}
             >
               {lang === 'zh' ? '查看完整报告' : 'Full report'}
             </Button>
             <Button
               variant="outline"
               leading={<Download size={14} />}
-              onClick={() => { window.location.href = `/api/projects/${id}/report.pdf` }}
+              onClick={() => { window.location.href = assetUrl(`/api/projects/${id}/report.pdf`) }}
             >
               {lang === 'zh' ? '下载 PDF' : 'Download PDF'}
             </Button>
@@ -379,7 +380,7 @@ export default function ResultPage() {
                 { name: 'parameters.json', size: '8 KB' },
                 { name: 'session_info.txt', size: '4 KB' },
               ].map((f) => (
-                <a key={f.name} className={styles.fileRow} href={`/api/projects/${id}/files/${f.name}`} target="_blank" rel="noreferrer">
+                <a key={f.name} className={styles.fileRow} href={assetUrl(`/api/projects/${id}/files/${f.name}`)} target="_blank" rel="noreferrer">
                   <FileText size={16} color="var(--ink-mid)" />
                   <span className={styles.fileName}>{f.name}</span>
                   <span className={styles.fileSize}>{f.size}</span>

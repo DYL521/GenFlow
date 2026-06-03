@@ -3,6 +3,14 @@ import axios from 'axios'
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
 export const api = axios.create({ baseURL: BASE })
 
+/** Absolute URL for a backend asset the browser loads directly (<img src>,
+ *  <a href>, window.location) instead of through the axios client. Such URLs
+ *  must carry the API base — a bare `/api/...` resolves against the page
+ *  origin, which 404s whenever the API is served from a different host
+ *  (CDN, split-origin dev, separate API domain). These asset endpoints are
+ *  unauthenticated, so no token is needed. */
+export const assetUrl = (path: string) => `${BASE}${path}`
+
 /** Extract human-readable message from FastAPI/Pydantic validation errors. */
 export function apiErrorMessage(e: unknown, fallback = '请求失败'): string {
   const err = e as { response?: { data?: { detail?: string | unknown[] | Record<string, unknown> } } }

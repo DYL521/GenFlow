@@ -9,6 +9,11 @@ interface Cell {
   visible: boolean
 }
 
+// Round to 3 decimals so the rendered `left:%`/`top:%` strings are byte-identical
+// across engines. Math.cos/sin are not guaranteed bit-stable between Node (SSR)
+// and the browser (CSR), and the last-ULP drift leaked into a hydration mismatch.
+const r3 = (v: number) => Math.round(v * 1000) / 1000
+
 function seed(n: number): Cell[] {
   // Deterministic spread so SSR/CSR match.
   const cells: Cell[] = []
@@ -17,8 +22,8 @@ function seed(n: number): Cell[] {
     const phi = (i / n) * Math.PI * 2 * 1.618
     const r = 0.5 + Math.sin(i * 0.7) * 0.35
     cells.push({
-      x: 50 + Math.cos(phi) * r * 30,
-      y: 50 + Math.sin(phi) * r * 30,
+      x: r3(50 + Math.cos(phi) * r * 30),
+      y: r3(50 + Math.sin(phi) * r * 30),
       cluster: clusters[i % clusters.length],
       visible: true,
     })
