@@ -3,7 +3,7 @@ suppressPackageStartupMessages({
   library(org.Hs.eg.db); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 8; STEP_NAME <- "EC-Mac 富集分析"
 STEP_START <- Sys.time()
 
@@ -58,10 +58,16 @@ tryCatch({
 
     Idents(sub) <- sub$group
     if (!all(c(group1, group2) %in% levels(Idents(sub)))) return(NULL)
-    sub <- JoinLayers(sub)
+    sub <- prep_markers(sub)
+    # On the SCT path FindMarkers defaults to recorrect_umi=TRUE, which re-runs
+    # the cross-sample UMI correction on just the two groups being compared and
+    # re-triggers "multiple models with unequal library sizes" — even though
+    # prep_markers() already ran PrepSCTFindMarkers(). Reuse those corrected
+    # counts instead. The arg is a no-op on the LogNormalize path.
     deg <- FindMarkers(sub, ident.1 = group2, ident.2 = group1,
                        test.use = deg_test, min.pct = 0.1,
-                       logfc.threshold = 0.25, verbose = FALSE)
+                       logfc.threshold = 0.25, verbose = FALSE,
+                       recorrect_umi = FALSE)
     deg <- deg[deg$p_val_adj < pcut, ]
     save_csv(deg, pid, sprintf("08_deg_%s_%s_vs_%s.csv",
              gsub(" ", "_", cell_type_label), group2, group1))

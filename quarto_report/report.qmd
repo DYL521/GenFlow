@@ -29,14 +29,17 @@ format:
     lang: zh
     # Click-to-zoom lightbox JS for every figure.
     include-after-body: lightbox.html
+    # Nature CSL is html-only: pandoc fetches the URL, but typst's
+    # #set bibliography(style:) rejects a URL ("unknown style") and aborts the
+    # whole PDF render. Typst falls back to its built-in default style instead.
+    csl: https://www.zotero.org/styles/nature
 crossref:
   fig-title: "图"
   tbl-title: "表"
   fig-prefix: "图"
   tbl-prefix: "表"
   title-delim: " ·"
-bibliography: genflow_refs.bib
-csl: https://www.zotero.org/styles/nature  # 默认 Nature 风格; 投其它刊时换 .csl 文件即可
+bibliography: genflow-refs.bib  # no underscore: Quarto escapes "_" in the typst #bibliography() path, breaking PDF render
 link-citations: true
 execute:
   echo: false

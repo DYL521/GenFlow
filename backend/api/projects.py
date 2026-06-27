@@ -19,6 +19,18 @@ router = APIRouter()
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
+def _aware_iso(dt) -> Optional[str]:
+    """ISO string with an explicit UTC offset. Mongo round-trips datetimes as
+    tz-naive UTC; without re-attaching tzinfo the bare ISO (e.g.
+    `2026-06-03T12:38:00`) gets parsed by the browser as *local* time, which on
+    a UTC+8 machine inflates "elapsed since start" by 8h. Mirrors runs.py._aware."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
+
+
 async def _get_proj(project_id: str, user: User) -> Project:
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj or proj.user_id != user.id:
@@ -74,8 +86,8 @@ async def _proj_out(proj: Project) -> dict:
         "name": proj.name,
         "description": proj.description,
         "grouping": proj.grouping,
-        "created_at": proj.created_at.isoformat(),
-        "updated_at": proj.updated_at.isoformat(),
+        "created_at": _aware_iso(proj.created_at),
+        "updated_at": _aware_iso(proj.updated_at),
         "result_url": proj.result_url,
         "pipeline_status": pipeline_status,
         "display_status": display,
@@ -90,9 +102,7 @@ async def _proj_out(proj: Project) -> dict:
         # the Progress page can show "elapsed since pipeline started"
         # instead of "elapsed since page mount" — fixes the timer reset
         # on every reload bug.
-        "current_run_started_at": (
-            active.started_at.isoformat() if active and active.started_at else None
-        ),
+        "current_run_started_at": _aware_iso(active.started_at) if active else None,
     }
 
 
@@ -347,7 +357,7 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
 
     return {
         "project_name": proj.name,
-        "updated_at": proj.updated_at.isoformat() if proj.updated_at else None,
+        "updated_at": _aware_iso(proj.updated_at),
         "total_cells": qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
         "samples": parse.get("n_samples"),
         "retained_pct": qc.get("stats", {}).get("retention_pct"),

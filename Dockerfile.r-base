@@ -79,6 +79,14 @@ RUN R -e "tryCatch( \
     error=function(e) message('SeuratDisk skipped: ', e$message) \
   )"
 
+# ── Layer 7b: DoubletFinder (GitHub-only) ─────────────────────────────────────
+# Step 2 doublet detection. Not on CRAN; without it 02_qc_filter.R silently
+# disables the doublet pass (doubletfinder=false in the audit) even though the
+# UI defaults to "DoubletFinder". Pin to the maintained fork.
+RUN R -e "options(timeout=600); \
+  remotes::install_github('chris-mcginnis-ucsf/DoubletFinder', upgrade='never')" && \
+    R -e "stopifnot('DoubletFinder' %in% installed.packages()[,'Package'])"
+
 # ── Layer 8: Quarto report packages ───────────────────────────────────────────
 RUN R -e "install.packages(c('DT','knitr','rmarkdown','glue','gt'), \
     repos='https://cran.r-project.org')"

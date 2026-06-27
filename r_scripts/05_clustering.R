@@ -37,13 +37,18 @@ tryCatch({
   for (res in resolutions) {
     seurat <- FindClusters(seurat, resolution = res, algorithm = algo_code, verbose = FALSE)
   }
-  p_tree <- clustree(seurat, prefix = "RNA_snn_res.")
+  # FindClusters names its columns after the active assay's SNN graph
+  # (`<assay>_snn_res.<r>`). With SCTransform the assay is "SCT", not "RNA", so
+  # a hardcoded "RNA_snn_res." prefix matched nothing and clustree aborted with
+  # "Less than two column names matched the prefix". Derive it from the assay.
+  snn_prefix <- paste0(DefaultAssay(seurat), "_snn_res.")
+  p_tree <- clustree(seurat, prefix = snn_prefix)
   save_plot(p_tree, pid, "05_clustree", width = 10, height = 12)
 
   # Use user-specified or default resolution
   best_res  <- params$resolution
-  res_col   <- sprintf("RNA_snn_res.%.1f", best_res)
-  if (!res_col %in% colnames(seurat@meta.data)) res_col <- "RNA_snn_res.0.5"
+  res_col   <- sprintf("%s%.1f", snn_prefix, best_res)
+  if (!res_col %in% colnames(seurat@meta.data)) res_col <- paste0(snn_prefix, "0.5")
   Idents(seurat) <- seurat@meta.data[[res_col]]
   seurat$seurat_clusters <- Idents(seurat)
 

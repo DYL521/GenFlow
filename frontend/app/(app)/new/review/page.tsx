@@ -117,7 +117,7 @@ export default function ReviewPage() {
       {/* Stat tiles */}
       <div className={styles.statGrid}>
         <ReviewStat label={lang === 'zh' ? '细胞总数' : 'Total cells'} value={totalCells > 0 ? totalCells.toLocaleString() : '—'} />
-        <ReviewStat label={lang === 'zh' ? '样本' : 'Samples'} value={String(draft.samples.length)} sub={`${controlN} + ${diseaseN}`} />
+        <ReviewStat label={lang === 'zh' ? '样本' : 'Samples'} value={String(draft.samples.length)} sub={lang === 'zh' ? `对照 ${controlN} · 疾病 ${diseaseN}` : `${controlN} ctrl · ${diseaseN} dis`} />
         <ReviewStat label={lang === 'zh' ? '流程步骤' : 'Pipeline steps'} value={`${enabledSteps}/12`} />
         <ReviewStat label={lang === 'zh' ? '预计耗时' : 'Est. duration'} value={`~${eta}`} sub={lang === 'zh' ? '分钟' : 'min'} />
       </div>

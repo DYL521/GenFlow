@@ -2,7 +2,7 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 9; STEP_NAME <- "EC 亚群分析"
 STEP_START <- Sys.time()
 
@@ -34,6 +34,13 @@ tryCatch({
   sub <- subset(seurat, cells = ec_cells)
 
   log_step(STEP, STEP_NAME, 30, sprintf("Re-clustering %d EC/LSEC cells...", ncol(sub)))
+  # Sub-cluster on the RNA (log-normalized) assay rather than SCT residuals.
+  # FindVariableFeatures on an SCT subset recombines the per-sample residual
+  # matrices and dies with "number of columns of matrices must match" once a
+  # model is sparsely represented in the subset (rare on big subsets like EC,
+  # fatal on small ones like LSEC). RNA log-norm is the standard substrate for
+  # sub-clustering + module scoring anyway, and is path-agnostic.
+  if ("RNA" %in% Assays(sub)) { DefaultAssay(sub) <- "RNA"; sub <- ensure_rna_normalized(sub) }
   sub <- FindVariableFeatures(sub, nfeatures = 2000, verbose = FALSE)
   sub <- ScaleData(sub, verbose = FALSE)
   sub <- RunPCA(sub, npcs = 20, verbose = FALSE)
@@ -41,7 +48,7 @@ tryCatch({
   sub <- FindNeighbors(sub, dims = 1:20, verbose = FALSE)
   sub <- FindClusters(sub, resolution = sub_res, verbose = FALSE)
 
-  sub <- JoinLayers(sub)
+  sub <- prep_markers(sub)
 
   # Score subtypes
   for (st in names(EC_SUBTYPES)) {
@@ -65,8 +72,13 @@ tryCatch({
   p_grp  <- DimPlot(sub, group.by = "group", reduction = "umap") + ggtitle("By Group")
   save_plot(p_umap | p_grp, pid, "09_ec_subtype_umap", width = 14, height = 6)
 
+  # recorrect_umi=FALSE: sub was already PrepSCTFindMarkers'd via prep_markers()
+  # above; let FindAllMarkers reuse those corrected counts instead of re-running
+  # SCT correction per cluster (which errors on the multi-model subset). No-op
+  # on the LogNormalize path.
   markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.25,
-                            logfc.threshold = 0.25, verbose = FALSE)
+                            logfc.threshold = 0.25, verbose = FALSE,
+                            recorrect_umi = FALSE)
   save_csv(markers, pid, "09_ec_subtype_markers.csv")
 
   prop_df <- sub@meta.data %>%

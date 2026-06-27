@@ -4,12 +4,14 @@ const BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
 export const api = axios.create({ baseURL: BASE })
 
 /** Absolute URL for a backend asset the browser loads directly (<img src>,
- *  <a href>, window.location) instead of through the axios client. Such URLs
- *  must carry the API base — a bare `/api/...` resolves against the page
- *  origin, which 404s whenever the API is served from a different host
- *  (CDN, split-origin dev, separate API domain). These asset endpoints are
+ *  <a href>, window.location, fetch) instead of through the axios client. A
+ *  bare `/api/...` resolves against the page origin, which 404s whenever the
+ *  API is served from a different host (CDN, split-origin dev, separate API
+ *  domain), so we prepend the API base. Already-absolute URLs (e.g. a presigned
+ *  OSS PUT url) are passed through untouched. These asset endpoints are
  *  unauthenticated, so no token is needed. */
-export const assetUrl = (path: string) => `${BASE}${path}`
+export const assetUrl = (path: string) =>
+  /^(https?:|wss?:|\/\/)/.test(path) ? path : `${BASE}${path}`
 
 /** Extract human-readable message from FastAPI/Pydantic validation errors. */
 export function apiErrorMessage(e: unknown, fallback = '请求失败'): string {

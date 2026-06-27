@@ -52,7 +52,13 @@ tryCatch({
   ret <- system(cmd, intern = FALSE)
   if (ret != 0) stop("Quarto render.py 调用失败，请检查日志")
 
+  # Report only the formats that actually landed — PDF (typst) can fail while
+  # HTML succeeds, so don't claim "+ report.pdf" unconditionally.
+  made <- character(0)
+  if (file.exists(file.path(output_dir, "index.html"))) made <- c(made, "index.html")
+  if (file.exists(file.path(output_dir, "report.pdf")))  made <- c(made, "report.pdf")
+  if (length(made) == 0) stop("报告渲染未产出任何文件")
   log_done(STEP, STEP_NAME,
-    sprintf("报告已生成: projects/%s/report/index.html + report.pdf", pid))
+    sprintf("报告已生成: projects/%s/report/%s", pid, paste(made, collapse = " + ")))
 
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

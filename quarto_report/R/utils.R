@@ -162,7 +162,16 @@ render_params_appendix <- function() {
 
 # ── 路径工具 ─────────────────────────────────────────────────────────────────
 
-fig_path  <- function(name) file.path(params$figures_dir, paste0(name, ".png"))
+fig_path  <- function(name) {
+  # render.py copies figures into <render-cwd>/figures, and Quarto/knitr render
+  # with cwd = the document dir. Prefer that relative path so embed-resources
+  # base64-inlines the image (an absolute /tmp/... path is left as a dead link
+  # and dropped after the temp dir is cleaned up). Fall back to the absolute
+  # figures_dir for direct renders that don't stage into a temp dir.
+  rel <- file.path("figures", paste0(name, ".png"))
+  if (file.exists(rel)) return(rel)
+  file.path(params$figures_dir, paste0(name, ".png"))
+}
 tbl_path  <- function(name) file.path(params$tables_dir,  paste0(name, ".csv"))
 
 # ── 判断输出格式 ──────────────────────────────────────────────────────────────
@@ -199,12 +208,13 @@ fig <- function(name, caption = NULL, width = "100%", height = NULL,
     # reason in the report makes "未生成" mean something.
     reason <- read_skip_reason(name)
     msg <- if (!is.null(reason)) reason else "数据不足或对应步骤未运行"
+    # Return asis_output rather than cat(): the fig() chunks don't set
+    # `#| output: asis`, so a bare cat() is captured as stdout and shown as
+    # literal text. asis_output() emits as-is regardless of the chunk option.
     if (is_pdf_output()) {
-      cat(sprintf("\n> **图表未生成**: %s — %s\n\n", name, msg))
-    } else {
-      cat(sprintf('<div class="fig-missing">📊 %s — %s</div>\n', name, msg))
+      return(knitr::asis_output(sprintf("\n> **图表未生成**: %s — %s\n\n", name, msg)))
     }
-    return(invisible(NULL))
+    return(knitr::asis_output(sprintf('<div class="fig-missing">📊 %s — %s</div>\n', name, msg)))
   }
 
   # Append stats note (e.g. "n=720 cells · Wilcoxon · BH p<0.05") to caption.
@@ -219,8 +229,13 @@ fig <- function(name, caption = NULL, width = "100%", height = NULL,
   fig_id <- if (!is.null(id)) id else paste0("fig-", gsub("[^a-zA-Z0-9]+", "-", name))
   if (!is_pdf_output()) {
     cap_str <- if (is.null(caption)) "" else caption
-    cat(sprintf('\n![%s](%s){#%s width=%s}\n\n',
-                cap_str, p, fig_id, width))
+    # asis_output (not cat): the calling fig() chunks lack `#| output: asis`,
+    # so cat() output is captured as literal stdout and rendered inside a
+    # <pre><code> block instead of as an <img>. Returning asis_output makes
+    # Quarto interpret the `![](path)` markdown and (with embed-resources)
+    # base64-inline the figure, so the HTML is genuinely self-contained.
+    return(knitr::asis_output(sprintf('\n![%s](%s){#%s width=%s}\n\n',
+                cap_str, p, fig_id, width)))
   } else {
     # PDF/Typst path — knitr::include_graphics is more reliable.
     opts <- list(out.width = width)

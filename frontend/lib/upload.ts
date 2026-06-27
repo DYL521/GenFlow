@@ -1,7 +1,7 @@
 // Real 10x upload pipeline: group selected files into samples, then for each
 // file run presign → PUT bytes → complete. Replaces the mock sample generator
 // that the GenFlow v2 prototype shipped with.
-import { presignUpload, uploadComplete } from './api'
+import { assetUrl, presignUpload, uploadComplete } from './api'
 
 // e.g. GSM4041150_healthy1_cd45+_barcodes.tsv.gz → stem "GSM4041150_healthy1_cd45+"
 const TENX_SUFFIX = /_(barcodes|features|genes|matrix)\.(tsv|mtx)(\.gz)?$/i
@@ -52,7 +52,7 @@ export function isCompleteSample(files: File[]): boolean {
 
 async function uploadOneFile(projectId: string, sampleName: string, sampleId: string, file: File) {
   const { upload_url, oss_key } = await presignUpload(projectId, sampleName, file.name)
-  const put = await fetch(upload_url, { method: 'PUT', body: file })
+  const put = await fetch(assetUrl(upload_url), { method: 'PUT', body: file })
   if (!put.ok) throw new Error(`PUT ${file.name} → ${put.status}`)
   await uploadComplete(projectId, sampleName, sampleId, oss_key, fileTypeOf(file.name))
 }

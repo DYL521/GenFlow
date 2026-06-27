@@ -2,7 +2,7 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 11; STEP_NAME <- "Mac 亚群分析"
 STEP_START <- Sys.time()
 
@@ -32,6 +32,12 @@ tryCatch({
   sub <- subset(seurat, cells = mac_cells)
 
   log_step(STEP, STEP_NAME, 30, sprintf("Re-clustering %d Macrophage cells...", ncol(sub)))
+  # Sub-cluster on the RNA (log-normalized) assay rather than SCT residuals:
+  # FindVariableFeatures on an SCT subset recombines per-sample residual
+  # matrices and dies with "number of columns of matrices must match" when a
+  # model is sparsely represented in the subset. RNA log-norm is the standard
+  # substrate for sub-clustering + module scoring anyway, and is path-agnostic.
+  if ("RNA" %in% Assays(sub)) { DefaultAssay(sub) <- "RNA"; sub <- ensure_rna_normalized(sub) }
   sub <- FindVariableFeatures(sub, nfeatures = 2000, verbose = FALSE)
   sub <- ScaleData(sub, verbose = FALSE)
   sub <- RunPCA(sub, npcs = 15, verbose = FALSE)
@@ -61,8 +67,13 @@ tryCatch({
   p_grp  <- DimPlot(sub, group.by = "group", reduction = "umap") + ggtitle("By Group")
   save_plot(p_umap | p_grp, pid, "11_mac_subtype_umap", width = 14, height = 6)
 
+  # Prep the SCT assay once and reuse its corrected counts (recorrect_umi=FALSE)
+  # so FindAllMarkers doesn't re-run cross-sample correction per cluster on this
+  # multi-model subset. No-op on the LogNormalize path.
+  sub <- prep_markers(sub)
   markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.25,
-                            logfc.threshold = 0.25, verbose = FALSE)
+                            logfc.threshold = 0.25, verbose = FALSE,
+                            recorrect_umi = FALSE)
   save_csv(markers, pid, "11_mac_subtype_markers.csv")
 
   prop_df <- sub@meta.data %>%

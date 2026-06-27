@@ -2,7 +2,7 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 10; STEP_NAME <- "LSEC 亚群分析"
 STEP_START <- Sys.time()
 
@@ -31,6 +31,12 @@ tryCatch({
   sub <- subset(seurat, cells = lsec_cells)
 
   log_step(STEP, STEP_NAME, 30, sprintf("Re-clustering %d LSEC cells...", ncol(sub)))
+  # Sub-cluster on the RNA (log-normalized) assay rather than SCT residuals:
+  # FindVariableFeatures on a small SCT subset combines per-sample residual
+  # matrices and dies with "number of columns of matrices must match" when a
+  # model is sparsely represented (LSEC here is only ~165 cells). RNA log-norm
+  # is the standard substrate for sub-clustering + module scoring, path-agnostic.
+  if ("RNA" %in% Assays(sub)) { DefaultAssay(sub) <- "RNA"; sub <- ensure_rna_normalized(sub) }
   sub <- FindVariableFeatures(sub, nfeatures = 2000, verbose = FALSE)
   sub <- ScaleData(sub, verbose = FALSE)
   sub <- RunPCA(sub, npcs = 15, verbose = FALSE)
@@ -63,13 +69,19 @@ tryCatch({
   # On small cell pools (a few hundred), default min.pct=0.25 + logfc=0.25
   # routinely returns 0 markers. Try a fall-back relaxed pass before giving
   # up so the report has SOMETHING actionable.
+  # Prep the SCT assay once and reuse its corrected counts (recorrect_umi=FALSE)
+  # so FindAllMarkers doesn't re-run cross-sample correction per cluster on this
+  # multi-model subset. No-op on the LogNormalize path.
+  sub <- prep_markers(sub)
   markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.25,
-                            logfc.threshold = 0.25, verbose = FALSE)
+                            logfc.threshold = 0.25, verbose = FALSE,
+                            recorrect_umi = FALSE)
   if (nrow(markers) == 0) {
     log_step(STEP, STEP_NAME, 80,
       "No markers at default thresholds — retrying with min.pct=0.1, logfc=0.1...")
     markers <- FindAllMarkers(sub, only.pos = TRUE, min.pct = 0.1,
-                              logfc.threshold = 0.1, verbose = FALSE)
+                              logfc.threshold = 0.1, verbose = FALSE,
+                              recorrect_umi = FALSE)
   }
   if (nrow(markers) == 0) {
     # Still empty — emit a placeholder explaining why.

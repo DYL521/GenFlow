@@ -113,6 +113,23 @@ export default function ProgressPage() {
     }
   }
 
+  // "Retry from this step" on a failed run: a single-step rerun would fix the
+  // failed step but leave 9-12 unrun, so the user is stranded with a
+  // half-finished pipeline. A full run skips already-done steps and resumes
+  // from the failed (non-done) step through report generation.
+  const retryFromFailed = async () => {
+    setRetrying(true)
+    try {
+      await runProject(id)
+      await mutate()
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已从失败步骤继续运行' : 'Resumed from the failed step' })
+    } catch (e) {
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Retry failed') })
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   // Continue running stale downstream steps. Triggered when an earlier
   // step was re-run alone (e.g. via "Retry from this step" or a manual
   // step-flow rerun) and 8-12 sit in `stale` — without an explicit
@@ -271,7 +288,7 @@ export default function ProgressPage() {
         <FailureCard
           step={failedEvent.step}
           error={failedEvent.message || ''}
-          onRetry={() => restartFrom(failedEvent.step)}
+          onRetry={() => retryFromFailed()}
           onEdit={() => setEditOpen(true)}
           retrying={retrying}
         />

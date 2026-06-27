@@ -115,7 +115,7 @@ export const STRINGS: Record<string, StringEntry> = {
   'learn.param_what':    { zh: '这是什么',        en: 'What this is' },
   'learn.param_impact':  { zh: '调整的影响',      en: 'Impact of changing' },
   'new.summary.steps':   { zh: '将运行 12 个步骤', en: 'Will run 12 pipeline steps' },
-  'new.summary.eta':     { zh: '预计 {min} 分钟', en: 'Est. {min} min' },
+  'new.summary.eta':     { zh: '预计耗时', en: 'Est. time' },
   'new.summary.cta':     { zh: '启动分析',       en: 'Start the run' },
   'new.summary.draft':   { zh: '保存为草稿',     en: 'Save as draft' },
   'new.preview_qc':      { zh: '预览 QC 分布',   en: 'Preview QC distribution' },

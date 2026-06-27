@@ -111,8 +111,8 @@ class Project(Document):
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
     2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100},
-    3:  {"method": "LogNormalize", "n_variable_features": 2000,
-        "scale_factor": 10000, "regress_vars": ["percent.mt"]},
+    3:  {"method": "SCTransform", "n_variable_features": 2000,
+        "scale_factor": 10000, "regress_vars": ["percent.mt"]},  # match the frontend "推荐" default
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,

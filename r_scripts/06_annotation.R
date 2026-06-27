@@ -2,7 +2,7 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 6; STEP_NAME <- "细胞类型注释"
 STEP_START <- Sys.time()
 
@@ -26,8 +26,8 @@ tryCatch({
   log_step(STEP, STEP_NAME, 10, "Loading clustered object...")
   seurat <- load_seurat(pid, "05_clustered.rds")
 
-  log_step(STEP, STEP_NAME, 20, "Joining layers (Seurat v5)...")
-  seurat <- JoinLayers(seurat)
+  log_step(STEP, STEP_NAME, 20, "Preparing assay for marker detection...")
+  seurat <- prep_markers(seurat)
 
   marker_min_pct <- params$min_pct %||% 0.25
   marker_min_lfc <- params$min_logfc %||% 0.25

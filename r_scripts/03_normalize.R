@@ -2,7 +2,7 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 3; STEP_NAME <- "标准化"
 STEP_START <- Sys.time()
 
@@ -34,8 +34,19 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 80, "Plotting top variable features...")
   tryCatch({
-    top20 <- head(VariableFeatures(seurat), 20)
-    p <- VariableFeaturePlot(seurat)
+    # VariableFeaturePlot can't read an SCTAssay's mean/variance metrics
+    # ("incorrect number of dimensions"), so on the SCT path the figure was
+    # silently skipped. Compute a standard mean-variance HVG plot on a
+    # temporary RNA-assay copy — works for both SCTransform and LogNormalize.
+    vf_obj <- seurat
+    if ("RNA" %in% Assays(vf_obj) && DefaultAssay(vf_obj) != "RNA") {
+      DefaultAssay(vf_obj) <- "RNA"
+      vf_obj <- ensure_rna_normalized(vf_obj)
+      vf_obj <- FindVariableFeatures(vf_obj, selection.method = "vst",
+                                     nfeatures = n_hvg, verbose = FALSE)
+    }
+    top20 <- head(VariableFeatures(vf_obj), 20)
+    p <- VariableFeaturePlot(vf_obj)
     p <- LabelPoints(plot = p, points = top20, repel = TRUE)
     save_plot(p, pid, "03_variable_features", width = 10, height = 6)
   }, error = function(e) {
