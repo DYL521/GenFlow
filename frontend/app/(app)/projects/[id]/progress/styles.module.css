@@ -1,4 +1,4 @@
-.page { display: flex; flex-direction: column; gap: var(--s-7); }
+.page { display: flex; flex-direction: column; gap: var(--s-7); animation: fadeUp 0.4s var(--ease-out) both; }
 
 /* ── Header ── */
 .head { display: grid; grid-template-columns: 1fr auto; gap: var(--s-4); align-items: flex-start; }
@@ -40,9 +40,10 @@
 /* ── Cards ── */
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
   padding: var(--s-5);
+  box-shadow: var(--shadow-1);
 }
 .cardHead {
   display: flex; align-items: center; gap: var(--s-3);
@@ -74,7 +75,10 @@
 .specimenWrap {
   position: relative;
   height: 380px;
-  background: var(--surface-2);
+  background:
+    radial-gradient(circle at 30% 30%, var(--stain-jade-soft), transparent 50%),
+    radial-gradient(circle at 76% 66%, var(--stain-magenta-soft), transparent 50%),
+    var(--surface-2);
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
@@ -123,7 +127,7 @@
 .subTaskBox {
   display: flex; align-items: center; gap: var(--s-3);
   padding: var(--s-3) var(--s-4);
-  background: var(--surface-2); border-radius: var(--r-2);
+  background: var(--surface-2); border-radius: 10px;
 }
 .spinner {
   width: 18px; height: 18px; flex-shrink: 0;

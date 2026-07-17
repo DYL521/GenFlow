@@ -119,7 +119,7 @@ services:
       replicas: 1
       resources:
         limits:
-          memory: 16G
+          memory: 24G
         reservations:
           memory: 4G
 

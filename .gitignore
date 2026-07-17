@@ -63,3 +63,6 @@ next-env.d.ts
 # (docker-compose.yml is committed; ignore local override)
 docker-compose.override.yml
 .superpowers/
+
+
+desgin

@@ -23,6 +23,15 @@ tryCatch({
   grouping       <- params$grouping
   disease_group  <- if (!is.null(grouping$disease_group)) grouping$disease_group else "Disease"
   control_group  <- if (!is.null(grouping$control_group)) grouping$control_group else "Control"
+  # Multi-group support: pass the full group list to the renderer so the report
+  # header can display all conditions even though the legacy two-group sections
+  # still focus on the primary disease vs control comparison.
+  if (!is.null(grouping$groups) && length(grouping$groups) > 0) {
+    all_groups <- vapply(grouping$groups, function(g) g$name %||% g$label %||% "", character(1))
+  } else {
+    all_groups <- c(control_group, disease_group)
+  }
+  groups_str     <- paste(all_groups, collapse = ",")
   project_name   <- if (!is.null(params$title))           params$title           else pid
   organism       <- if (!is.null(params$organism))        params$organism        else "human"
 
@@ -35,6 +44,7 @@ tryCatch({
       "--project_name '%s'",
       "--disease_group %s",
       "--control_group %s",
+      "--groups '%s'",
       "--figures_dir %s",
       "--tables_dir %s",
       "--results_dir %s",
@@ -44,7 +54,7 @@ tryCatch({
     ),
     render_py, pid,
     gsub("'", "\\'", project_name),   # 转义单引号
-    disease_group, control_group,
+    disease_group, control_group, groups_str,
     figures_dir, tables_dir, results_dir,
     output_dir, organism
   )

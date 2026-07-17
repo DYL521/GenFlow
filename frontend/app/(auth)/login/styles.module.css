@@ -1,6 +1,6 @@
 .page {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1.05fr 0.95fr;
   min-height: 100vh;
 }
 .hero {
@@ -78,7 +78,8 @@
   align-items: center;
   justify-content: center;
   padding: clamp(40px, 6vw, 80px);
-  background: var(--bg);
+  background: var(--surface-2);
+  border-left: 1px solid var(--hairline);
   position: relative;
 }
 .card {
@@ -86,9 +87,9 @@
   max-width: 400px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-4);
+  border-radius: 16px;
   padding: var(--s-7) var(--s-7);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-3);
 }
 .welcome {
   font-family: var(--ff-display);

@@ -6,25 +6,35 @@ source("utils/audit.R"); source("utils/seurat_compat.R")
 STEP <- 6; STEP_NAME <- "细胞类型注释"
 STEP_START <- Sys.time()
 
-# Liver cell type marker genes (matching M202506240211)
-LIVER_MARKERS <- list(
-  "EC"          = c("PECAM1","CDH5","ENG","CLEC14A","VWF"),
-  "LSEC"        = c("LYVE1","STAB1","STAB2","CLEC4G","CLEC4M","FCN2","FCN3"),
-  "Macrophage"  = c("CD68","MARCO","VSIG4","TIMD4","CSF1R","C1QB","C1QC"),
-  "T_cell"      = c("CD3D","CD3E","CD3G","TRAC","TRBC1","CD8A","CD4"),
-  "B_cell"      = c("CD19","MS4A1","CD79A","CD79B","IGHM","IGHG1"),
-  "pDC"         = c("LILRA4","IL3RA","CLEC4C","JCHAIN","PTCRA"),
-  "ILC"         = c("KLRB1","NCR1","GNLY","NKG7","GZMB"),
-  "Mast"        = c("TPSAB1","TPSB2","CPA3","KIT","ENPP3"),
-  "Mesenchyme"  = c("ACTA2","COL1A1","COL1A2","DCN","LUM","PDGFRB"),
-  "Epithelia"   = c("ALB","APOA1","APOA2","FABP1","HNF4A","ASGR1")
-)
+# Resolve the marker library used for annotation. The backend is the single
+# source of truth: flows.pipeline._get_merged_params always injects the
+# effective, frontend-editable library (the user's set, or the default
+# DEFAULT_CELLTYPE_MARKERS) as `params$custom_markers` — a named list of gene
+# vectors. There is intentionally no hardcoded default here; a missing library
+# means the script was invoked outside the pipeline, which is a caller error.
+resolve_markers <- function(params) {
+  cm <- params$custom_markers
+  # jsonlite decodes a JSON object of arrays to a named list of character
+  # vectors; coerce defensively and drop empty gene sets.
+  markers <- if (is.null(cm)) list()
+             else lapply(cm, function(g) as.character(unlist(g, use.names = FALSE)))
+  markers <- markers[vapply(markers, function(g) length(g) > 0, logical(1))]
+  if (length(markers) == 0) {
+    stop("No marker library provided. The pipeline injects params$custom_markers; ",
+         "pass --params '{\"custom_markers\": {...}}' for standalone runs.")
+  }
+  markers
+}
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
   log_step(STEP, STEP_NAME, 10, "Loading clustered object...")
   seurat <- load_seurat(pid, "05_clustered.rds")
+
+  CELLTYPE_MARKERS <- resolve_markers(params)
+  log_step(STEP, STEP_NAME, 12, sprintf("Using %d cell-type marker sets (%s).",
+           length(CELLTYPE_MARKERS), params$marker_source %||% "builtin"))
 
   log_step(STEP, STEP_NAME, 20, "Preparing assay for marker detection...")
   seurat <- prep_markers(seurat)
@@ -33,21 +43,52 @@ tryCatch({
   marker_min_lfc <- params$min_logfc %||% 0.25
   top_n_markers  <- params$top_markers_per_cluster %||% 10
   log_step(STEP, STEP_NAME, 25, "Finding cluster marker genes (Wilcoxon)...")
-  all_markers <- FindAllMarkers(seurat, only.pos = TRUE, min.pct = marker_min_pct,
+  # FindAllMarkers on 200k+ cells with default settings is a memory bomb because
+  # every cluster is compared against all others over all genes. Cap the cells
+  # used per cluster to keep peak RAM < ~20 GiB while still yielding reliable
+  # positive markers.
+  max_cells_per_cluster <- params$max_cells_per_cluster %||% 5000
+  downsample_obj <- seurat
+  if (max_cells_per_cluster > 0) {
+    cluster_sizes <- table(Idents(seurat))
+    large_clusters <- names(cluster_sizes[cluster_sizes > max_cells_per_cluster])
+    if (length(large_clusters) > 0) {
+      cells_to_keep <- unlist(lapply(levels(Idents(seurat)), function(cl) {
+        cl_cells <- WhichCells(seurat, idents = cl)
+        if (length(cl_cells) > max_cells_per_cluster) {
+          sample(cl_cells, max_cells_per_cluster)
+        } else {
+          cl_cells
+        }
+      }))
+      downsample_obj <- seurat[, cells_to_keep]
+    }
+  }
+  all_markers <- FindAllMarkers(downsample_obj, only.pos = TRUE, min.pct = marker_min_pct,
                                 logfc.threshold = marker_min_lfc, test.use = "wilcox", verbose = FALSE)
   save_csv(all_markers, pid, "06_all_markers_wilcox.csv")
 
   log_step(STEP, STEP_NAME, 60, "Scoring cell types with marker gene sets...")
-  for (ct in names(LIVER_MARKERS)) {
-    genes <- intersect(LIVER_MARKERS[[ct]], rownames(seurat))
+  # AddModuleScore on the full 200k+ cell object builds a dense binary feature
+  # matrix that can exhaust worker RAM. Compute scores on the same per-cluster
+  # downsampled object used for markers, then assign the winning label to every
+  # cell in each cluster. This keeps peak memory bounded while preserving
+  # cluster-level annotation quality.
+  score_obj <- downsample_obj
+  scored_types <- character(0)
+  for (ct in names(CELLTYPE_MARKERS)) {
+    genes <- intersect(CELLTYPE_MARKERS[[ct]], rownames(score_obj))
     if (length(genes) > 0) {
-      seurat <- AddModuleScore(seurat, features = list(genes), name = ct)
+      score_obj <- AddModuleScore(score_obj, features = list(genes), name = ct)
+      scored_types <- c(scored_types, ct)
     }
   }
 
-  # Assign cell type to each cluster by highest module score
-  score_cols <- paste0(names(LIVER_MARKERS), "1")
-  score_cols <- score_cols[score_cols %in% colnames(seurat@meta.data)]
+  # Assign cell type to each cluster by highest module score. Only types whose
+  # markers intersected the object were scored, so key off `scored_types`
+  # (a custom library may reference genes absent from this dataset).
+  score_cols <- paste0(scored_types, "1")
+  score_cols <- score_cols[score_cols %in% colnames(score_obj@meta.data)]
 
   # Confidence below this threshold → "Unknown" instead of forcing a label.
   # Real-world auto-annotation often has 15-25% of clusters that match no
@@ -63,8 +104,8 @@ tryCatch({
   cluster_confidence <- numeric(length(cluster_ids))
   names(cluster_confidence) <- cluster_ids
   for (cl in cluster_ids) {
-    cells_in_cl <- WhichCells(seurat, idents = cl)
-    mean_scores <- colMeans(seurat@meta.data[cells_in_cl, score_cols, drop = FALSE])
+    cells_in_cl <- WhichCells(score_obj, idents = cl)
+    mean_scores <- colMeans(score_obj@meta.data[cells_in_cl, score_cols, drop = FALSE])
     sorted <- sort(mean_scores, decreasing = TRUE)
     best  <- names(sorted)[1]
     margin <- sorted[1] - (if (length(sorted) > 1) sorted[2] else 0)
@@ -77,15 +118,22 @@ tryCatch({
   seurat$cell_type <- unname(cell_type_map[as.character(Idents(seurat))])
 
   log_step(STEP, STEP_NAME, 80, "Generating annotation plots...")
-  p_ann <- DimPlot(seurat, group.by = "cell_type", label = TRUE, label.size = 3,
+  # Annotation plots are QC visuals — downsampling to 50k keeps them responsive.
+  plot_cells <- min(50000, ncol(seurat))
+  plot_idx   <- sort(sample.int(ncol(seurat), plot_cells))
+  plot_obj   <- seurat[, plot_idx]
+  p_ann <- DimPlot(plot_obj, group.by = "cell_type", label = TRUE, label.size = 3,
                    reduction = "umap") +
     ggtitle("Cell Type Annotation") + theme(legend.position = "right")
   save_plot(p_ann, pid, "06_umap_annotated", width = 12, height = 8)
 
-  # Dot plot of marker genes
+  # Dot plot of marker genes — cap cells for responsiveness
+  plot_cells_dot <- min(50000, ncol(seurat))
+  plot_idx_dot   <- sort(sample.int(ncol(seurat), plot_cells_dot))
+  plot_obj_dot   <- seurat[, plot_idx_dot]
   top_markers <- all_markers %>% group_by(cluster) %>%
     slice_max(avg_log2FC, n = top_n_markers) %>% pull(gene) %>% unique()
-  p_dot <- DotPlot(seurat, features = top_markers, group.by = "cell_type") +
+  p_dot <- DotPlot(plot_obj_dot, features = top_markers, group.by = "cell_type") +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   save_plot(p_dot, pid, "06_dotplot_markers",
             width = max(14, length(top_markers) * 0.35), height = 6)

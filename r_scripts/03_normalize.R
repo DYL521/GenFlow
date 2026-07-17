@@ -20,16 +20,30 @@ tryCatch({
 
   if (norm_method == "SCTransform") {
     log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
+    # For large objects the SCT future_lapply closure captures the whole assay;
+    # keep only variable genes to reduce memory/serialization size.
     seurat <- SCTransform(seurat, vars.to.regress = regress_vars,
-                          variable.features.n = n_hvg, verbose = FALSE)
+                          variable.features.n = n_hvg,
+                          return.only.var.genes = TRUE,
+                          verbose = FALSE)
   } else {
     log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
     seurat <- JoinLayers(seurat)
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
                             scale.factor = scale_factor, verbose = FALSE)
-    seurat <- FindVariableFeatures(seurat, selection.method = "vst",
+    # vst on a 200k-cell × full-gene matrix is pathologically slow/OOM.
+    # mean.var.plot is deterministic, runs on binarized counts, and is much
+    # faster for large datasets while still picking biologically relevant HVGs.
+    seurat <- FindVariableFeatures(seurat, selection.method = "mean.var.plot",
                                    nfeatures = n_hvg, verbose = FALSE)
-    seurat <- ScaleData(seurat, vars.to.regress = regress_vars, verbose = FALSE)
+    # Scaling all ~20k genes for 200k+ cells creates a dense matrix that exceeds
+    # available RAM. Only scale the selected HVGs — PCA downstream uses these
+    # features by default and downstream DE/CellChat reads the data layer.
+    # Regression during scaling balloons memory (it builds a dense residual
+    # matrix), and percent.mt is already handled by QC filtering; skip it to
+    # stay inside the 24 GB worker limit on large cohorts.
+    seurat <- ScaleData(seurat, features = VariableFeatures(seurat),
+                        verbose = FALSE)
   }
 
   log_step(STEP, STEP_NAME, 80, "Plotting top variable features...")

@@ -1,13 +1,17 @@
 import re
+import io
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List, Optional
 from beanie import PydanticObjectId
 
-from models.project import Project, GroupingConfig, StepCache, STEP_DEFINITIONS
+from models.project import (
+    Project, GroupingConfig, StepCache, STEP_DEFINITIONS, DEFAULT_CELLTYPE_MARKERS,
+)
 from models.run import PipelineRun
 from models.user import User
 from services.jwt_service import get_current_user
@@ -257,6 +261,33 @@ async def get_report_pdf(project_id: str):
     raise HTTPException(501, "OSS PDF serving not implemented")
 
 
+@router.get("/{project_id}/report.zip")
+async def get_report_zip(project_id: str):
+    """Return the whole rendered report directory as a zip archive."""
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if not proj.result_url:
+        raise HTTPException(400, "Report not ready")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        report_dir = Path(settings.local_storage_root) / "projects" / project_id / "report"
+        if not report_dir.exists():
+            raise HTTPException(404, "Report directory not found")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in report_dir.rglob("*"):
+                if f.is_file():
+                    zf.write(f, f.relative_to(report_dir))
+        buf.seek(0)
+        fname = f"GenFlow_report_{project_id[:8]}.zip"
+        return StreamingResponse(
+            buf,
+            media_type="application/zip",
+            headers={"Content-Disposition": f"attachment; filename={fname}"},
+        )
+    raise HTTPException(501, "OSS report zip serving not implemented")
+
+
 class ConfirmAnnotationIn(BaseModel):
     overrides: List[dict] = []
 
@@ -311,13 +342,29 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
     clu = _read(base / "step_05_audit.json") or {}
     enr = _read(base / "step_08_audit.json") or {}
 
+    def _fmt_duration(s: float) -> str:
+        if not s:
+            return ""
+        h = int(s // 3600)
+        m = int((s % 3600) // 60)
+        return f"{h}h {m}min" if h else f"{m}min"
+
     # Pipeline wall-clock = sum of all step durations we can find.
     duration_sec = 0.0
+    step_timings = []
     for n in range(1, 13):
         a = _read(base / f"step_{n:02d}_audit.json") or {}
         d = a.get("duration_sec")
         if isinstance(d, (int, float)):
-            duration_sec += float(d)
+            seconds = float(d)
+            duration_sec += seconds
+            step_name = next((name for step, name, _script in STEP_DEFINITIONS if step == n), f"Step {n:02d}")
+            step_timings.append({
+                "step": n,
+                "name": step_name,
+                "duration_sec": round(seconds, 1),
+                "duration_human": _fmt_duration(seconds),
+            })
 
     # DEG / pathway / cell-comm counts — scan the step-8/11/7 CSV outputs.
     # Each CSV's row count (minus header) is the natural metric. Failures
@@ -348,12 +395,17 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
     lr_pairs = _count_csv_rows("07_cellchat_lr_pairs.csv")
     cellchat_skipped = (base / "07_cellchat_skipped.json").exists()
 
-    def _fmt_duration(s: float) -> str:
-        if not s:
-            return ""
-        h = int(s // 3600)
-        m = int((s % 3600) // 60)
-        return f"{h}h {m}min" if h else f"{m}min"
+    artifacts = []
+    for c in proj.step_cache or []:
+        for out in c.outputs:
+            artifacts.append({
+                "step": c.step,
+                "step_name": c.name,
+                "key": out.key,
+                "filename": out.filename,
+                "size_bytes": out.size_bytes,
+                "file_type": out.file_type,
+            })
 
     return {
         "project_name": proj.name,
@@ -366,6 +418,7 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
         "top_types": ann.get("stats", {}).get("top_types") or [],
         "duration_sec": round(duration_sec, 1) if duration_sec else None,
         "duration_human": _fmt_duration(duration_sec),
+        "step_timings": step_timings,
         "deg_cell_types": enr.get("stats", {}).get("cell_types_analysed") or [],
         "total_degs": total_degs or None,
         "significant_pathways": significant_pathways or None,
@@ -373,6 +426,7 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
         "kegg_terms": kegg_terms or None,
         "lr_pairs": lr_pairs or None,
         "cellchat_skipped": cellchat_skipped,
+        "artifacts": artifacts,
     }
 
 
@@ -417,6 +471,101 @@ async def get_annotation_clusters(project_id: str, user: User = Depends(get_curr
     except Exception as e:
         raise HTTPException(500, f"Failed to parse cluster summary: {e}")
     return {"project_id": project_id, "clusters": clusters}
+
+
+# ── Cell-type marker library (step 6 config) ──────────────────────────────────
+
+_GENE_RE = re.compile(r'^[A-Za-z0-9][\w.\-]*$')
+
+
+class MarkersIn(BaseModel):
+    markers: dict[str, List[str]]
+
+
+def _clean_markers(raw: dict) -> dict[str, List[str]]:
+    """Normalise a user-supplied marker library: trim names/genes, drop empty
+    cell types and blank/duplicate genes (order-preserving). Raises 422 when the
+    result would be empty or a gene symbol is malformed."""
+    cleaned: dict[str, List[str]] = {}
+    for ct, genes in raw.items():
+        name = (ct or "").strip()
+        if not name:
+            continue
+        if not isinstance(genes, list):
+            raise HTTPException(422, f"细胞类型 '{name}' 的基因必须是列表")
+        seen: set[str] = set()
+        gl: List[str] = []
+        for g in genes:
+            gs = str(g).strip()
+            if not gs or gs in seen:
+                continue
+            if not _GENE_RE.match(gs):
+                raise HTTPException(422, f"'{name}' 含非法基因符号: {gs}")
+            seen.add(gs)
+            gl.append(gs)
+        if gl:
+            cleaned[name] = gl
+    if not cleaned:
+        raise HTTPException(422, "至少需要一个包含基因的细胞类型")
+    return cleaned
+
+
+def _mark_step6_stale(proj: Project) -> None:
+    """A marker-library change invalidates a prior annotation run — flag step 6
+    stale so the UI prompts a re-run instead of silently serving old labels."""
+    for c in proj.step_cache or []:
+        if c.step == 6 and c.status == "done":
+            c.status = "stale"
+            c.stale = True
+
+
+@router.get("/{project_id}/annotation/markers")
+async def get_annotation_markers(project_id: str, user: User = Depends(get_current_user)):
+    """Return the effective step-6 marker library for this project plus the
+    builtin default (so the editor can offer a Reset)."""
+    proj = await _get_proj(project_id, user)
+    return {
+        "project_id": project_id,
+        "markers": proj.get_celltype_markers(),
+        "is_custom": proj.has_custom_markers(),
+        "default": DEFAULT_CELLTYPE_MARKERS,
+    }
+
+
+@router.put("/{project_id}/annotation/markers")
+async def update_annotation_markers(
+    project_id: str,
+    body: MarkersIn,
+    user: User = Depends(get_current_user),
+):
+    """Persist a custom marker library on step_params.6.custom_markers. Rejected
+    while the pipeline is running (step 6 might be reading the old set)."""
+    proj = await _get_proj(project_id, user)
+    if await _active_run(project_id):
+        raise HTTPException(400, "分析正在运行中，请等待完成后再修改 marker 库")
+    cleaned = _clean_markers(body.markers)
+    proj.step_params.setdefault("6", {})
+    proj.step_params["6"]["custom_markers"] = cleaned
+    proj.step_params["6"]["marker_source"] = "custom"
+    _mark_step6_stale(proj)
+    proj.updated_at = datetime.now(timezone.utc)
+    await proj.save()
+    return {"markers": cleaned, "is_custom": True, "n_types": len(cleaned)}
+
+
+@router.delete("/{project_id}/annotation/markers")
+async def reset_annotation_markers(project_id: str, user: User = Depends(get_current_user)):
+    """Drop the custom marker library and revert to the builtin default."""
+    proj = await _get_proj(project_id, user)
+    if await _active_run(project_id):
+        raise HTTPException(400, "分析正在运行中，请等待完成后再修改 marker 库")
+    if "6" in proj.step_params:
+        proj.step_params["6"].pop("custom_markers", None)
+        proj.step_params["6"]["marker_source"] = "builtin"
+        _mark_step6_stale(proj)
+        proj.updated_at = datetime.now(timezone.utc)
+        await proj.save()
+    return {"markers": DEFAULT_CELLTYPE_MARKERS, "is_custom": False}
 
 
 @router.get("/{project_id}/figures/{filename}")

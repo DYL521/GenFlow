@@ -8,7 +8,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <SpecimenBg />
       <div className="app" style={{ position: 'relative', zIndex: 1 }}>
         <TopNav />
-        <main style={{ padding: 'var(--s-7) var(--s-6)', maxWidth: 1320, margin: '0 auto', width: '100%' }}>
+        <main style={{ padding: '38px 40px 90px', maxWidth: 1280, margin: '0 auto', width: '100%' }}>
           {children}
         </main>
       </div>

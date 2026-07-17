@@ -16,46 +16,66 @@ method_box(8,
 
 对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 通路富集分析（clusterProfiler，BH adjusted p < 0.05）。
 
-### 内皮细胞（EC）
-
-::: {layout-ncol=2}
 ```{r}
-#| fig-cap: "EC — GO 富集 Top 20"
-fig("08_go_EC")
-```
+#| echo: false
+#| output: asis
+# Render every pairwise enrichment comparison that step 8 actually produced.
+# 2-group projects write e.g. 08_go_Macrophage.csv; 3+ group projects write
+# 08_go_Macrophage_LC_vs_Control.csv etc.
+cell_types <- c("EC", "Macrophage")
 
-```{r}
-#| fig-cap: "EC — KEGG 通路 Top 20"
-fig("08_kegg_EC")
-```
-:::
+find_comparisons <- function(prefix, cell_type) {
+  # 2-group projects write e.g. 08_go_Macrophage.csv; 3+ group projects write
+  # 08_go_Macrophage_LC_vs_Control.csv etc.
+  base <- file.path(params$tables_dir, sprintf("%s_%s.csv", prefix, cell_type))
+  if (file.exists(base)) return("")
 
-```{r}
-tbl("08_go_EC",   caption = "EC GO 富集结果")
-```
+  prefix_pat <- sprintf("%s_%s_", prefix, cell_type)
+  files <- list.files(params$tables_dir, full.names = FALSE)
+  comps <- character(0)
+  for (f in files) {
+    if (!startsWith(f, prefix_pat)) next
+    if (!endsWith(f, ".csv")) next
+    comp <- substr(f, nchar(prefix_pat) + 1, nchar(f) - 4)
+    if (nzchar(comp)) comps <- c(comps, comp)
+  }
+  unique(comps)
+}
 
-```{r}
-tbl("08_kegg_EC", caption = "EC KEGG 富集结果")
-```
+render_enrichment <- function(cell_type) {
+  go_comp <- find_comparisons("08_go", cell_type)
+  kegg_comp <- find_comparisons("08_kegg", cell_type)
 
-### 巨噬细胞（Macrophage）
+  cat(sprintf("\n### %s\n\n", cell_type))
 
-::: {layout-ncol=2}
-```{r}
-#| fig-cap: "Macrophage — GO 富集 Top 20"
-fig("08_go_Macrophage")
-```
+  if (length(go_comp) == 0L && length(kegg_comp) == 0L) {
+    cat(sprintf("\n> 未找到 %s 的富集结果文件。\n\n", cell_type))
+    return()
+  }
 
-```{r}
-#| fig-cap: "Macrophage — KEGG 通路 Top 20"
-fig("08_kegg_Macrophage")
-```
-:::
+  # Render each pairwise comparison. If a 2-group base file exists we only
+  # print a single block for that cell type; otherwise iterate all pair names.
+  comps <- unique(c(go_comp, kegg_comp))
+  for (comp in comps) {
+    suffix <- if (comp == "") "" else paste0("_", comp)
+    go_name <- paste0("08_go_", cell_type, suffix)
+    kegg_name <- paste0("08_kegg_", cell_type, suffix)
+    comp_label <- if (comp == "") "" else paste0("（", comp, "）")
 
-```{r}
-tbl("08_go_Macrophage",   caption = "Macrophage GO 富集结果")
-```
+    cat('::: {layout-ncol=2}\n')
+    fig(go_name,  caption = sprintf("%s%s — GO 富集 Top 20", cell_type, comp_label))
+    fig(kegg_name, caption = sprintf("%s%s — KEGG 通路 Top 20", cell_type, comp_label))
+    cat(':::\n\n')
 
-```{r}
-tbl("08_kegg_Macrophage", caption = "Macrophage KEGG 富集结果")
+    cat('\n')
+    tbl(go_name,   caption = sprintf("%s%s GO 富集结果", cell_type, comp_label))
+    cat('\n')
+    tbl(kegg_name, caption = sprintf("%s%s KEGG 富集结果", cell_type, comp_label))
+    cat('\n')
+  }
+}
+
+for (ct in cell_types) {
+  render_enrichment(ct)
+}
 ```

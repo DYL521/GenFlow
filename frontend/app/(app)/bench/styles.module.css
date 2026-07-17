@@ -1,4 +1,4 @@
-.page { display: flex; flex-direction: column; gap: var(--s-7); }
+.page { display: flex; flex-direction: column; gap: 30px; animation: fadeUp 0.4s var(--ease-out) both; }
 
 .head {
   display: flex;
@@ -30,18 +30,42 @@
 }
 .sub { color: var(--ink-mid); margin: 0; font-size: var(--t-15); }
 
-.section { display: flex; flex-direction: column; gap: var(--s-4); }
+.section { display: flex; flex-direction: column; gap: 14px; }
 
 .runHead { display: flex; align-items: center; gap: var(--s-3); }
 .pulseDot { width: 6px; height: 6px; border-radius: 50%; background: var(--running); animation: pulse 1.2s infinite; }
 .runCount { font-family: var(--ff-mono); font-size: var(--t-11); color: var(--ink-dim); white-space: nowrap; }
 .runList { display: flex; flex-direction: column; gap: var(--s-3); }
-.attentionTitle { font-family: var(--ff-display); font-weight: var(--w-s); font-size: var(--t-20); margin: 0; color: var(--stain-amber); }
+.attentionHead { display: flex; align-items: center; gap: 10px; }
+.attentionTitle {
+  font-family: var(--ff-mono);
+  font-size: var(--t-11);
+  font-weight: var(--w-s);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--stain-amber);
+}
+.attentionBadge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--stain-amber);
+  color: #fff;
+  font-family: var(--ff-mono);
+  font-size: var(--t-10);
+  font-weight: var(--w-b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .sectionHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; }
 .sectionTitle {
-  font-family: var(--ff-display);
+  font-family: var(--ff-mono);
   font-weight: var(--w-s);
-  font-size: var(--t-20);
+  font-size: var(--t-11);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   margin: 0;
 }
 .attentionGrid {

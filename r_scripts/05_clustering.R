@@ -1,6 +1,10 @@
 suppressPackageStartupMessages({
-  library(Seurat); library(clustree); library(ggplot2); library(patchwork)
+  library(Seurat); library(ggplot2); library(patchwork)
 })
+# clustree is useful for picking resolution but not installed in the current
+# worker image. Load it conditionally and skip the tree plot when absent.
+clustree_ok <- requireNamespace("clustree", quietly = TRUE)
+if (clustree_ok) library(clustree)
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R")
 STEP <- 5; STEP_NAME <- "降维 & 聚类"
@@ -32,21 +36,28 @@ tryCatch({
     }
   }
 
-  log_step(STEP, STEP_NAME, 40, sprintf("Running clustree (%s) to select optimal resolution...", cluster_algo))
-  resolutions <- seq(0.1, 1.2, by = 0.1)
-  for (res in resolutions) {
-    seurat <- FindClusters(seurat, resolution = res, algorithm = algo_code, verbose = FALSE)
-  }
-  # FindClusters names its columns after the active assay's SNN graph
-  # (`<assay>_snn_res.<r>`). With SCTransform the assay is "SCT", not "RNA", so
-  # a hardcoded "RNA_snn_res." prefix matched nothing and clustree aborted with
-  # "Less than two column names matched the prefix". Derive it from the assay.
-  snn_prefix <- paste0(DefaultAssay(seurat), "_snn_res.")
-  p_tree <- clustree(seurat, prefix = snn_prefix)
-  save_plot(p_tree, pid, "05_clustree", width = 10, height = 12)
-
   # Use user-specified or default resolution
-  best_res  <- params$resolution
+  best_res  <- params$resolution %||% 0.5
+
+  log_step(STEP, STEP_NAME, 40, sprintf("Clustering at resolution %.1f (%s)...", best_res, cluster_algo))
+  # Only compute the user-selected resolution. Computing a full clustree
+  # resolution sweep (0.1-1.2) on 200k+ cells is pathologically slow and not
+  # required for downstream analysis now that clustree is optional.
+  seurat <- FindClusters(seurat, resolution = best_res, algorithm = algo_code, verbose = FALSE)
+  snn_prefix <- paste0(DefaultAssay(seurat), "_snn_res.")
+
+  if (clustree_ok) {
+    # If clustree is available, add a small sweep around the chosen resolution
+    # for the tree plot only.
+    for (res in setdiff(seq(0.1, 1.2, by = 0.1), best_res)) {
+      seurat <- FindClusters(seurat, resolution = res, algorithm = algo_code, verbose = FALSE)
+    }
+    p_tree <- clustree(seurat, prefix = snn_prefix)
+    save_plot(p_tree, pid, "05_clustree", width = 10, height = 12)
+  } else {
+    log_step(STEP, STEP_NAME, 55, "clustree package not available — skipping resolution tree plot.")
+  }
+
   res_col   <- sprintf("%s%.1f", snn_prefix, best_res)
   if (!res_col %in% colnames(seurat@meta.data)) res_col <- paste0(snn_prefix, "0.5")
   Idents(seurat) <- seurat@meta.data[[res_col]]
@@ -54,12 +65,27 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 70, sprintf("Resolution %.1f → %d clusters.", best_res, nlevels(Idents(seurat))))
 
-  p_umap <- DimPlot(seurat, reduction = "umap", label = TRUE, label.size = 4) +
+  # Plotting 200k+ cells takes minutes and triggers rasterization. Downsample
+  # to a max of 50k cells for the QC UMAPs — sufficient to see cluster/group
+  # structure while keeping rendering fast.
+  plot_cells <- min(50000, ncol(seurat))
+  plot_idx   <- sort(sample.int(ncol(seurat), plot_cells))
+  plot_obj   <- seurat[, plot_idx]
+
+  p_umap <- DimPlot(plot_obj, reduction = "umap", label = TRUE, label.size = 4) +
     ggtitle(sprintf("UMAP Clusters (res=%.1f)", best_res)) +
     theme(legend.position = "none")
-  p_group <- DimPlot(seurat, reduction = "umap", group.by = "group") +
+  p_group <- DimPlot(plot_obj, reduction = "umap", group.by = "group") +
     ggtitle("By Group")
   save_plot(p_umap | p_group, pid, "05_umap_clusters", width = 14, height = 6)
+
+  # Drop the dense scale.data slot before saving — for 200k+ cells it bloats
+  # the RDS and is not needed by downstream steps (they use the data layer
+  # and can rescale HVGs if required).
+  assay <- DefaultAssay(seurat)
+  if ("scale.data" %in% names(slotNames(seurat[[assay]]))) {
+    seurat[[assay]]$scale.data <- new("matrix")
+  }
 
   save_seurat(seurat, pid, "05_clustered.rds")
 

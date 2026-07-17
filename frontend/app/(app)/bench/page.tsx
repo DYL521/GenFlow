@@ -89,6 +89,20 @@ export default function BenchPage() {
         </Button>
       </header>
 
+      {attention.length > 0 && (
+        <section className={styles.section}>
+          <div className={styles.attentionHead}>
+            <span className={styles.attentionTitle}>{t('home.section.attention')}</span>
+            <span className={styles.attentionBadge}>{attention.length}</span>
+          </div>
+          <div className={styles.attentionGrid}>
+            {attention.map((a) => (
+              <AttentionCard key={a.id} item={a} />
+            ))}
+          </div>
+        </section>
+      )}
+
       {running.length > 0 && (
         <section className={styles.section}>
           <div className={styles.runHead}>
@@ -101,17 +115,6 @@ export default function BenchPage() {
           <div className={styles.runList}>
             {running.map((p) => (
               <RunningCard key={p.id} project={p} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {attention.length > 0 && (
-        <section className={styles.section}>
-          <h2 className={styles.attentionTitle}>{t('home.section.attention')}</h2>
-          <div className={styles.attentionGrid}>
-            {attention.map((a) => (
-              <AttentionCard key={a.id} item={a} />
             ))}
           </div>
         </section>

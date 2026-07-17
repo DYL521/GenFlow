@@ -1,4 +1,4 @@
-.page { display: flex; flex-direction: column; gap: var(--s-6); }
+.page { display: flex; flex-direction: column; gap: var(--s-6); animation: fadeUp 0.4s var(--ease-out) both; }
 
 .head { display: flex; flex-direction: column; gap: var(--s-2); }
 .eyebrow {
@@ -13,9 +13,10 @@
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
   padding: var(--s-5);
+  box-shadow: var(--shadow-1);
 }
 .cardEyebrow {
   font-family: var(--ff-mono); font-size: var(--t-11); font-weight: var(--w-m);
@@ -57,7 +58,7 @@
   background: var(--stain-indigo-soft);
   border: 1px solid color-mix(in srgb, var(--stain-indigo) 25%, transparent);
   border-left: 3px solid var(--stain-indigo);
-  border-radius: var(--r-2);
+  border-radius: 10px;
   padding: var(--s-4) var(--s-5);
   font-size: var(--t-13); color: var(--ink); line-height: 1.6;
 }

@@ -1,4 +1,4 @@
-.page { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-7); }
+.page { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-7); animation: fadeUp 0.4s var(--ease-out) both; }
 
 .head { display: flex; flex-direction: column; gap: var(--s-2); }
 .eyebrow { font-family: var(--ff-mono); font-size: var(--t-11); font-weight: var(--w-m); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
@@ -7,7 +7,13 @@
 
 /* Stat tiles */
 .statGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
-.statCard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-3); padding: var(--s-4); }
+.statCard {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: var(--s-4);
+  box-shadow: var(--shadow-1);
+}
 .statLabel { font-family: var(--ff-mono); font-size: var(--t-10); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); margin-bottom: var(--s-2); }
 .statVal { font-family: var(--ff-display); font-weight: var(--w-b); font-size: var(--t-24); color: var(--ink); line-height: 1; }
 .statSub { font-family: var(--ff-mono); font-size: var(--t-12); color: var(--ink-dim); font-weight: var(--w-r); margin-left: 4px; }
@@ -20,7 +26,7 @@
 .bHead { display: flex; align-items: center; gap: var(--s-3); }
 
 .dataGrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-3); padding: var(--s-4); }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: var(--s-4); box-shadow: var(--shadow-1); }
 .cardEyebrow { font-family: var(--ff-mono); font-size: var(--t-11); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); margin-bottom: var(--s-3); }
 .bubbles { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
 .vs { font-family: var(--ff-mono); color: var(--ink-dim); }
@@ -32,7 +38,7 @@
 /* Phase-grouped params */
 .phaseList { display: flex; flex-direction: column; gap: var(--s-4); }
 .phaseLabel { font-family: var(--ff-mono); font-size: var(--t-11); font-weight: var(--w-m); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: var(--s-2); }
-.phaseBlock { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-3); overflow: hidden; }
+.phaseBlock { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-1); }
 .stepRow { padding: var(--s-4) var(--s-4); border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: auto minmax(150px, 1fr) 2fr; gap: var(--s-5); align-items: flex-start; }
 .stepNum { font-family: var(--ff-mono); color: var(--ink-dim); font-size: var(--t-11); font-weight: var(--w-s); margin-top: 2px; }
 .stepNameCol { min-width: 0; }
@@ -48,7 +54,19 @@
 .editTag { font-size: 9px; margin-left: 6px; color: var(--stain-indigo); padding: 1px 5px; background: var(--stain-indigo-soft); border-radius: 3px; font-weight: var(--w-s); }
 
 /* Footer */
-.footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--s-3); justify-content: flex-end; flex-wrap: wrap; padding: var(--s-4) 0; border-top: 1px solid var(--border); background: var(--bg); }
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
 .footerNote { flex: 1; display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-12); color: var(--ink-dim); min-width: 200px; }
 
 @media (max-width: 760px) {

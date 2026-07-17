@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowLeft, Pause, X, ChevronDown, Bell, Globe, Check, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Pause, X, ChevronDown, Bell, Globe, Check, RotateCcw, Dna } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
 import { Spinner } from '@/components/primitives/Spinner'
@@ -219,6 +219,9 @@ export default function ProgressPage() {
           </div>
         </div>
         <div className={styles.actions}>
+          <Button variant="ghost" leading={<Dna size={14} />} href={`/projects/${id}/markers`}>
+            {lang === 'zh' ? 'Marker 库' : 'Markers'}
+          </Button>
           {isRunning && (
             <Button variant="outline" leading={<Pause size={14} />} disabled>
               {t('run.pause')}

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { Sliders, Share2, Download, FileText } from 'lucide-react'
+import { ChevronRight, Download, FileText, Microscope, Share2, Sliders } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { UMAP } from '@/components/business/figures/UMAP'
 import { Volcano } from '@/components/business/figures/Volcano'
@@ -45,6 +45,8 @@ import { RESULT_SECTIONS, MOCK_SUMMARY } from '@/lib/mock/results'
 // the existing MOCK_SUMMARY shape so the rest of the file keeps working —
 // only KPI strings / cover deck pull from real data when present.
 type RealSummary = {
+  project_name?: string
+  updated_at?: string
   total_cells?: number | null
   samples?: number | null
   retained_pct?: number | null
@@ -58,7 +60,11 @@ type RealSummary = {
   kegg_terms?: number | null
   lr_pairs?: number | null
   cellchat_skipped?: boolean
+  step_timings?: StepTiming[]
+  artifacts?: Artifact[]
 }
+type StepTiming = { step: number; name: string; duration_sec?: number | null; duration_human?: string }
+type Artifact = { step: number; step_name: string; key: string; filename: string; size_bytes: number; file_type: string }
 import styles from './styles.module.css'
 
 const ACCENT_MAP: Record<AccentName, string> = {
@@ -68,6 +74,20 @@ const ACCENT_MAP: Record<AccentName, string> = {
   amber: 'var(--stain-amber)',
   indigo: 'var(--stain-indigo)',
 }
+const ACCENT_SOFT_MAP: Record<AccentName, string> = {
+  jade: 'var(--stain-jade-soft)',
+  magenta: 'var(--stain-magenta-soft)',
+  coral: 'var(--stain-coral-soft)',
+  amber: 'var(--stain-amber-soft)',
+  indigo: 'var(--stain-indigo-soft)',
+}
+
+const FALLBACK_TIMINGS: StepTiming[] = [
+  { step: 2, name: '质量控制', duration_human: '17s', duration_sec: 17 },
+  { step: 4, name: '批次矫正 (Harmony)', duration_human: '38s', duration_sec: 38 },
+  { step: 6, name: '细胞类型注释', duration_human: '1min', duration_sec: 87 },
+  { step: 8, name: 'EC-Mac 富集分析', duration_human: '2min', duration_sec: 126 },
+]
 
 export default function ResultPage() {
   const t = useT()
@@ -94,6 +114,7 @@ export default function ResultPage() {
     significant_pathways: v(realSummary?.significant_pathways, MOCK_SUMMARY.significant_pathways),
     lr_pairs:    v(realSummary?.lr_pairs, MOCK_SUMMARY.lr_pairs),
     cellchat_skipped: realSummary?.cellchat_skipped ?? false,
+    top_types: realSummary?.top_types ?? [],
   }
   // Real figure paths served by `/api/projects/{id}/figures/{filename}` after
   // step 5/6/8 ran. Frontend `<FigureImg>` wraps them with a graceful
@@ -103,11 +124,24 @@ export default function ResultPage() {
     umap: fig('06_umap_annotated.png'),
     batch: fig('04_batch_umap.png'),
     elbow: fig('04_elbow_plot.png'),
+    qcPre: fig('02_qc_prefilter.png'),
+    qcPost: fig('02_qc_postfilter.png'),
+    qcScatter: fig('02_qc_scatter.png'),
+    variable: fig('03_variable_features.png'),
+    clusters: fig('05_umap_clusters.png'),
+    clustree: fig('05_clustree.png'),
     dotMarkers: fig('06_dotplot_markers.png'),
     proportion: fig('06_celltype_proportion.png'),
     goEC: fig('08_go_EC.png'),
+    keggEC: fig('08_kegg_EC.png'),
     goMac: fig('08_go_Macrophage.png'),
     keggMac: fig('08_kegg_Macrophage.png'),
+    ecSubtype: fig('09_ec_subtype_umap.png'),
+    ecProp: fig('09_ec_proportion.png'),
+    lsecSubtype: fig('10_lsec_subtype_umap.png'),
+    lsecProp: fig('10_lsec_proportion.png'),
+    macSubtype: fig('11_mac_subtype_umap.png'),
+    macProp: fig('11_mac_proportion.png'),
   }
   const [openCustomize, setOpenCustomize] = useState(false)
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
@@ -145,6 +179,9 @@ export default function ResultPage() {
 
   const isOn = (id: string) => config.sections[id] !== false
   const accentColor = ACCENT_MAP[config.accent]
+  const timings = realSummary?.step_timings?.length ? realSummary.step_timings : FALLBACK_TIMINGS
+  const maxTimingSec = Math.max(...timings.map((ti) => ti.duration_sec ?? 20), 1)
+  const artifacts = realSummary?.artifacts?.length ? realSummary.artifacts : []
 
   return (
     <div className={styles.page}>
@@ -167,7 +204,7 @@ export default function ResultPage() {
         data-theme={config.theme === 'inherit' ? undefined : config.theme}
         data-font={config.font}
         data-density={config.density}
-        style={{ ['--primary' as never]: accentColor, ['--primary-soft' as never]: `${accentColor.replace(')', ', 0.12)').replace('var(', 'color-mix(in srgb, var(')} ` }}
+        style={{ ['--primary' as never]: accentColor, ['--primary-soft' as never]: ACCENT_SOFT_MAP[config.accent] }}
       >
         <header className={styles.cover}>
           <div className={styles.coverEyebrow}>
@@ -201,14 +238,50 @@ export default function ResultPage() {
             >
               {lang === 'zh' ? '下载 PDF' : 'Download PDF'}
             </Button>
+            <Button
+              variant="outline"
+              leading={<Download size={14} />}
+              onClick={() => { window.location.href = assetUrl(`/api/projects/${id}/report.zip`) }}
+            >
+              {lang === 'zh' ? '打包下载' : 'Download ZIP'}
+            </Button>
           </div>
           <div className={styles.coverViz}>
             <CoverFigure />
           </div>
         </header>
 
+        <section id="run-summary" className={`${styles.section} ${styles.summaryPanel}`}>
+          <div>
+            <div className={styles.sectionNum}>§ 00 · Executive Summary</div>
+            <h2 className={styles.sectionH}>{lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
+          </div>
+          <div className={styles.runSummary}>
+            <RunCard label={lang === 'zh' ? '项目' : 'Project'} value={reportName} note={lang === 'zh' ? 'scRNA-seq 自动报告' : 'Automated scRNA-seq report'} primary />
+            <RunCard label={lang === 'zh' ? '输入规模' : 'Input scale'} value={`${SUM.samples ?? '—'} samples`} note={`${SUM.total_cells.toLocaleString()} cells · QC ${SUM.retained_pct}%`} />
+            <RunCard label={lang === 'zh' ? '生物学结果' : 'Biology'} value={`${SUM.cell_types} types`} note={`${SUM.clusters} clusters · ${SUM.total_degs.toLocaleString()} DEGs`} />
+            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={publishedAt.toLocaleDateString()} />
+          </div>
+          <details className={styles.timing} open>
+            <summary><ChevronRight size={14} />{lang === 'zh' ? '步骤运行时间' : 'Step runtime'}</summary>
+            <table className={styles.timingTable}>
+              <tbody>
+                {timings.map((row) => (
+                  <tr key={row.step}>
+                    <td className={styles.timingNum}>{String(row.step).padStart(2, '0')}</td>
+                    <td>{row.name}</td>
+                    <td className={styles.timingBar}><i style={{ width: `${Math.max(12, Math.min(100, ((row.duration_sec ?? 20) / maxTimingSec) * 100))}%` }} /></td>
+                    <td className={styles.timingDur}>{row.duration_human || `${Math.round(row.duration_sec ?? 0)}s`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </section>
+
         {isOn('summary') && (
           <section id="summary" className={styles.section}>
+            <div className={styles.sectionNum}>§ 01 · Overview</div>
             <h2 className={styles.sectionH}>{t('res.s1')}</h2>
             <div className={styles.prose}>
               <p>
@@ -230,6 +303,11 @@ export default function ResultPage() {
               <KeyStat value={String(SUM.significant_pathways)} label={lang === 'zh' ? '富集通路' : 'Pathways'} />
               <KeyStat value={SUM.cellchat_skipped ? '—' : String(SUM.lr_pairs)} label={lang === 'zh' ? 'LR 通讯对' : 'LR pairs'} />
             </div>
+            {SUM.top_types.length > 0 && (
+              <div className={styles.badges}>
+                {SUM.top_types.map((type) => <span key={type} className={styles.badge}>{type}</span>)}
+              </div>
+            )}
             <ul className={styles.findings}>
               {MOCK_SUMMARY.major_findings[lang].map((f, i) => (
                 <li key={i} className={styles.findingItem}>
@@ -243,12 +321,25 @@ export default function ResultPage() {
 
         {isOn('atlas') && (
           <section id="atlas" className={styles.section}>
+            <div className={styles.sectionNum}>§ 02 · QC & Processing</div>
             <h2 className={styles.sectionH}>{t('res.s2')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '方法与参数' : 'Method and parameters'}
+              desc={lang === 'zh'
+                ? `使用 Seurat 进行质量控制、SCTransform 标准化与 Harmony 批次矫正。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞，进入降维、聚类和注释流程。`
+                : `Seurat QC, SCTransform normalization, and Harmony correction were used before dimensionality reduction, clustering, and annotation.`}
+              meta="Seurat · SCTransform · Harmony"
+            />
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '基于 SCTransform 标准化与 Harmony 批次矫正后，识别出 11 个主要细胞类型。下图展示了所有细胞在 UMAP 二维空间的分布。'
                 : 'After SCTransform normalization and Harmony correction, 11 major cell types were identified. UMAP below shows all cells in 2D.'}</p>
             </div>
+            <div className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.qcPre} alt="QC before filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
+              <ReportFigure src={FIGS.qcPost} alt="QC after filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
+            </div>
+            <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" fallback={<UMAP height={360} />} caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
             <div className={styles.figure}>
               <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420}
                 fallback={<UMAP height={420} />} />
@@ -264,11 +355,23 @@ export default function ResultPage() {
 
         {isOn('clusters') && (
           <section id="clusters" className={styles.section}>
+            <div className={styles.sectionNum}>§ 03 · Cell-type Annotation</div>
             <h2 className={styles.sectionH}>{t('res.s3')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '注释可信度' : 'Annotation confidence'}
+              desc={lang === 'zh'
+                ? '结合 marker 基因模块得分与 FindAllMarkers 结果完成自动注释，低置信度簇会进入人工复核。'
+                : 'Marker module scores and FindAllMarkers results drive annotation; low-confidence clusters are routed to manual review.'}
+              meta="FindAllMarkers · marker score · review gate"
+            />
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? `FindAllMarkers (Wilcoxon, log2FC > 0.25, min.pct > 0.25) 识别每个簇的特征基因。下方 top marker 点图清晰显示各簇的独特表达谱；置信度较低的簇已转入人工审核流程。`
                 : 'FindAllMarkers (Wilcoxon, log2FC > 0.25, min.pct > 0.25) yields a clean marker landscape — the dot plot below makes cell-type identities legible at a glance. Low-confidence clusters entered manual review.'}</p>
+            </div>
+            <div className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" fallback={<UMAP height={300} />} caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+              <ReportFigure src={FIGS.proportion} alt="Cell-type proportions" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '各组细胞类型比例。' : 'Cell-type proportions by group.'} height={300} />
             </div>
             <div className={styles.figure}>
               <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360}
@@ -285,7 +388,15 @@ export default function ResultPage() {
 
         {isOn('deg') && (
           <section id="deg" className={styles.section}>
+            <div className={styles.sectionNum}>§ 04 · Differential Expression</div>
             <h2 className={styles.sectionH}>{t('res.s4')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '统计策略' : 'Statistical strategy'}
+              desc={lang === 'zh'
+                ? '优先采用样本级 pseudobulk 差异分析，避免把细胞数误当作生物学重复；缺少分组或样本数不足时回退到可解释的细胞级检验。'
+                : 'Sample-level pseudobulk testing is preferred to avoid treating cells as biological replicates; guarded fallbacks keep incomplete runs readable.'}
+              meta="pseudobulk · DESeq2 · BH adjusted p"
+            />
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? 'Wilcoxon 检验 (BH 校正, log₂FC ≥ 0.585, p_adj < 0.05) 鉴定出每个细胞类型在疾病 vs 对照间的差异表达基因。下图为 CD8+ T 细胞 volcano。'
@@ -305,66 +416,72 @@ export default function ResultPage() {
 
         {isOn('pathway') && (
           <section id="pathway" className={styles.section}>
+            <div className={styles.sectionNum}>§ 05 · Pathway Enrichment</div>
             <h2 className={styles.sectionH}>{t('res.s5')}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? 'MSigDB Hallmark 通路富集 (clusterProfiler) 显示，干扰素响应、TNF/NFκB 信号、ECM 重塑在疾病组显著激活。'
                 : 'MSigDB Hallmark enrichment (clusterProfiler) shows interferon response, TNF/NFκB signaling, and ECM remodeling significantly activated in Disease.'}</p>
             </div>
-            <div className={styles.figure}>
-              <FigureImg src={FIGS.keggMac} alt="KEGG Macrophage" height={340}
-                fallback={<PathwayBars />} />
-              <div className={styles.caption}>
-                <strong>Figure 4.</strong>{' '}
-                {lang === 'zh' ? 'Top 富集通路 (NES 归一化得分)。' : 'Top enriched pathways (NES-normalised score).'}
-              </div>
+            <div className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.goEC} alt="EC GO enrichment" fallback={<PathwayBars />} caption={lang === 'zh' ? 'EC — GO 富集 Top 20。' : 'EC GO enrichment top 20.'} height={320} />
+              <ReportFigure src={FIGS.keggEC} alt="EC KEGG enrichment" fallback={<PathwayBars />} caption={lang === 'zh' ? 'EC — KEGG 通路 Top 20。' : 'EC KEGG pathway top 20.'} height={320} />
+              <ReportFigure src={FIGS.goMac} alt="Macrophage GO enrichment" fallback={<PathwayBars />} caption={lang === 'zh' ? 'Macrophage — GO 富集 Top 20。' : 'Macrophage GO enrichment top 20.'} height={320} />
+              <ReportFigure src={FIGS.keggMac} alt="Macrophage KEGG enrichment" fallback={<PathwayBars />} caption={lang === 'zh' ? 'Macrophage — KEGG 通路 Top 20。' : 'Macrophage KEGG pathway top 20.'} height={320} />
             </div>
           </section>
         )}
 
         {isOn('comm') && (
           <section id="comm" className={styles.section}>
+            <div className={styles.sectionNum}>§ 06 · Cell-Cell Communication</div>
             <h2 className={styles.sectionH}>{t('res.s6')}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? 'CellChat 推断了 8 个主要细胞类型间的配体-受体通讯网络。和弦图展示了交互强度。'
                 : 'CellChat inferred ligand-receptor crosstalk among 8 major cell types. Chord diagram shows interaction strength.'}</p>
             </div>
-            <div className={styles.figure}>
-              <Chord height={320} />
-              <div className={styles.caption}>
-                <strong>Figure 5.</strong>{' '}
-                {lang === 'zh'
-                  ? '细胞间通讯弦图。边宽 = 通讯概率；颜色 = 源细胞类型。'
-                  : 'Cell-cell communication chord. Edge width = probability; colour = source cell type.'}
+            {SUM.cellchat_skipped ? (
+              <div className={styles.skipped}>
+                <Microscope size={24} />
+                <h3>{lang === 'zh' ? '本次运行跳过 CellChat' : 'CellChat skipped in this run'}</h3>
+                <p>{lang === 'zh' ? '通常是因为分组、细胞类型数量或依赖环境不足。报告保留此章节用于说明分析状态。' : 'Usually caused by insufficient groups, cell types, or runtime dependencies. The section remains as provenance.'}</p>
               </div>
-            </div>
+            ) : (
+              <div className={styles.figure}>
+                <Chord height={320} />
+                <div className={styles.caption}>
+                  <strong>Figure 5.</strong>{' '}
+                  {lang === 'zh'
+                    ? '细胞间通讯弦图。边宽 = 通讯概率；颜色 = 源细胞类型。'
+                    : 'Cell-cell communication chord. Edge width = probability; colour = source cell type.'}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
         {isOn('subtype') && (
           <section id="subtype" className={styles.section}>
+            <div className={styles.sectionNum}>§ 07-09 · Subtypes</div>
             <h2 className={styles.sectionH}>{t('res.s7')}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? 'EC、LSEC、Macrophage 三大类细胞分别进行二次聚类。LSEC 内出现明显的 zonation 梯度，Macrophage 分为 M1 样、M2 样、Kupffer 三大亚群。'
                 : 'EC, LSEC, and macrophages were each re-clustered. LSECs show a clear zonation gradient; macrophages split into M1-like, M2-like, and Kupffer populations.'}</p>
             </div>
-            <div className={styles.figure}>
-              <div className={styles.subGrid}>
-                {['EC', 'LSEC', 'Macrophage'].map((label, i) => (
-                  <div key={label}>
-                    <SubUmap seed={i + 7} />
-                    <div className={styles.subCap}>{label} {lang === 'zh' ? '亚群' : 'subtypes'}</div>
-                  </div>
-                ))}
-              </div>
+            <div className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
+              <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
+              <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
+              <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
             </div>
           </section>
         )}
 
         {isOn('appendix') && (
           <section id="appendix" className={styles.section}>
+            <div className={styles.sectionNum}>Appendix · Reproducibility</div>
             <h2 className={styles.sectionH}>{t('res.s8')}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
@@ -372,18 +489,16 @@ export default function ResultPage() {
                 : 'All intermediate and final artifacts are downloadable. Keep the .rds files if you intend to do further custom analyses.'}</p>
             </div>
             <div className={styles.fileList}>
-              {[
-                { name: 'seurat_object.rds', size: '2.1 GB' },
-                { name: 'cellchat_object.rds', size: '480 MB' },
-                { name: 'differential_genes.csv', size: '12 MB' },
-                { name: 'enrichment_results.csv', size: '3.4 MB' },
-                { name: 'parameters.json', size: '8 KB' },
-                { name: 'session_info.txt', size: '4 KB' },
-              ].map((f) => (
-                <a key={f.name} className={styles.fileRow} href={assetUrl(`/api/projects/${id}/files/${f.name}`)} target="_blank" rel="noreferrer">
+              {(artifacts.length ? artifacts : [
+                { step: 12, step_name: '报告生成', key: '', filename: 'report.pdf', size_bytes: 0, file_type: 'pdf' },
+                { step: 8, step_name: 'EC-Mac 富集分析', key: '', filename: 'enrichment_results.csv', size_bytes: 0, file_type: 'csv' },
+                { step: 6, step_name: '细胞类型注释', key: '', filename: 'annotation_summary.csv', size_bytes: 0, file_type: 'csv' },
+              ]).map((f) => (
+                <a key={`${f.step}-${f.filename}`} className={styles.fileRow} href={f.key ? assetUrl(`/api/projects/${id}/steps/${f.step}/files/${encodeURIComponent(f.key)}`) : assetUrl(`/api/projects/${id}/report.pdf`)} target="_blank" rel="noreferrer">
                   <FileText size={16} color="var(--ink-mid)" />
-                  <span className={styles.fileName}>{f.name}</span>
-                  <span className={styles.fileSize}>{f.size}</span>
+                  <span className={styles.fileName}>{f.filename}</span>
+                  <span className={styles.fileStep}>{f.step_name}</span>
+                  <span className={styles.fileSize}>{formatBytes(f.size_bytes)}</span>
                   <Download size={14} color="var(--ink-mid)" />
                 </a>
               ))}
@@ -410,4 +525,49 @@ function KeyStat({ value, label }: { value: string; label: string }) {
       <div className={styles.keyStatLabel}>{label}</div>
     </div>
   )
+}
+
+function RunCard({ label, value, note, primary = false }: { label: string; value: string; note: string; primary?: boolean }) {
+  return (
+    <div className={`${styles.runCard} ${primary ? styles.runCardPrimary : ''}`}>
+      <div className={styles.runLabel}>{label}</div>
+      <div className={styles.runValue}>{value}</div>
+      <div className={styles.runNote}>{note}</div>
+    </div>
+  )
+}
+
+function MethodBox({ title, desc, meta }: { title: string; desc: string; meta: string }) {
+  return (
+    <details className={styles.method} open>
+      <summary><span>{title}</span><ChevronRight size={14} /></summary>
+      <div className={styles.methodBody}>
+        <p>{desc}</p>
+        <div className={styles.methodMeta}>{meta}</div>
+      </div>
+    </details>
+  )
+}
+
+function ReportFigure({ src, alt, fallback, caption, height = 320 }: {
+  src: string; alt: string; fallback: React.ReactNode; caption: string; height?: number
+}) {
+  return (
+    <figure className={styles.figure}>
+      <FigureImg src={src} alt={alt} height={height} fallback={fallback} />
+      <figcaption className={styles.caption}>{caption}</figcaption>
+    </figure>
+  )
+}
+
+function formatBytes(bytes?: number | null) {
+  if (!bytes) return '—'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
 }

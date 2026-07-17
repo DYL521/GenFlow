@@ -43,10 +43,15 @@ load_params <- function(raw) {
   defaults <- default_params()
   for (nm in names(raw)) defaults[[nm]] <- raw[[nm]]
   # fromJSON converts JSON arrays of objects to data.frame; normalize back to list-of-lists
-  if (!is.null(defaults$grouping) && !is.null(defaults$grouping$samples) &&
-      is.data.frame(defaults$grouping$samples)) {
-    s_df <- defaults$grouping$samples
-    defaults$grouping$samples <- lapply(seq_len(nrow(s_df)), function(i) as.list(s_df[i, ]))
+  if (!is.null(defaults$grouping)) {
+    if (!is.null(defaults$grouping$groups) && is.data.frame(defaults$grouping$groups)) {
+      g_df <- defaults$grouping$groups
+      defaults$grouping$groups <- lapply(seq_len(nrow(g_df)), function(i) as.list(g_df[i, ]))
+    }
+    if (!is.null(defaults$grouping$samples) && is.data.frame(defaults$grouping$samples)) {
+      s_df <- defaults$grouping$samples
+      defaults$grouping$samples <- lapply(seq_len(nrow(s_df)), function(i) as.list(s_df[i, ]))
+    }
   }
   # Same fix for annotation_overrides (consumed by 06b_apply_overrides.R).
   if (!is.null(defaults$annotation_overrides) &&

@@ -288,7 +288,35 @@ tbl <- function(name, caption = NULL, page_len = 15, max_rows_pdf = 50,
   tbl_id <- if (!is.null(id)) id else paste0("tbl-", gsub("[^a-zA-Z0-9]+", "-", name))
   if (is_pdf_output()) {
     df_show <- head(df, max_rows_pdf)
-    knitr::kable(df_show, caption = caption, format = "pipe", digits = 4)
+    # Keep PDF tables readable: drop verbose intermediate columns and wrap long
+    # description/gene lists so Typst tables don't overflow the page.
+    pdf_cols <- intersect(
+      c("ID", "Description", "GeneRatio", "p.adjust", "geneID", "Count"),
+      names(df_show)
+    )
+    if (length(pdf_cols) >= 3) {
+      df_show <- df_show[, pdf_cols, drop = FALSE]
+    }
+    names(df_show) <- sapply(names(df_show), function(n) switch(n,
+      "p.adjust" = "p_adj",
+      "GeneRatio" = "GR",
+      "geneID" = "genes",
+      n
+    ))
+    # Shorten long geneID strings for the PDF page width.
+    if ("genes" %in% names(df_show) && is.character(df_show$genes)) {
+      df_show$genes <- sapply(df_show$genes, function(x) {
+        if (nchar(x) <= 28) x else paste0(substr(x, 1, 25), "...")
+      })
+    }
+    if (knitr::pandoc_to() == "typst") {
+      if (!is.null(caption) && nzchar(caption)) {
+        cat(sprintf("\n%s\n\n", caption))
+      }
+      knitr::kable(df_show, digits = 4, longtable = FALSE)
+    } else {
+      knitr::kable(df_show, caption = caption, format = "pipe", digits = 4)
+    }
   } else {
     # NB: DT cross-refs need extra wiring (the htmlwidget DOM ID doesn't
     # match Quarto's tbl- prefix). Surface the table caption with the id

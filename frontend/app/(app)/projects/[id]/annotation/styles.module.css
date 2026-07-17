@@ -3,7 +3,7 @@
 /* Matches design intent in genflow-design-system/src/screens/AnnotationReview.jsx */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-.page { display: flex; flex-direction: column; gap: var(--s-5); max-width: 1440px; margin: 0 auto; width: 100%; }
+.page { display: flex; flex-direction: column; gap: var(--s-5); max-width: 1440px; margin: 0 auto; width: 100%; animation: fadeUp 0.4s var(--ease-out) both; }
 
 /* ── Header ──────────────────────────────────────────────────────────── */
 .head {
@@ -70,9 +70,10 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
   overflow: hidden;
+  box-shadow: var(--shadow-1);
 }
 .statCell {
   padding: var(--s-4) var(--s-5);
@@ -117,15 +118,16 @@
 /* ── 3-col canvas ────────────────────────────────────────────────────── */
 .canvas {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  grid-template-columns: 300px minmax(0, 1fr) 320px;
   gap: var(--s-4);
   align-items: flex-start;
 }
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
   padding: var(--s-5);
+  box-shadow: var(--shadow-1);
 }
 .cardHead {
   padding: var(--s-3) var(--s-4);

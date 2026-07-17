@@ -102,6 +102,23 @@ class Project(Document):
         defaults.update(self.step_params.get(str(step_num), {}))
         return defaults
 
+    # ── Cell-type marker library (step 6) ────────────────────────────────────
+    # The marker gene sets that drive auto-annotation live only in
+    # r_scripts/06_annotation.R. We surface them here so the frontend can edit
+    # them per-project; the resolved library is injected into step-6 params by
+    # flows.pipeline._get_merged_params and consumed by 06_annotation.R.
+    def has_custom_markers(self) -> bool:
+        custom = (self.step_params.get("6") or {}).get("custom_markers")
+        return bool(isinstance(custom, dict) and len(custom) > 0)
+
+    def get_celltype_markers(self) -> dict:
+        """Effective marker library: the user's edited set if present, else the
+        builtin default (DEFAULT_CELLTYPE_MARKERS)."""
+        custom = (self.step_params.get("6") or {}).get("custom_markers")
+        if isinstance(custom, dict) and len(custom) > 0:
+            return custom
+        return {k: list(v) for k, v in DEFAULT_CELLTYPE_MARKERS.items()}
+
     class Settings:
         name = "projects"
 
@@ -186,6 +203,36 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "polarization_score", "label": "M1/M2 极化评分", "type": "bool", "desc": "计算巨噬细胞 M1/M2 模块评分"}],
     12: [{"key": "title", "label": "报告标题", "type": "str", "desc": "留空则使用项目名称"}],
 }
+
+# ── Default cell-type marker library ─────────────────────────────────────────
+# Consumed by r_scripts/06_annotation.R for marker-based auto-annotation.
+# This is the project's canonical default classification; users may override it
+# per-project via PUT /api/projects/{id}/annotation/markers. Keep gene symbols
+# as HGNC where possible — 06_annotation.R intersects them against the object's
+# rownames, so unmatched symbols are simply ignored (no error).
+DEFAULT_CELLTYPE_MARKERS: dict = {
+    "Hepatocytes":       ["ALB", "KRT18", "TTR", "TF", "TAT"],
+    "Macrophages":       ["CST3", "LYZ", "CD68", "CD163", "CD14", "AIF1", "LST1"],
+    "T_cells":           ["CD3D", "CD3E"],
+    "B_cells":           ["MS4A1", "CD19", "CD79A", "CD79B"],
+    "NK_cells":          ["FGFBP2", "GNLY", "NKG7", "TYROBP", "PRF1"],
+    "Endothelial_cells": ["PECAM1", "VWF", "CD34", "CDH5", "CLEC4G", "ENG", "F8", "STAB2", "KDR"],
+    "Fibroblasts":       ["PDGFRB", "ACTA2", "COL1A1", "COL1A2", "COL3A1", "RGS5", "TAGLN", "MYL9", "DCN", "LUM"],
+    # Endothelial subpopulations
+    "PV_ECs":            ["RAMP3", "INMT", "DNASE1L3", "LIFR", "PTGDS", "C7", "CTGF", "TIMP3",
+                          "RNASE1", "ID3", "ENG", "MGP", "PCAT19", "HSPG2", "GPM6A", "PTPRB",
+                          "VWF", "FAM167B", "SRPX", "LTC4S", "IFI27", "EFNB2", "DLL4"],
+    "CV_ECs":            ["LHX6", "RSPO3", "WNT9", "WNT2", "KIT", "CDH13", "THBD", "FABP4"],
+    "Ly_ECs":            ["LYVE1", "FLT4", "PDPN", "PROX1", "IL7"],
+    "LSEC_Zone1":        ["BTNL9", "ANPEP", "CD36", "ADAM23"],
+    "LSEC_Zone2_3":      ["LYVE1", "CLEC4G", "FCN3", "ENG", "ICAM1"],
+    # Macrophage subpopulations
+    "Kupffer":           ["CD163", "C1QA", "ITGAM", "CD14", "ITGB2", "FCGR2A", "FCGR2B",
+                          "CD68", "CLEC4F", "VSIG4", "TIMD4"],
+    "M_Mac_cells":       ["CCR2", "CD14", "CD141", "CD16", "CD163", "CD40", "CD62L", "CD64",
+                          "CD68", "CD83", "FCN1", "S100A8"],
+}
+
 
 STEP_DEFINITIONS = [
     (1,  "数据解析",           "01_parse_data.R"),

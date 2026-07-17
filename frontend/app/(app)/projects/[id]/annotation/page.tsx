@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import {
   ArrowLeft, ArrowRight, Check, Merge, Trash2, RotateCcw, AlertTriangle, Grid3x3,
-  CircleDot, Activity,
+  CircleDot, Activity, Dna,
 } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
@@ -319,6 +319,9 @@ export default function AnnotationPage() {
           </Button>
           <Button variant="outline" leading={<Grid3x3 size={13} />} onClick={() => setShowDotPlot(true)}>
             {lang === 'zh' ? '全部 marker 热图' : 'Full marker plot'}
+          </Button>
+          <Button variant="ghost" leading={<Dna size={13} />} href={`/projects/${projectId}/markers`}>
+            {lang === 'zh' ? 'Marker 基因库' : 'Marker library'}
           </Button>
           {!usingMock && (
             <Button leading={<Check size={14} />} trailing={<ArrowRight size={14} />} onClick={confirmAndContinue} loading={confirming}>

@@ -81,6 +81,7 @@ def render(args):
             f"project_name:{args.project_name}",
             f"disease_group:{args.disease_group}",
             f"control_group:{args.control_group}",
+            f"groups:{args.groups}",
             f"figures_dir:{local_figures}",
             f"tables_dir:{local_tables}",
             f"results_dir:{local_results}",
@@ -107,7 +108,7 @@ def render(args):
             ]
 
             print(f"[render.py] quarto render --to {fmt} ...", flush=True)
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, cwd=tmpdir)
             if result.returncode != 0:
                 print(result.stdout)
                 print(result.stderr, file=sys.stderr)
@@ -149,6 +150,8 @@ def main():
     parser.add_argument("--project_name",  required=True)
     parser.add_argument("--disease_group", required=True)
     parser.add_argument("--control_group", required=True)
+    parser.add_argument("--groups",        default="",
+                        help="逗号分隔的所有分组名称，用于报告头部展示")
     parser.add_argument("--figures_dir",   required=True)
     parser.add_argument("--tables_dir",    required=True)
     parser.add_argument("--results_dir",   required=True)

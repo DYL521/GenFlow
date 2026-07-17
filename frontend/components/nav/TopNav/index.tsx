@@ -2,26 +2,32 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Menu } from 'lucide-react'
+import { Activity, ClipboardCheck, FileText, FlaskConical, Menu, Plus } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { ThemeToggle } from '@/components/nav/ThemeToggle'
 import { LangToggle } from '@/components/nav/LangToggle'
 import { UserMenu } from '@/components/nav/UserMenu'
-import { useT } from '@/lib/i18n'
+import { useLang } from '@/lib/i18n'
 import styles from './styles.module.css'
 
 const ITEMS = [
-  { href: '/bench', key: 'nav.home' },
-  { href: '/new', key: 'nav.new' },
-  { href: '/profile', key: 'nav.account' },
+  { href: '/bench', key: '实验台', en: 'Bench', icon: FlaskConical },
+  { href: '/new', key: '新建分析', en: 'New analysis', icon: Plus },
+  { href: '/projects', key: '运行中', en: 'Runs', icon: Activity },
+  { href: '/annotation', key: '注释审核', en: 'Review', icon: ClipboardCheck },
+  { href: '/profile', key: '账号', en: 'Account', icon: FileText },
 ]
 
 export function TopNav() {
   const pathname = usePathname()
-  const t = useT()
+  const { lang } = useLang()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/')
+  const isActive = (href: string) => {
+    if (href === '/projects') return pathname.includes('/progress') || pathname.includes('/result')
+    if (href === '/annotation') return pathname.includes('/annotation')
+    return pathname === href || pathname.startsWith(href + '/')
+  }
 
   return (
     <header className={styles.bar}>
@@ -30,15 +36,20 @@ export function TopNav() {
           <Logo size={22} />
         </Link>
         <nav className={styles.links}>
-          {ITEMS.map((it) => (
+          {ITEMS.map((it) => {
+            const Icon = it.icon
+            const href = it.href === '/projects' || it.href === '/annotation' ? '/bench' : it.href
+            return (
             <Link
               key={it.href}
-              href={it.href}
+              href={href}
               className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
             >
-              {t(it.key)}
+              <Icon size={14} />
+              <span>{lang === 'zh' ? it.key : it.en}</span>
             </Link>
-          ))}
+            )
+          })}
         </nav>
       </div>
       <div className={styles.spacer} />
@@ -56,16 +67,21 @@ export function TopNav() {
         </button>
       </div>
       <div className={`${styles.mobileMenu} ${mobileOpen ? styles.open : ''}`}>
-        {ITEMS.map((it) => (
+        {ITEMS.map((it) => {
+          const Icon = it.icon
+          const href = it.href === '/projects' || it.href === '/annotation' ? '/bench' : it.href
+          return (
           <Link
             key={it.href}
-            href={it.href}
+            href={href}
             className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
             onClick={() => setMobileOpen(false)}
           >
-            {t(it.key)}
+            <Icon size={14} />
+            <span>{lang === 'zh' ? it.key : it.en}</span>
           </Link>
-        ))}
+          )
+        })}
       </div>
     </header>
   )

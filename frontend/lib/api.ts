@@ -162,6 +162,23 @@ export const recommendParams = (id: string, step: number) =>
     `/api/projects/${id}/steps/${step}/recommend`
   ).then(r => r.data)
 
+// ── Cell-type marker library (step 6) ────────────────────────────────────────
+export type MarkerLibrary = Record<string, string[]>
+export type MarkersResponse = {
+  project_id: string
+  markers: MarkerLibrary
+  is_custom: boolean
+  default: MarkerLibrary
+}
+export const getMarkers = (id: string) =>
+  api.get<MarkersResponse>(`/api/projects/${id}/annotation/markers`).then(r => r.data)
+export const saveMarkers = (id: string, markers: MarkerLibrary) =>
+  api.put<{ markers: MarkerLibrary; is_custom: boolean; n_types: number }>(
+    `/api/projects/${id}/annotation/markers`, { markers }).then(r => r.data)
+export const resetMarkers = (id: string) =>
+  api.delete<{ markers: MarkerLibrary; is_custom: boolean }>(
+    `/api/projects/${id}/annotation/markers`).then(r => r.data)
+
 // ── Upload API ────────────────────────────────────────────────────────────────
 export const presignUpload = (project_id: string, sample_name: string, filename: string) =>
   api.post<{ upload_url: string; oss_key: string }>('/api/upload/presign', {

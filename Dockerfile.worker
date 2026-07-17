@@ -6,6 +6,11 @@
 ARG R_BASE_IMAGE=genflow-r-base:4.5.2
 FROM ${R_BASE_IMAGE}
 
+# Install CJK fonts so Typst-rendered PDFs display Chinese characters correctly.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install uv for fast Python dep management
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 

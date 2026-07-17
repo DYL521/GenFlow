@@ -10,17 +10,15 @@
 # recomputes a single corrected count slot. These helpers paper over that so
 # every downstream step works regardless of the path chosen in step 3.
 
-# Seurat's FindAllMarkers/FindMarkers iterate clusters via future.apply's
-# future_lapply, which serialises a per-cluster FUN closure that captures the
-# whole assay. On the SCT path that closure is large (the corrected-count model
-# + raw UMIs run ~600 MiB even for a few thousand cells), so it trips future's
-# default 500 MiB `future.globals.maxSize` guard and the step dies with
-# "total size of the N globals ... exceeds the maximum allowed size". The
-# LogNormalize path stays under the limit, which is why only the (default) SCT
-# path failed. We run markers sequentially here, so raising the ceiling has no
-# transfer cost — it just lets the call through. 4 GiB covers SCT objects well
-# into the tens-of-thousands of cells while still catching pathological blow-ups.
-options(future.globals.maxSize = 4 * 1024^3)
+# Seurat's SCTransform, FindAllMarkers/FindMarkers all use future.apply's
+# future_lapply. On the SCT path the per-worker closure captures the entire
+# SCTAssay (corrected-count model + raw UMIs), which quickly exceeds future's
+# default 500 MiB `future.globals.maxSize` guard. We never actually need
+# parallelism inside a single R step (Prefect runs one step per worker), so run
+# future sequentially and raise the ceiling to 8 GiB to allow large closures.
+library(future)
+plan(sequential)
+options(future.globals.maxSize = 8 * 1024^3)
 
 # Make `obj` ready for FindMarkers / FindAllMarkers on its active assay.
 prep_markers <- function(obj) {

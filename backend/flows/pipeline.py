@@ -119,6 +119,13 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
         defaults["grouping"] = g
     if step_num == 12 and not defaults.get("title"):
         defaults["title"] = proj.name
+    # Step 6 (annotation): resolve the effective marker library — user-edited
+    # set if present, else the builtin default — and pass it to 06_annotation.R
+    # as `custom_markers`. Keeps R free of a hardcoded default and makes the
+    # frontend-editable library authoritative.
+    if step_num == 6:
+        defaults["custom_markers"] = proj.get_celltype_markers()
+        defaults["marker_source"] = "custom" if proj.has_custom_markers() else "builtin"
     # The virtual override step (step_num == 0, 06b_apply_overrides.R) reads
     # the override list straight off the project doc — it's the only consumer.
     if step_num == 0:

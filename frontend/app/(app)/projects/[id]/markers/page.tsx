@@ -1,0 +1,339 @@
+'use client'
+import { useEffect, useMemo, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import {
+  ArrowLeft, Plus, X, RotateCcw, Save, Dna, FileText, LayoutGrid, AlertTriangle,
+} from 'lucide-react'
+import { Button } from '@/components/primitives/Button'
+import { Input, Textarea } from '@/components/primitives/Input'
+import { Pill } from '@/components/primitives/Pill'
+import { useLang } from '@/lib/i18n'
+import { getMarkers, saveMarkers, resetMarkers, type MarkerLibrary } from '@/lib/api'
+import { apiErrorMessage } from '@/lib/api'
+import { toastBus } from '@/lib/toast-bus'
+import styles from './styles.module.css'
+
+// ── Internal editor model ────────────────────────────────────────────────────
+// An ordered array (not the wire object) so rows keep a stable React key while
+// the cell-type name is being edited, and so ordering is preserved on save.
+type Row = { id: string; name: string; genes: string[] }
+let _rid = 0
+const rid = () => `r${_rid++}`
+
+function libToRows(lib: MarkerLibrary): Row[] {
+  return Object.entries(lib).map(([name, genes]) => ({ id: rid(), name, genes: [...genes] }))
+}
+function rowsToLib(rows: Row[]): MarkerLibrary {
+  const out: MarkerLibrary = {}
+  for (const r of rows) {
+    const name = r.name.trim()
+    if (!name) continue
+    const genes = Array.from(new Set(r.genes.map((g) => g.trim()).filter(Boolean)))
+    if (genes.length) out[name] = genes
+  }
+  return out
+}
+function libEqual(a: MarkerLibrary, b: MarkerLibrary): boolean {
+  const ka = Object.keys(a), kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  return ka.every((k) => b[k] && a[k].length === b[k].length && a[k].every((g, i) => g === b[k][i]))
+}
+
+// Bulk text format: one cell type per line — `Name: GENE1, GENE2, GENE3`.
+function rowsToText(rows: Row[]): string {
+  return rows.map((r) => `${r.name}: ${r.genes.join(', ')}`).join('\n')
+}
+function textToRows(text: string): Row[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.indexOf(':')
+      const name = (idx >= 0 ? line.slice(0, idx) : line).trim()
+      const rest = idx >= 0 ? line.slice(idx + 1) : ''
+      const genes = rest.split(/[,\s]+/).map((g) => g.trim()).filter(Boolean)
+      return { id: rid(), name, genes }
+    })
+    .filter((r) => r.name)
+}
+
+export default function MarkersPage() {
+  const { lang } = useLang()
+  const router = useRouter()
+  const routeParams = useParams()
+  const projectId = typeof routeParams.id === 'string' ? routeParams.id : ''
+  const zh = lang === 'zh'
+
+  const [rows, setRows] = useState<Row[]>([])
+  const [savedLib, setSavedLib] = useState<MarkerLibrary>({})
+  const [defaultLib, setDefaultLib] = useState<MarkerLibrary>({})
+  const [isCustom, setIsCustom] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [mode, setMode] = useState<'grid' | 'text'>('grid')
+  const [bulkText, setBulkText] = useState('')
+
+  useEffect(() => {
+    if (!projectId) return
+    getMarkers(projectId)
+      .then((r) => {
+        setRows(libToRows(r.markers))
+        setSavedLib(r.markers)
+        setDefaultLib(r.default)
+        setIsCustom(r.is_custom)
+      })
+      .catch((e) => toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '加载失败' : 'Load failed') }))
+      .finally(() => setLoading(false))
+  }, [projectId, zh])
+
+  const currentLib = useMemo(() => rowsToLib(rows), [rows])
+  const dirty = useMemo(() => !libEqual(currentLib, savedLib), [currentLib, savedLib])
+  const totalGenes = useMemo(() => rows.reduce((s, r) => s + r.genes.length, 0), [rows])
+  const isDefault = useMemo(() => libEqual(currentLib, defaultLib), [currentLib, defaultLib])
+
+  // ── Row / gene mutations ───────────────────────────────────────────────────
+  const setName = (id: string, name: string) =>
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, name } : r)))
+  const removeRow = (id: string) => setRows((rs) => rs.filter((r) => r.id !== id))
+  const addRow = () => setRows((rs) => [...rs, { id: rid(), name: '', genes: [] }])
+  const removeGene = (id: string, gene: string) =>
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, genes: r.genes.filter((g) => g !== gene) } : r)))
+  const addGenes = (id: string, raw: string) => {
+    const parsed = raw.split(/[,\s]+/).map((g) => g.trim()).filter(Boolean)
+    if (!parsed.length) return
+    setRows((rs) =>
+      rs.map((r) =>
+        r.id === id ? { ...r, genes: Array.from(new Set([...r.genes, ...parsed])) } : r,
+      ),
+    )
+  }
+
+  // ── Mode switching keeps grid & text in sync ───────────────────────────────
+  const toText = () => { setBulkText(rowsToText(rows)); setMode('text') }
+  const applyText = () => { setRows(textToRows(bulkText)); setMode('grid') }
+
+  // ── Persistence ────────────────────────────────────────────────────────────
+  const doSave = async () => {
+    const lib = mode === 'text' ? rowsToLib(textToRows(bulkText)) : currentLib
+    if (Object.keys(lib).length === 0) {
+      toastBus.emit({ type: 'error', message: zh ? '至少需要一个含基因的细胞类型' : 'Need at least one cell type with genes' })
+      return
+    }
+    setSaving(true)
+    try {
+      const r = await saveMarkers(projectId, lib)
+      setRows(libToRows(r.markers))
+      setSavedLib(r.markers)
+      setIsCustom(true)
+      setMode('grid')
+      toastBus.emit({ type: 'success', message: zh ? `已保存 ${r.n_types} 种细胞类型的 marker 库` : `Saved marker library (${r.n_types} types)` })
+    } catch (e) {
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '保存失败' : 'Save failed') })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const doReset = async () => {
+    setSaving(true)
+    try {
+      const r = await resetMarkers(projectId)
+      setRows(libToRows(r.markers))
+      setSavedLib(r.markers)
+      setIsCustom(false)
+      setMode('grid')
+      toastBus.emit({ type: 'success', message: zh ? '已恢复为默认 marker 库' : 'Reverted to default library' })
+    } catch (e) {
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '恢复失败' : 'Reset failed') })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const loadDefaultIntoEditor = () => { setRows(libToRows(defaultLib)); setMode('grid') }
+
+  if (loading) {
+    return <div className={styles.page}><div className={styles.loading}>{zh ? '加载中…' : 'Loading…'}</div></div>
+  }
+
+  return (
+    <div className={styles.page}>
+      {/* ── Header ───────────────────────────────────────────────────────── */}
+      <header className={styles.head}>
+        <div className={styles.headLeft}>
+          <button className={styles.backLink} onClick={() => router.push(`/projects/${projectId}/progress`)}>
+            <ArrowLeft size={14} />
+            {zh ? '返回 Progress' : 'Back to Progress'}
+          </button>
+          <div className={styles.pillRow}>
+            <span className={styles.stepLabel}>Step 06 · {zh ? '细胞类型注释' : 'Cell type annotation'}</span>
+            {isCustom
+              ? <Pill tone="indigo" soft>{zh ? '自定义' : 'Custom'}</Pill>
+              : <Pill tone="jade" soft>{zh ? '默认配置' : 'Default'}</Pill>}
+          </div>
+          <h1 className={styles.title}>
+            <Dna size={20} style={{ verticalAlign: '-3px', marginRight: 8, color: 'var(--stain-magenta)' }} />
+            {zh ? 'Marker 基因库' : 'Marker gene library'}
+          </h1>
+          <p className={styles.sub}>
+            {zh
+              ? '这些 marker 基因集驱动 Step 6 的自动细胞类型注释。编辑后重跑 Step 6 即可生效；下游 Step 7-12 会基于新的注释重新运行。'
+              : 'These marker gene sets drive the Step 6 auto cell-type annotation. Re-run Step 6 to apply; downstream Step 7-12 re-runs on the new labels.'}
+          </p>
+        </div>
+        <div className={styles.headActions}>
+          {mode === 'grid' ? (
+            <Button variant="ghost" leading={<FileText size={13} />} onClick={toText}>
+              {zh ? '批量文本编辑' : 'Bulk text'}
+            </Button>
+          ) : (
+            <Button variant="ghost" leading={<LayoutGrid size={13} />} onClick={applyText}>
+              {zh ? '应用并返回卡片' : 'Apply to grid'}
+            </Button>
+          )}
+          <Button variant="outline" leading={<RotateCcw size={13} />} onClick={doReset} disabled={saving || !isCustom}>
+            {zh ? '恢复默认' : 'Reset to default'}
+          </Button>
+          <Button leading={<Save size={14} />} onClick={doSave} loading={saving} disabled={!dirty && mode === 'grid'}>
+            {zh ? '保存' : 'Save'}
+          </Button>
+        </div>
+      </header>
+
+      {/* ── Stat strip ───────────────────────────────────────────────────── */}
+      <div className={styles.summary}>
+        <Stat label={zh ? '细胞类型' : 'Cell types'} value={String(rows.length)} />
+        <Stat label={zh ? '基因总数' : 'Total genes'} value={String(totalGenes)} />
+        <Stat
+          label={zh ? '状态' : 'Status'}
+          value={dirty ? (zh ? '未保存' : 'Unsaved') : isDefault ? (zh ? '默认' : 'Default') : (zh ? '已保存' : 'Saved')}
+          accent={dirty ? 'amber' : undefined}
+          last
+        />
+      </div>
+
+      {dirty && (
+        <div className={`${styles.banner} ${styles.bannerHint}`}>
+          <AlertTriangle size={15} color="var(--stain-amber)" />
+          <div>{zh
+            ? '有未保存的修改。保存后请到 Progress 重跑 Step 6 让注释生效。'
+            : 'You have unsaved changes. Save, then re-run Step 6 from Progress to apply.'}</div>
+        </div>
+      )}
+
+      {/* ── Editor ───────────────────────────────────────────────────────── */}
+      {mode === 'text' ? (
+        <section className={styles.textCard}>
+          <div className={styles.textHint}>
+            {zh
+              ? '每行一个细胞类型，格式：名称: 基因1, 基因2, 基因3'
+              : 'One cell type per line — Name: GENE1, GENE2, GENE3'}
+          </div>
+          <Textarea
+            value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)}
+            rows={22}
+            spellCheck={false}
+            style={{ fontFamily: 'var(--ff-mono)', fontSize: 12.5, lineHeight: 1.7 }}
+          />
+        </section>
+      ) : (
+        <div className={styles.grid}>
+          {rows.map((r) => (
+            <CellTypeCard
+              key={r.id}
+              row={r}
+              zh={zh}
+              onName={(v) => setName(r.id, v)}
+              onRemove={() => removeRow(r.id)}
+              onAddGenes={(v) => addGenes(r.id, v)}
+              onRemoveGene={(g) => removeGene(r.id, g)}
+            />
+          ))}
+          <button className={styles.addCard} onClick={addRow}>
+            <Plus size={18} />
+            <span>{zh ? '添加细胞类型' : 'Add cell type'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* ── Footer hint ──────────────────────────────────────────────────── */}
+      <div className={styles.footer}>
+        <span className={styles.footerNote}>
+          {zh ? '默认库共 ' : 'Default library has '}
+          <strong>{Object.keys(defaultLib).length}</strong>
+          {zh ? ' 种细胞类型。' : ' cell types. '}
+          <button className={styles.linkBtn} onClick={loadDefaultIntoEditor}>
+            {zh ? '把默认库载入编辑器' : 'Load default into editor'}
+          </button>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+// ── Cell-type card ────────────────────────────────────────────────────────────
+function CellTypeCard({
+  row, zh, onName, onRemove, onAddGenes, onRemoveGene,
+}: {
+  row: Row
+  zh: boolean
+  onName: (v: string) => void
+  onRemove: () => void
+  onAddGenes: (v: string) => void
+  onRemoveGene: (g: string) => void
+}) {
+  const [geneInput, setGeneInput] = useState('')
+  const commit = () => { if (geneInput.trim()) { onAddGenes(geneInput); setGeneInput('') } }
+  return (
+    <section className={styles.card}>
+      <div className={styles.cardHead}>
+        <Input
+          value={row.name}
+          onChange={(e) => onName(e.target.value)}
+          placeholder={zh ? '细胞类型名称' : 'Cell type name'}
+          className={styles.nameInput}
+        />
+        <button className={styles.removeBtn} onClick={onRemove} title={zh ? '删除此类型' : 'Remove type'}>
+          <X size={14} />
+        </button>
+      </div>
+      <div className={styles.geneWrap}>
+        {row.genes.length === 0 && (
+          <span className={styles.geneEmpty}>{zh ? '暂无基因' : 'No genes yet'}</span>
+        )}
+        {row.genes.map((g) => (
+          <span key={g} className={styles.geneChip}>
+            {g}
+            <button className={styles.geneX} onClick={() => onRemoveGene(g)} aria-label={`remove ${g}`}>
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className={styles.geneAdd}>
+        <Input
+          value={geneInput}
+          onChange={(e) => setGeneInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); commit() }
+          }}
+          onBlur={commit}
+          placeholder={zh ? '输入基因，回车添加（可逗号分隔）' : 'Add gene, Enter (comma-separated ok)'}
+          className={styles.geneInput}
+        />
+      </div>
+      <div className={styles.cardFoot}>{row.genes.length} {zh ? '个基因' : 'genes'}</div>
+    </section>
+  )
+}
+
+function Stat({ label, value, accent, last }: { label: string; value: string; accent?: 'amber'; last?: boolean }) {
+  return (
+    <div className={`${styles.statCell} ${last ? styles.statCellLast : ''}`}>
+      <div className={styles.statLabel}>{label}</div>
+      <div className={styles.statValue} style={{ color: accent ? `var(--stain-${accent})` : 'var(--ink)' }}>{value}</div>
+    </div>
+  )
+}

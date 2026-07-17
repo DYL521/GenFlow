@@ -1,8 +1,9 @@
 .page {
   display: grid;
   grid-template-columns: 1fr 320px;
-  gap: var(--s-7);
+  gap: 32px;
   align-items: start;
+  animation: fadeUp 0.4s var(--ease-out) both;
 }
 .canvas { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
 .head { display: flex; flex-direction: column; gap: var(--s-4); }
@@ -28,7 +29,7 @@
   padding: var(--s-4) var(--s-5);
   background: var(--primary-soft);
   border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
-  border-radius: var(--r-3);
+  border-radius: 10px;
   font-size: var(--t-13);
   color: var(--ink);
   line-height: 1.6;
@@ -60,12 +61,19 @@
 
 .block {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
   padding: var(--s-5) var(--s-5) var(--s-5);
   box-shadow: var(--shadow-1);
 }
 .blockHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-4); }
+.blockHead::after {
+  content: "";
+  height: 1px;
+  background: var(--hairline);
+  flex: 1;
+  order: 2;
+}
 .blockTitle {
   font-family: var(--ff-display);
   font-weight: var(--w-s);
@@ -76,6 +84,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
+  order: 1;
 }
 .blockNum {
   font-family: var(--ff-mono);
@@ -83,10 +92,11 @@
   color: var(--ink-dim);
   letter-spacing: 0.14em;
 }
+.blockHead > :not(.blockTitle) { order: 3; }
 
 .upload {
   border: 1px dashed var(--border-strong);
-  border-radius: var(--r-3);
+  border-radius: 13px;
   padding: var(--s-7);
   text-align: center;
   background: var(--bg-warm);
@@ -114,7 +124,7 @@
 
 /* Groups columns */
 .groupCols { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-3); margin-bottom: var(--s-4); }
-.groupCol { padding: var(--s-4); background: var(--surface-2); border: 1px dashed var(--border); border-radius: var(--r-2); min-height: 120px; }
+.groupCol { padding: var(--s-4); background: var(--surface-2); border: 1px dashed var(--border); border-radius: 10px; min-height: 120px; }
 .groupColHead { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); }
 .groupColDot { width: 8px; height: 8px; border-radius: 50%; }
 .groupColLabel { font-family: var(--ff-mono); font-size: var(--t-10); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-dim); }

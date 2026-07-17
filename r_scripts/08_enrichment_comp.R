@@ -14,8 +14,15 @@ tryCatch({
   seurat <- load_seurat(pid, "06_annotated.rds")
 
   grouping <- params$grouping
-  ctrl_grp <- grouping$control_group
-  dis_grp  <- grouping$disease_group
+  # Multi-group support: derive all groups from the new `groups` list. Fall back
+  # to the legacy two-group fields when the frontend hasn't sent `groups` yet.
+  if (!is.null(grouping$groups) && length(grouping$groups) > 0) {
+    all_groups <- vapply(grouping$groups, function(g) g$name %||% g$label %||% "", character(1))
+  } else {
+    all_groups <- unique(as.character(seurat$group))
+  }
+  ctrl_grp <- grouping$control_group %||% all_groups[1]
+  disease_groups <- setdiff(all_groups, ctrl_grp)
 
   # Backend sends organism; tolerate legacy species.
   org_species <- params$organism %||% params$species %||% "human"
@@ -51,9 +58,13 @@ tryCatch({
       grepl("^(NDUF[ABCSV]|ATP5|ATP6V|COX[0-9]|UQCR|SDH[ABCD]|CYC1)", g)
   }
 
-  run_enrichment <- function(cell_type_label, group1, group2) {
+  run_enrichment <- function(cell_type_label, group1, group2, legacy = FALSE) {
     log_step(STEP, STEP_NAME, 30, sprintf("DEG: %s in %s vs %s...", cell_type_label, group1, group2))
     cells <- WhichCells(seurat, expression = cell_type == cell_type_label)
+    if (length(cells) == 0) {
+      log_step(STEP, STEP_NAME, 32, sprintf("Skipping %s: no cells found.", cell_type_label))
+      return(NULL)
+    }
     sub   <- subset(seurat, cells = cells)
 
     Idents(sub) <- sub$group
@@ -69,8 +80,11 @@ tryCatch({
                        logfc.threshold = 0.25, verbose = FALSE,
                        recorrect_umi = FALSE)
     deg <- deg[deg$p_val_adj < pcut, ]
-    save_csv(deg, pid, sprintf("08_deg_%s_%s_vs_%s.csv",
-             gsub(" ", "_", cell_type_label), group2, group1))
+    # Sanitize filenames: cell types may contain spaces; group names are user-provided.
+    safe_ct <- gsub(" ", "_", cell_type_label)
+    safe_g1 <- gsub("[^A-Za-z0-9_-]", "_", group1)
+    safe_g2 <- gsub("[^A-Za-z0-9_-]", "_", group2)
+    save_csv(deg, pid, sprintf("08_deg_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
 
     # Enrichment gene list: drop housekeeping/ribo/mt + cap at top-N by |logFC|.
     # On 5-10k DEGs, KEGG returns hundreds of "significant" pathways dominated
@@ -101,9 +115,15 @@ tryCatch({
     if (!is.null(ego) && nrow(ego) > 0) {
       p_go <- dotplot(ego, showCategory = top_n) +
         ggtitle(sprintf("%s: GO-BP (%s vs %s)", cell_type_label, group2, group1))
-      save_plot(p_go, pid, sprintf("08_go_%s", gsub(" ", "_", cell_type_label)),
+      save_plot(p_go, pid, sprintf("08_go_%s_%s_vs_%s", safe_ct, safe_g2, safe_g1),
                 width = 10, height = 8)
-      save_csv(as.data.frame(ego), pid, sprintf("08_go_%s.csv", gsub(" ", "_", cell_type_label)))
+      save_csv(as.data.frame(ego), pid, sprintf("08_go_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
+      # Legacy unsuffixed filenames for the primary disease group (keeps the
+      # two-group report template working until it is updated for 3+ groups).
+      if (legacy) {
+        save_plot(p_go, pid, sprintf("08_go_%s", safe_ct), width = 10, height = 8)
+        save_csv(as.data.frame(ego), pid, sprintf("08_go_%s.csv", safe_ct))
+      }
     }
 
     # KEGG enrichment
@@ -114,9 +134,13 @@ tryCatch({
     if (!is.null(ekegg) && nrow(ekegg) > 0) {
       p_kegg <- dotplot(ekegg, showCategory = top_n) +
         ggtitle(sprintf("%s: KEGG (%s vs %s)", cell_type_label, group2, group1))
-      save_plot(p_kegg, pid, sprintf("08_kegg_%s", gsub(" ", "_", cell_type_label)),
+      save_plot(p_kegg, pid, sprintf("08_kegg_%s_%s_vs_%s", safe_ct, safe_g2, safe_g1),
                 width = 10, height = 8)
-      save_csv(as.data.frame(ekegg), pid, sprintf("08_kegg_%s.csv", gsub(" ", "_", cell_type_label)))
+      save_csv(as.data.frame(ekegg), pid, sprintf("08_kegg_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
+      if (legacy) {
+        save_plot(p_kegg, pid, sprintf("08_kegg_%s", safe_ct), width = 10, height = 8)
+        save_csv(as.data.frame(ekegg), pid, sprintf("08_kegg_%s.csv", safe_ct))
+      }
     } else {
       # No significant KEGG hits — emit a placeholder so the report can show a
       # meaningful "why missing" message instead of a generic 404.
@@ -127,16 +151,32 @@ tryCatch({
       }
       skip_note <- list(reason = reason, n_input_genes = length(gene_ids),
                          cell_type = cell_type_label, comparison = sprintf("%s_vs_%s", group2, group1))
-      sk_tmp <- file.path(tempdir(), sprintf("08_kegg_%s_skipped.json", gsub(" ", "_", cell_type_label)))
+      sk_tmp <- file.path(tempdir(), sprintf("08_kegg_%s_%s_vs_%s_skipped.json", safe_ct, safe_g2, safe_g1))
       writeLines(jsonlite::toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp)
-      oss_upload(sk_tmp, sprintf("projects/%s/results/08_kegg_%s_skipped.json",
-                                 pid, gsub(" ", "_", cell_type_label)))
+      oss_upload(sk_tmp, sprintf("projects/%s/results/08_kegg_%s_%s_vs_%s_skipped.json",
+                                 pid, safe_ct, safe_g2, safe_g1))
       file.remove(sk_tmp)
+      if (legacy) {
+        sk_tmp2 <- file.path(tempdir(), sprintf("08_kegg_%s_skipped.json", safe_ct))
+        writeLines(jsonlite::toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp2)
+        oss_upload(sk_tmp2, sprintf("projects/%s/results/08_kegg_%s_skipped.json", pid, safe_ct))
+        file.remove(sk_tmp2)
+      }
     }
   }
 
-  run_enrichment("EC",         ctrl_grp, dis_grp)
-  run_enrichment("Macrophage", ctrl_grp, dis_grp)
+  # Run pairwise enrichment for EC and Macrophage across all group combinations.
+  # The primary comparison (control vs first disease group) also writes legacy
+  # unsuffixed filenames so the existing two-group report template still works.
+  primary_dis <- disease_groups[1]
+  comparisons <- combn(all_groups, 2, simplify = TRUE)
+  for (i in seq_len(ncol(comparisons))) {
+    g1 <- comparisons[1, i]
+    g2 <- comparisons[2, i]
+    is_primary <- (g1 == ctrl_grp && g2 == primary_dis)
+    run_enrichment("EC",         g1, g2, legacy = is_primary)
+    run_enrichment("Macrophage", g1, g2, legacy = is_primary)
+  }
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(

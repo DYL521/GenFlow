@@ -11,6 +11,7 @@ params:
   results_dir:   ""
   disease_group: "Disease"
   control_group: "Control"
+  groups:        "Control,Disease"
   organism:      "human"
 format:
   html:
@@ -33,6 +34,17 @@ format:
     # #set bibliography(style:) rejects a URL ("unknown style") and aborts the
     # whole PDF render. Typst falls back to its built-in default style instead.
     csl: https://www.zotero.org/styles/nature
+  typst:
+    mainfont: "Noto Sans CJK SC"
+    sansfont: "Noto Sans CJK SC"
+    fontsize: 10.5pt
+    papersize: a4
+    margin:
+      x: 2cm
+      y: 2.5cm
+    toc: true
+    toc-depth: 2
+    section-numbering: "1.1.a"
 crossref:
   fig-title: "图"
   tbl-title: "表"
