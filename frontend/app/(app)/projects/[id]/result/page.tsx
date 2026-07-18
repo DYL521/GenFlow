@@ -327,7 +327,7 @@ export default function ResultPage() {
     '11_mac_subtype_markers.csv',
   ])
   const appendixTables = tableNames.filter((name) => !renderedTables.has(name))
-  const buildReportHtml = () => {
+  const buildReportHtml = async () => {
     const toc = document.querySelector(`.${styles.toc}`)?.cloneNode(true) as HTMLElement | null
     const report = document.querySelector(`.${styles.report}`)?.cloneNode(true) as HTMLElement | null
     if (!report) return ''
@@ -340,9 +340,20 @@ export default function ResultPage() {
       img.setAttribute('src', normalizeSrc(img.getAttribute('src') || ''))
       img.removeAttribute('loading')
     })
-    const cssLinks = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
-      .map((link) => `<link rel="stylesheet" href="${link.href}">`)
-      .join('\n')
+    // Inline stylesheets so the exported HTML stays usable offline / outside
+    // the Next.js dev server. Falls back to the original <link> on fetch error.
+    const cssBlocks = await Promise.all(
+      Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(async (link) => {
+        try {
+          const res = await fetch(link.href)
+          const css = await res.text()
+          return `<style>/* ${escapeHtml(link.href)} */\n${css}</style>`
+        } catch {
+          return `<link rel="stylesheet" href="${link.href}">`
+        }
+      })
+    )
+    const cssLinks = cssBlocks.join('\n')
     return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -373,7 +384,7 @@ export default function ResultPage() {
       const res = await api.post(`/api/projects/${id}/result.zip`, {
         report_title: reportName,
         report_config: config,
-        report_html: buildReportHtml(),
+        report_html: await buildReportHtml(),
       }, { responseType: 'blob' })
       const blobUrl = URL.createObjectURL(res.data)
       const a = document.createElement('a')
