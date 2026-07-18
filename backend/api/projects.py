@@ -4,6 +4,7 @@ import csv
 import json
 import zipfile
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
@@ -20,6 +21,7 @@ from services.jwt_service import get_current_user
 from config import settings
 
 _SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
+_LINK_TAG_RE = re.compile(r'<link\b[^>]*>', re.IGNORECASE)
 router = APIRouter()
 
 
@@ -296,6 +298,55 @@ class ResultZipIn(BaseModel):
     report_html: Optional[str] = None
 
 
+def _inline_report_css(html: str) -> str:
+    """Replace Next.js stylesheet links with inline <style> blocks.
+
+    The exported result-report.html is meant to be viewed offline.  Browser-side
+    fetch() cannot read http://localhost CSS when the file is opened from
+    file://, so the backend resolves the /_next/static/css/*.css URLs against
+    the local Next.js build directory and inlines the contents.
+    """
+    # Try project-root relative paths first (works regardless of CWD), then
+    # common container layouts and finally the current working directory.
+    project_root = Path(__file__).resolve().parents[2]
+    candidates = [
+        project_root / "frontend" / ".next" / "static" / "css",
+        project_root / ".next" / "static" / "css",
+    ]
+    cwd = Path.cwd()
+    for rel in ("frontend/.next", ".next", "app/frontend/.next", "app/.next"):
+        candidates.append(cwd / rel / "static" / "css")
+    for absolute in ("/app/frontend/.next/static/css", "/app/.next/static/css"):
+        candidates.append(Path(absolute))
+
+    _HREF_RE = re.compile(r'\bhref=["\']([^"\']+)["\']', re.IGNORECASE)
+    _REL_RE = re.compile(r'\brel=["\']([^"\']+)["\']', re.IGNORECASE)
+
+    def replace_link(match: re.Match) -> str:
+        tag = match.group(0)
+        rel_match = _REL_RE.search(tag)
+        href_match = _HREF_RE.search(tag)
+        if not rel_match or rel_match.group(1).lower() != "stylesheet" or not href_match:
+            return tag
+        href = href_match.group(1)
+        if "/_next/static/css/" not in href:
+            return tag
+        filename = href.split("/_next/static/css/")[-1].split("?")[0]
+        if not _SAFE_FILENAME.match(filename):
+            return tag
+        for directory in candidates:
+            css_path = directory / filename
+            if css_path.is_file():
+                try:
+                    css = css_path.read_text(encoding="utf-8")
+                    return f"<style>/* {escape(href)} */\n{css}</style>"
+                except Exception:
+                    continue
+        return tag
+
+    return _LINK_TAG_RE.sub(replace_link, html)
+
+
 async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
     await _get_proj(project_id, user)
     if not (settings.local_storage_root and not settings.oss_access_key_id):
@@ -328,6 +379,7 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
             **manifest_extra,
         }, ensure_ascii=False, indent=2))
         if isinstance(html, str) and html.strip():
+            html = _inline_report_css(html)
             zf.writestr("result-report.html", html)
     buf.seek(0)
     fname = f"GenFlow_result_{project_id[:8]}.zip"
