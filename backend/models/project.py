@@ -266,7 +266,7 @@ STEP_DEFINITIONS = [
     (5,  "降维 & 聚类",        "05_clustering.R"),
     (6,  "细胞类型注释",       "06_annotation.R"),
     (7,  "细胞通讯分析",       "07_cellchat.R"),
-    (8,  "EC-Mac 富集分析",    "08_enrichment_comp.R"),
+    (8,  "差异表达与富集分析", "08_enrichment_comp.R"),
     (9,  "EC 亚群分析",        "09_ec_subtype.R"),
     (10, "LSEC 亚群分析",      "10_lsec_subtype.R"),
     (11, "Mac 亚群分析",       "11_mac_subtype.R"),

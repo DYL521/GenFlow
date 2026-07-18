@@ -6,7 +6,7 @@ import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
 import { Modal } from '@/components/primitives/Modal'
 import { useLang, useT } from '@/lib/i18n'
-import { RESULT_SECTIONS } from '@/lib/mock/results'
+import { REPORT_STEPS, LEGACY_SECTION_MAP } from '@/lib/mock/results'
 import styles from './styles.module.css'
 
 export type ReportTheme = 'inherit' | 'light' | 'dark' | 'paper'
@@ -30,6 +30,13 @@ export interface ReportConfig {
   showMethods: boolean
   sections: Record<string, boolean>
   subtypes: Record<'ec' | 'lsec' | 'macrophage', boolean>
+  enrichment: {
+    go: boolean
+    kegg: boolean
+    gsea: boolean
+    ec: boolean
+    macrophage: boolean
+  }
 }
 
 interface SavedVersion {
@@ -51,8 +58,46 @@ export const DEFAULT_REPORT_CONFIG: ReportConfig = {
   tablePageSize: 80,
   showCoverFigure: true,
   showMethods: true,
-  sections: Object.fromEntries(RESULT_SECTIONS.map((s) => [s.id, true])),
+  sections: Object.fromEntries(REPORT_STEPS.map((s) => [s.id, true])),
   subtypes: { ec: true, lsec: true, macrophage: true },
+  enrichment: { go: true, kegg: true, gsea: true, ec: true, macrophage: true },
+}
+
+/** Migrate legacy section-based configs (8 old keys) to the new step-based
+ *  12-key shape so saved localStorage versions don't break. */
+export function migrateReportConfig(raw: unknown): ReportConfig {
+  const base = { ...DEFAULT_REPORT_CONFIG }
+  if (!raw || typeof raw !== 'object') return base
+  const incoming = raw as Partial<ReportConfig> & { sections?: Record<string, boolean> }
+
+  const sections: Record<string, boolean> = { ...base.sections }
+  if (incoming.sections) {
+    // New step-based keys take precedence.
+    for (const step of REPORT_STEPS) {
+      if (step.id in incoming.sections) {
+        sections[step.id] = incoming.sections[step.id] !== false
+      }
+    }
+    // Map legacy 8-chapter keys to the 12 step keys they covered.
+    for (const [legacyKey, stepIds] of Object.entries(LEGACY_SECTION_MAP)) {
+      if (legacyKey in incoming.sections) {
+        const on = incoming.sections[legacyKey] !== false
+        for (const stepId of stepIds) {
+          if (!(stepId in incoming.sections)) {
+            sections[stepId] = on
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ...base,
+    ...incoming,
+    sections,
+    subtypes: { ...base.subtypes, ...(incoming.subtypes ?? {}) },
+    enrichment: { ...base.enrichment, ...(incoming.enrichment ?? {}) },
+  }
 }
 
 interface Props {
@@ -62,14 +107,6 @@ interface Props {
   config: ReportConfig
   onChange: (c: ReportConfig) => void
 }
-
-// Pipeline subtype steps are fixed: 09=EC, 10=LSEC, 11=Macrophage. These
-// render as child toggles under the "Subtype analysis" section row.
-const SUBTYPE_CELLS: { key: 'ec' | 'lsec' | 'macrophage'; label: string }[] = [
-  { key: 'ec', label: 'EC' },
-  { key: 'lsec', label: 'LSEC' },
-  { key: 'macrophage', label: 'Macrophage' },
-]
 
 const ACCENTS: { id: AccentName; color: string }[] = [
   { id: 'jade', color: 'var(--stain-jade)' },
@@ -106,12 +143,7 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
     setVersions(next)
     localStorage.setItem(lsKey, JSON.stringify(next))
   }
-  const normalizeConfig = (raw: ReportConfig) => ({
-    ...DEFAULT_REPORT_CONFIG,
-    ...raw,
-    sections: { ...DEFAULT_REPORT_CONFIG.sections, ...(raw.sections ?? {}) },
-    subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(raw.subtypes ?? {}) },
-  })
+  const normalizeConfig = (raw: ReportConfig) => migrateReportConfig(raw)
 
   const saveVersion = () => {
     const id = `v_${Date.now()}`
@@ -276,37 +308,75 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
       <div className={styles.section}>
         <p className={styles.label}>{t('editor.sections')}</p>
         <div className={styles.sectionToggles}>
-          {RESULT_SECTIONS.map((s, i) => {
+          {REPORT_STEPS.map((s) => {
             const on = config.sections[s.id] !== false
             return (
               <div key={s.id}>
                 <button
                   type="button"
                   className={styles.sectionRow}
-                  onClick={() => onChange({ ...config, sections: { ...config.sections, [s.id]: !on } })}
+                  onClick={() => {
+                    const nextSections = { ...config.sections, [s.id]: !on }
+                    const nextSubtypes = { ...config.subtypes }
+                    if (s.id === 'step9') nextSubtypes.ec = !on
+                    if (s.id === 'step10') nextSubtypes.lsec = !on
+                    if (s.id === 'step11') nextSubtypes.macrophage = !on
+                    onChange({ ...config, sections: nextSections, subtypes: nextSubtypes })
+                  }}
                 >
                   <span className={`${styles.checkbox} ${on ? styles.checkboxOn : ''}`}>
                     {on && <Check size={11} color="#fff" />}
                   </span>
-                  <span className={styles.sectionNum}>{String(i + 1).padStart(2, '0')}</span>
+                  <span className={styles.sectionNum}>{String(s.num).padStart(2, '0')}</span>
                   <span className={`${styles.sectionLabel} ${on ? '' : styles.sectionOff}`}>{t(s.titleKey)}</span>
                 </button>
-                {s.id === 'subtype' && (
+                {s.id === 'step8' && (
                   <div className={`${styles.subRows} ${on ? '' : styles.subRowsMuted}`}>
-                    {SUBTYPE_CELLS.map(({ key, label }) => {
-                      const childOn = config.subtypes?.[key] !== false
+                    {[
+                      { key: 'go', label: 'GO' },
+                      { key: 'kegg', label: 'KEGG' },
+                      { key: 'gsea', label: 'GSEA' },
+                    ].map(({ key, label }) => {
+                      const childOn = config.enrichment?.[key as keyof ReportConfig['enrichment']] !== false
                       return (
                         <button
                           key={key}
                           type="button"
                           className={styles.subRow}
-                          onClick={() => onChange({ ...config, subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(config.subtypes ?? {}), [key]: !childOn } })}
+                          onClick={() => onChange({
+                            ...config,
+                            enrichment: { ...DEFAULT_REPORT_CONFIG.enrichment, ...(config.enrichment ?? {}), [key]: !childOn },
+                          })}
                         >
                           <span className={`${styles.checkbox} ${childOn ? styles.checkboxOn : ''}`}>
                             {childOn && <Check size={11} color="#fff" />}
                           </span>
                           <span className={`${styles.sectionLabel} ${childOn ? '' : styles.sectionOff}`}>
-                            {lang === 'zh' ? `显示 ${label} 亚群` : `Show ${label} subtype`}
+                            {lang === 'zh' ? `显示 ${label} 富集` : `Show ${label} enrichment`}
+                          </span>
+                        </button>
+                      )
+                    })}
+                    {[
+                      { key: 'ec', label: 'EC' },
+                      { key: 'macrophage', label: 'Macrophage' },
+                    ].map(({ key, label }) => {
+                      const childOn = config.enrichment?.[key as keyof ReportConfig['enrichment']] !== false
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={styles.subRow}
+                          onClick={() => onChange({
+                            ...config,
+                            enrichment: { ...DEFAULT_REPORT_CONFIG.enrichment, ...(config.enrichment ?? {}), [key]: !childOn },
+                          })}
+                        >
+                          <span className={`${styles.checkbox} ${childOn ? styles.checkboxOn : ''}`}>
+                            {childOn && <Check size={11} color="#fff" />}
+                          </span>
+                          <span className={`${styles.sectionLabel} ${childOn ? '' : styles.sectionOff}`}>
+                            {lang === 'zh' ? `显示 ${label} 细胞类型` : `Show ${label} cell type`}
                           </span>
                         </button>
                       )

@@ -14,6 +14,56 @@ export const RESULT_SECTIONS: SectionContent[] = [
   { id: 'appendix', titleKey: 'res.s8' },
 ]
 
+export interface ReportSubSection {
+  id: string
+  labelKey: string
+}
+
+export interface ReportStep {
+  id: `step${number}`
+  num: number
+  titleKey: string
+  descriptionKey?: string
+  subSections?: ReportSubSection[]
+}
+
+export const REPORT_STEPS: ReportStep[] = [
+  { id: 'step1', num: 1, titleKey: 'res.step1', descriptionKey: 'res.step1.desc' },
+  { id: 'step2', num: 2, titleKey: 'res.step2', descriptionKey: 'res.step2.desc' },
+  { id: 'step3', num: 3, titleKey: 'res.step3', descriptionKey: 'res.step3.desc' },
+  { id: 'step4', num: 4, titleKey: 'res.step4', descriptionKey: 'res.step4.desc' },
+  { id: 'step5', num: 5, titleKey: 'res.step5', descriptionKey: 'res.step5.desc' },
+  { id: 'step6', num: 6, titleKey: 'res.step6', descriptionKey: 'res.step6.desc' },
+  { id: 'step7', num: 7, titleKey: 'res.step7', descriptionKey: 'res.step7.desc' },
+  {
+    id: 'step8',
+    num: 8,
+    titleKey: 'res.step8',
+    descriptionKey: 'res.step8.desc',
+    subSections: [
+      { id: 'deg', labelKey: 'res.sub.deg' },
+      { id: 'go', labelKey: 'res.sub.go' },
+      { id: 'kegg', labelKey: 'res.sub.kegg' },
+      { id: 'gsea', labelKey: 'res.sub.gsea' },
+    ],
+  },
+  { id: 'step9', num: 9, titleKey: 'res.step9', descriptionKey: 'res.step9.desc' },
+  { id: 'step10', num: 10, titleKey: 'res.step10', descriptionKey: 'res.step10.desc' },
+  { id: 'step11', num: 11, titleKey: 'res.step11', descriptionKey: 'res.step11.desc' },
+  { id: 'step12', num: 12, titleKey: 'res.step12', descriptionKey: 'res.step12.desc' },
+]
+
+export const LEGACY_SECTION_MAP: Record<string, string[]> = {
+  summary: ['step1'],
+  atlas: ['step2', 'step3', 'step4'],
+  clusters: ['step5', 'step6'],
+  deg: ['step8'],
+  pathway: ['step8'],
+  comm: ['step7'],
+  subtype: ['step9', 'step10', 'step11'],
+  appendix: ['step12'],
+}
+
 export const MOCK_SUMMARY = {
   total_cells: 8485,
   samples: 6,

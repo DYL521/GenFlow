@@ -12,7 +12,7 @@ import { Chord } from '@/components/business/figures/Chord'
 import { CoverFigure } from '@/components/business/figures/CoverFigure'
 import { MarkerDotPlot } from '@/components/business/figures/MarkerDotPlot'
 import { SubUmap } from '@/components/business/figures/SubUmap'
-import { CustomizePanel, DEFAULT_REPORT_CONFIG, type ReportConfig, type AccentName } from '@/components/business/CustomizePanel'
+import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type ReportConfig, type AccentName } from '@/components/business/CustomizePanel'
 
 // Render an R-pipeline output PNG. If the file doesn't exist (yet) or fails
 // to load, fall back to the SVG mock child component so the section still
@@ -42,7 +42,7 @@ function FigureImg({ src, alt, fallback, height = 420 }: {
 }
 import { useLang, useT } from '@/lib/i18n'
 import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
-import { MOCK_SUMMARY } from '@/lib/mock/results'
+import { MOCK_SUMMARY, REPORT_STEPS } from '@/lib/mock/results'
 
 // Real numbers fetched from /api/projects/{id}/summary; we overlay them on
 // the existing MOCK_SUMMARY shape so the rest of the file keeps working —
@@ -91,7 +91,7 @@ const FALLBACK_TIMINGS: StepTiming[] = [
   { step: 2, name: '质量控制', duration_human: '17s', duration_sec: 17 },
   { step: 4, name: '批次矫正 (Harmony)', duration_human: '38s', duration_sec: 38 },
   { step: 6, name: '细胞类型注释', duration_human: '1min', duration_sec: 87 },
-  { step: 8, name: 'EC-Mac 富集分析', duration_human: '2min', duration_sec: 126 },
+  { step: 8, name: '差异表达与富集分析', duration_human: '2min', duration_sec: 126 },
 ]
 
 const RUN_SECTION = { id: 'run-summary', titleKey: 'run-summary' }
@@ -164,63 +164,27 @@ export default function ResultPage() {
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
   const [downloadingBundle, setDownloadingBundle] = useState(false)
   const isOn = (id: string) => id === RUN_SECTION.id || config.sections[id] !== false
-  const subtypeConfig = { ...DEFAULT_REPORT_CONFIG.subtypes, ...(config.subtypes ?? {}) }
-  const enabledSubtypeLabels = [
-    subtypeConfig.ec && 'EC',
-    subtypeConfig.lsec && 'LSEC',
-    subtypeConfig.macrophage && 'Macrophage',
-  ].filter(Boolean).join('、')
-  const hasSubtypeSection = isOn('subtype') && Object.values(subtypeConfig).some(Boolean)
+  const enrichmentConfig = { ...DEFAULT_REPORT_CONFIG.enrichment, ...(config.enrichment ?? {}) }
   const tocItems = useMemo(() => {
     const items: Array<{ id: string; label: string; num: string; depth?: 1 | 2 }> = [
       { id: 'run-summary', label: lang === 'zh' ? '执行摘要' : 'Executive summary', num: '00' },
     ]
-    let n = 1
-    const next = () => String(n++).padStart(2, '0')
-    if (config.sections.summary !== false) items.push({ id: 'summary', label: t('res.s1'), num: next() })
-    if (config.sections.atlas !== false) items.push(
-      ...sectionWithChildren(next(), { id: 'atlas', label: t('res.s2') }, [
-        { id: 'qc-figures', label: lang === 'zh' ? '质控与整合图' : 'QC and integration figures' },
-      ]),
-    )
-    if (config.sections.clusters !== false) items.push(
-      ...sectionWithChildren(next(), { id: 'clusters', label: t('res.s3') }, [
-        { id: 'annotation-figures', label: lang === 'zh' ? '注释与组成图' : 'Annotation figures' },
-        { id: 'annotation-tables', label: lang === 'zh' ? '组成统计表' : 'Composition tables' },
-      ]),
-    )
-    if (config.sections.deg !== false) items.push(
-      ...sectionWithChildren(next(), { id: 'deg', label: t('res.s4') }, [
-        { id: 'deg-figures', label: lang === 'zh' ? '火山图' : 'Volcano plots' },
-        { id: 'deg-tables', label: lang === 'zh' ? '差异表达表' : 'DE tables' },
-      ]),
-    )
-    if (config.sections.pathway !== false) items.push(
-      ...sectionWithChildren(next(), { id: 'pathway', label: t('res.s5') }, [
-        { id: 'pathway-figures', label: lang === 'zh' ? '富集图' : 'Enrichment figures' },
-        { id: 'pathway-tables', label: lang === 'zh' ? '富集结果表' : 'Enrichment tables' },
-      ]),
-    )
-    if (config.sections.comm !== false) items.push(
-      ...sectionWithChildren(next(), { id: 'comm', label: t('res.s6') }, [
-        { id: 'comm-figures', label: lang === 'zh' ? '通讯网络图' : 'Communication figures' },
-        { id: 'comm-tables', label: lang === 'zh' ? '通讯明细表' : 'Communication tables' },
-      ]),
-    )
-    const subtypes = { ...DEFAULT_REPORT_CONFIG.subtypes, ...(config.subtypes ?? {}) }
-    if (config.sections.subtype !== false && Object.values(subtypes).some(Boolean)) items.push(
-      ...sectionWithChildren(next(), { id: 'subtype', label: t('res.s7') }, [
-        { id: 'subtype-figures', label: lang === 'zh' ? '亚群图' : 'Subtype figures' },
-        { id: 'subtype-tables', label: lang === 'zh' ? '亚群结果表' : 'Subtype tables' },
-      ]),
-    )
-    if (config.sections.appendix !== false) items.push(
-      { id: 'csv-results', label: lang === 'zh' ? '其它 CSV 结果表' : 'Additional CSV tables', num: next() },
-      { id: 'references', label: lang === 'zh' ? '方法依据' : 'Method references', num: next() },
-      { id: 'appendix', label: lang === 'zh' ? '附件下载' : 'Downloads', num: next() },
-    )
+    for (const step of REPORT_STEPS) {
+      if (config.sections[step.id] === false) continue
+      const num = String(step.num).padStart(2, '0')
+      items.push({ id: step.id, label: `${num} · ${t(step.titleKey)}`, num })
+      if (step.subSections) {
+        step.subSections.forEach((sub, i) => {
+          // For step8 sub-sections, respect enrichment toggles.
+          if (step.id === 'step8' && ['go', 'kegg', 'gsea'].includes(sub.id)) {
+            if (config.enrichment?.[sub.id as 'go'|'kegg'|'gsea'] === false) return
+          }
+          items.push({ id: `${step.id}-${sub.id}`, label: t(sub.labelKey), num: `${num}.${i + 1}`, depth: 2 })
+        })
+      }
+    }
     return items
-  }, [config.sections, config.subtypes, lang, t])
+  }, [config.sections, config.enrichment, lang, t])
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
 
@@ -231,12 +195,7 @@ export default function ResultPage() {
       const raw = localStorage.getItem(lsKey)
       if (raw) {
         const saved = JSON.parse(raw)
-        setConfig({
-          ...DEFAULT_REPORT_CONFIG,
-          ...saved,
-          sections: { ...DEFAULT_REPORT_CONFIG.sections, ...(saved.sections ?? {}) },
-          subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(saved.subtypes ?? {}) },
-        })
+        setConfig(migrateReportConfig(saved))
       }
     } catch { /* ignore */ }
   }, [id])
@@ -301,8 +260,13 @@ export default function ResultPage() {
   const pickTables = (pattern: RegExp) => tableNames.filter((name) => pattern.test(name))
   const volcanoFigures = pickFigures(/^08_volcano_(EC|Macrophage)(?:_|\.png)/)
   const degTables = pickTables(/^08_deg_(EC|Macrophage)(?:_|\.csv)/)
-  const enrichmentFigures = pickFigures(/^08_(go|kegg|gsea_go)_(EC|Macrophage)(?:_|\.png)/)
-  const enrichmentTables = pickTables(/^08_(go|kegg|gsea_go)_(EC|Macrophage)(?:_|\.csv)/)
+  const goFigures = pickFigures(/^08_go_(EC|Macrophage)(?:_|\.png)/)
+  const goTables = pickTables(/^08_go_(EC|Macrophage)(?:_|\.csv)/)
+  const keggFigures = pickFigures(/^08_kegg_(EC|Macrophage)(?:_|\.png)/)
+  const keggTables = pickTables(/^08_kegg_(EC|Macrophage)(?:_|\.csv)/)
+  const gseaFigures = pickFigures(/^08_gsea_go_(EC|Macrophage)(?:_|\.png)/)
+  const gseaTables = pickTables(/^08_gsea_go_(EC|Macrophage)(?:_|\.csv)/)
+  const enrichmentTables = [...goTables, ...keggTables, ...gseaTables]
   const primaryCellchatComparison = project?.grouping?.disease_group && project?.grouping?.control_group
     ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`
     : comparisonLabel
@@ -521,97 +485,92 @@ export default function ResultPage() {
           </details>
         </section>
 
-        {isOn('summary') && (
-          <section id="summary" className={styles.section}>
-            <div className={styles.sectionNum}>§ 01 · Overview</div>
-            <h2 className={styles.sectionH}>{sectionNum('summary')} · {t('res.s1')}</h2>
+        {isOn('step1') && (
+          <section id="step1" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step1')} · Step 01</div>
+            <h2 className={styles.sectionH}>{sectionNum('step1')} · {t('res.step1')}</h2>
             <div className={styles.prose}>
-              <p>
-                {lang === 'zh'
-                  ? `GenFlow 对本项目 scRNA-seq 数据完成端到端处理。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞（保留率 ${SUM.retained_pct}%），随后进行标准化、降维、批次校正、聚类和细胞类型注释，共得到 ${SUM.clusters} 个聚类并归入 ${SUM.cell_types} 种主要细胞类型。当前报告按 ${comparisonSummary} 展示组间结果。`
-                  : `GenFlow processed this scRNA-seq project end to end. After QC, ${SUM.total_cells.toLocaleString()} cells were retained (${SUM.retained_pct}% retention), followed by normalization, dimensionality reduction, batch correction, clustering, and cell-type annotation into ${SUM.clusters} clusters and ${SUM.cell_types} major cell types. Group-level results are reported for ${comparisonSummary}.`}
-              </p>
-              <p>
-                {lang === 'zh'
-                  ? `下游分析按细胞类型与比较组组织结果，共输出 ${SUM.total_degs.toLocaleString()} 条差异表达记录，并生成 GO/KEGG ORA 与 GSEA 结果（共 ${SUM.significant_pathways} 条通路或基因集记录）。${SUM.cellchat_skipped ? '本次运行未生成 CellChat 结果。' : `CellChat 分析输出 ${SUM.lr_pairs} 条配体-受体通讯记录。`}`
-                  : `Downstream analysis is organized by cell type and comparison, producing ${SUM.total_degs.toLocaleString()} DEG records and GO/KEGG ORA plus GSEA outputs (${SUM.significant_pathways} pathway or gene-set records). ${SUM.cellchat_skipped ? 'CellChat results were not generated in this run.' : `CellChat produced ${SUM.lr_pairs} ligand-receptor communication records.`}`}
-              </p>
+              <p>{t('res.step1.desc')}</p>
             </div>
             <div className={styles.keyStats}>
-              <KeyStat value={SUM.total_cells.toLocaleString()} label={lang === 'zh' ? '细胞总数' : 'Cells'} />
-              <KeyStat value={String(SUM.cell_types)} label={lang === 'zh' ? '细胞类型' : 'Cell types'} />
-              <KeyStat value={String(SUM.clusters)} label={lang === 'zh' ? '聚类' : 'Clusters'} />
-              <KeyStat value={SUM.total_degs.toLocaleString()} label={lang === 'zh' ? '差异基因' : 'DEGs'} />
-              <KeyStat value={String(SUM.significant_pathways)} label={lang === 'zh' ? '富集通路' : 'Pathways'} />
-              <KeyStat value={SUM.cellchat_skipped ? '—' : String(SUM.lr_pairs)} label={lang === 'zh' ? 'LR 通讯对' : 'LR pairs'} />
+              <KeyStat value={`${SUM.samples ?? '—'}`} label={lang === 'zh' ? '样本数' : 'Samples'} />
+              <KeyStat value={`${SUM.total_cells.toLocaleString()}`} label={lang === 'zh' ? '总细胞数' : 'Total cells'} />
+              <KeyStat value={`${groupNames.length || '—'}`} label={lang === 'zh' ? '分组数' : 'Groups'} />
+              <KeyStat value={comparisonSummary} label={lang === 'zh' ? '比较设计' : 'Comparisons'} />
             </div>
-            {SUM.top_types.length > 0 && (
-              <div className={styles.badges}>
-                {SUM.top_types.map((type) => <span key={type} className={styles.badge}>{type}</span>)}
-              </div>
-            )}
-            <ul className={styles.findings}>
-              <li className={styles.findingItem}>
-                <span className={styles.findingDot} />
-                <span>{lang === 'zh' ? `质控后数据规模为 ${SUM.total_cells.toLocaleString()} 个细胞；样本层面的组间推断仍应结合每组样本数、批次结构和协变量共同评估。` : `${SUM.total_cells.toLocaleString()} cells passed QC; group-level inference should still be evaluated against sample counts, batch structure, and covariates.`}</span>
-              </li>
-              <li className={styles.findingItem}>
-                <span className={styles.findingDot} />
-                <span>{lang === 'zh' ? '差异表达和富集结果按细胞类型及比较组分别呈现；结论应结合火山图、调整后 p 值、效应量和通路表共同判读。' : 'DE and enrichment outputs are organized by cell type and comparison; interpretation should combine volcano plots, adjusted p values, effect sizes, and pathway tables.'}</span>
-              </li>
-              <li className={styles.findingItem}>
-                <span className={styles.findingDot} />
-                <span>{lang === 'zh' ? '细胞通讯结果用于提出候选配体-受体轴，后续仍需结合表达验证、空间定位或实验验证。' : 'Cell communication results nominate candidate ligand-receptor axes and should be followed by expression, spatial, or experimental validation.'}</span>
-              </li>
-            </ul>
           </section>
         )}
 
-        {isOn('atlas') && (
-          <section id="atlas" className={styles.section}>
-            <div className={styles.sectionNum}>§ 02 · QC & Processing</div>
-            <h2 className={styles.sectionH}>{sectionNum('atlas')} · {t('res.s2')}</h2>
+        {isOn('step2') && (
+          <section id="step2" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step2')} · Step 02</div>
+            <h2 className={styles.sectionH}>{sectionNum('step2')} · {t('res.step2')}</h2>
             <MethodBox
-              title={lang === 'zh' ? '方法与参数' : 'Method and parameters'}
+              title={lang === 'zh' ? '质控策略' : 'QC strategy'}
               desc={lang === 'zh'
-                ? `使用 Seurat 进行质量控制、SCTransform 标准化与 Harmony 批次矫正。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞，进入降维、聚类和注释流程。`
-                : `Seurat QC, SCTransform normalization, and Harmony correction were used before dimensionality reduction, clustering, and annotation.`}
-              meta="Seurat · SCTransform · Harmony"
+                ? `基于 nFeature、nCount、线粒体比例和双细胞评分过滤低质量细胞。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞（保留率 ${SUM.retained_pct}%）。`
+                : `Low-quality cells were filtered by nFeature, nCount, mitochondrial percentage, and doublet scores. ${SUM.total_cells.toLocaleString()} cells retained (${SUM.retained_pct}% retention).`}
+              meta="Seurat · DoubletFinder / Scrublet · mt% filter"
             />
-            <div className={styles.prose}>
-              <p>{lang === 'zh'
-                ? `基于标准化与批次校正后的低维表示，当前项目识别出 ${SUM.cell_types} 种主要细胞类型。UMAP 用于展示整体细胞状态结构、批次混合情况和注释标签的空间分布。`
-                : `Based on normalized and batch-corrected low-dimensional embeddings, this project resolves ${SUM.cell_types} major cell types. UMAP panels summarize global cell-state structure, batch mixing, and annotation labels.`}</p>
-            </div>
-            <div id="qc-figures" className={styles.figureGrid2}>
+            <div id="step2-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.qcPre} alt="QC before filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
               <ReportFigure src={FIGS.qcPost} alt="QC after filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
-            </div>
-            <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" fallback={<UMAP height={360} />} caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
-            <div id="annotation-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.qcScatter} alt="QC scatter" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '质控指标散点关系。' : 'QC metric scatter relationships.'} height={280} />
-              <ReportFigure src={FIGS.variable} alt="Variable features" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={280} />
-              <ReportFigure src={FIGS.elbow} alt="Elbow plot" fallback={<UMAP height={280} />} caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
-              <ReportFigure src={FIGS.clustree} alt="Clustree" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
-            </div>
-            <div className={styles.figure}>
-              <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420}
-                fallback={<UMAP height={420} />} />
-              <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.umap))}</div>
-              <div className={styles.caption}>
-                <strong>Figure 1.</strong>{' '}
-                {lang === 'zh'
-                  ? 'UMAP 嵌入图，按注释细胞类型着色。每个点代表单个细胞。'
-                  : 'UMAP embedding coloured by annotated cell type. Each dot is a single cell.'}
-              </div>
             </div>
           </section>
         )}
 
-        {isOn('clusters') && (
-          <section id="clusters" className={styles.section}>
-            <div className={styles.sectionNum}>§ 03 · Cell-type Annotation</div>
-            <h2 className={styles.sectionH}>{sectionNum('clusters')} · {t('res.s3')}</h2>
+        {isOn('step3') && (
+          <section id="step3" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step3')} · Step 03</div>
+            <h2 className={styles.sectionH}>{sectionNum('step3')} · {t('res.step3')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '标准化方法' : 'Normalization method'}
+              desc={t('res.step3.desc')}
+              meta="SCTransform / LogNormalize · ScaleFactor 10000"
+            />
+            <div id="step3-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.variable} alt="Variable features" fallback={<UMAP height={360} />} caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={360} />
+            </div>
+          </section>
+        )}
+
+        {isOn('step4') && (
+          <section id="step4" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step4')} · Step 04</div>
+            <h2 className={styles.sectionH}>{sectionNum('step4')} · {t('res.step4')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '批次矫正' : 'Batch correction'}
+              desc={t('res.step4.desc')}
+              meta="Harmony · PCA integration"
+            />
+            <div id="step4-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" fallback={<UMAP height={360} />} caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
+            </div>
+          </section>
+        )}
+
+        {isOn('step5') && (
+          <section id="step5" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step5')} · Step 05</div>
+            <h2 className={styles.sectionH}>{sectionNum('step5')} · {t('res.step5')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '降维与聚类' : 'Dimensionality reduction & clustering'}
+              desc={t('res.step5.desc')}
+              meta="PCA · UMAP · Louvain / Leiden"
+            />
+            <div id="step5-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.elbow} alt="Elbow plot" fallback={<UMAP height={280} />} caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
+              <ReportFigure src={FIGS.clustree} alt="Clustree" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
+              <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" fallback={<UMAP height={300} />} caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+            </div>
+          </section>
+        )}
+
+        {isOn('step6') && (
+          <section id="step6" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step6')} · Step 06</div>
+            <h2 className={styles.sectionH}>{sectionNum('step6')} · {t('res.step6')}</h2>
             <MethodBox
               title={lang === 'zh' ? '注释可信度' : 'Annotation confidence'}
               desc={lang === 'zh'
@@ -624,142 +583,44 @@ export default function ResultPage() {
                 ? `FindAllMarkers (Wilcoxon, log2FC > 0.25, min.pct > 0.25) 用于识别每个簇的特征基因。marker 点图展示候选细胞类型的表达证据；最终注释需结合已知标志基因、组织背景和人工复核。`
                 : 'FindAllMarkers (Wilcoxon, log2FC > 0.25, min.pct > 0.25) was used to identify cluster marker genes. Marker dot plots show expression evidence for candidate cell-type labels; final annotation should consider known markers, tissue context, and manual review.'}</p>
             </div>
-            <div className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" fallback={<UMAP height={300} />} caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+            <div id="step6-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.proportion} alt="Cell-type proportions" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '各组细胞类型比例。' : 'Cell-type proportions by group.'} height={300} />
               <ReportFigure src={FIGS.proportionSample} alt="Cell-type proportions by sample" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '各样本细胞类型比例。' : 'Cell-type proportions by sample.'} height={300} />
               <ReportFigure src={FIGS.proportionBox} alt="Cell-type proportion boxplot" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '细胞比例组间分布。' : 'Between-group cell proportion distribution.'} height={300} />
             </div>
-            <ReportFigure
-              src={FIGS.featureMarkers}
-              alt="Feature marker plots"
-              fallback={<MarkerDotPlot />}
-              caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'}
-              height={360}
-            />
+            <ReportFigure src={FIGS.featureMarkers} alt="Feature marker plots" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'} height={360} />
             <div className={styles.figure}>
-              <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360}
-                fallback={<MarkerDotPlot />} />
+              <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360} fallback={<MarkerDotPlot />} />
               <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.dotMarkers))}</div>
+              <div className={styles.caption}>
+                <strong>Figure 1.</strong>{' '}
+                {lang === 'zh'
+                  ? '每个细胞类型的 top marker 表达点图。点大小 = 表达细胞比例；颜色 = 平均表达水平。'
+                  : 'Top-marker expression dot plot per cell type. Size = fraction of cells; colour = mean expression.'}
+              </div>
+            </div>
+            <ReportFigure src={FIGS.markerHeatmap} alt="Marker heatmap" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '细胞类型 marker 热图。' : 'Cell-type marker heatmap.'} height={420} />
+            <div className={styles.figure}>
+              <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420} fallback={<UMAP height={420} />} />
+              <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.umap))}</div>
               <div className={styles.caption}>
                 <strong>Figure 2.</strong>{' '}
                 {lang === 'zh'
-                  ? '每个细胞类型的 top marker 表达点图。点大小 = 表达细胞比例；颜色 = 平均表达水平。'
-                : 'Top-marker expression dot plot per cell type. Size = fraction of cells; colour = mean expression.'}
+                  ? 'UMAP 嵌入图，按注释细胞类型着色。每个点代表单个细胞。'
+                  : 'UMAP embedding coloured by annotated cell type. Each dot is a single cell.'}
               </div>
             </div>
-            <ReportFigure
-              src={FIGS.markerHeatmap}
-              alt="Marker heatmap"
-              fallback={<MarkerDotPlot />}
-              caption={lang === 'zh' ? '细胞类型 marker 热图。' : 'Cell-type marker heatmap.'}
-              height={420}
-            />
-            <div id="annotation-tables" className={styles.tableGrid}>
-              <DataTable
-                projectId={id}
-                filename="06_celltype_proportion.csv"
-                title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'}
-                description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'}
-                limit={config.tablePageSize}
-              />
-              <DataTable
-                projectId={id}
-                filename="06_proportion_test.csv"
-                title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'}
-                description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'}
-                limit={config.tablePageSize}
-              />
+            <div id="step6-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="06_celltype_proportion.csv" title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'} description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
 
-        {isOn('deg') && (
-          <section id="deg" className={styles.section}>
-            <div className={styles.sectionNum}>§ 04 · Differential Expression</div>
-            <h2 className={styles.sectionH}>{sectionNum('deg')} · {t('res.s4')}</h2>
-            <MethodBox
-              title={lang === 'zh' ? '统计策略' : 'Statistical strategy'}
-              desc={lang === 'zh'
-                ? '优先采用样本级 pseudobulk 差异分析，避免把细胞数误当作生物学重复；缺少分组或样本数不足时回退到可解释的细胞级检验。'
-                : 'Sample-level pseudobulk testing is preferred to avoid treating cells as biological replicates; guarded fallbacks keep incomplete runs readable.'}
-              meta="pseudobulk · edgeR QL · Wilcoxon fallback · BH adjusted p"
-            />
-            <div className={styles.prose}>
-              <p>{lang === 'zh'
-                ? '差异表达分析以样本为单位进行聚合建模；当样本数不满足 pseudobulk 设计要求时，流水线回退到逐细胞 Wilcoxon 检验。火山图展示各比较中的效应量与显著性，表格保留完整统计列，便于复核阈值与排序。'
-                : 'Differential expression is modeled at sample level when possible, with a cell-level Wilcoxon fallback when the design is underpowered. Volcano plots show effect size and significance; tables retain the generated statistical columns for review.'}</p>
-            </div>
-            <div id="deg-figures" className={styles.figureGrid2}>
-              {(volcanoFigures.length ? volcanoFigures : ['08_volcano_EC.png', '08_volcano_Macrophage.png']).map((name) => (
-                <ReportFigure
-                  key={name}
-                  src={fig(name)}
-                  alt={captionForFigure(name, lang)}
-                  fallback={<Volcano height={300} />}
-                  caption={captionForFigure(name, lang)}
-                  height={300}
-                />
-              ))}
-            </div>
-            <div id="deg-tables" className={styles.tableGrid}>
-              {degTables.map((name) => (
-                <DataTable
-                  key={name}
-                  projectId={id}
-                  filename={name}
-                  title={captionForTable(name, lang)}
-                  description={lang === 'zh' ? '预览前 50 行；完整 CSV 可在附录产物或打包下载中获取。' : 'Previewing the first 50 rows; the full CSV is available in artifacts or the result bundle.'}
-                  limit={config.tablePageSize}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {isOn('pathway') && (
-          <section id="pathway" className={styles.section}>
-            <div className={styles.sectionNum}>§ 05 · Pathway Enrichment</div>
-            <h2 className={styles.sectionH}>{sectionNum('pathway')} · {t('res.s5')}</h2>
-            <div className={styles.prose}>
-              <p>{lang === 'zh'
-                ? '富集分析分别报告 ORA 与 GSEA 结果。ORA 基于显著差异基因集合检验 GO Biological Process 与 KEGG 通路富集；GSEA 使用按统计量排序的全基因列表，降低固定阈值对结论的影响。'
-                : 'Enrichment analysis reports both ORA and GSEA outputs. ORA tests GO Biological Process and KEGG enrichment among significant DEGs; GSEA uses ranked gene lists to reduce dependence on a fixed DEG threshold.'}</p>
-            </div>
-            <div id="pathway-figures" className={styles.figureGrid2}>
-              {(enrichmentFigures.length ? enrichmentFigures : [
-                '08_go_EC.png', '08_kegg_EC.png', '08_gsea_go_EC.png',
-                '08_go_Macrophage.png', '08_kegg_Macrophage.png', '08_gsea_go_Macrophage.png',
-              ]).map((name) => (
-                <ReportFigure
-                  key={name}
-                  src={fig(name)}
-                  alt={captionForFigure(name, lang)}
-                  fallback={<PathwayBars />}
-                  caption={captionForFigure(name, lang)}
-                  height={name.includes('gsea') ? 360 : 320}
-                />
-              ))}
-            </div>
-            <div id="pathway-tables" className={styles.tableGrid}>
-              {enrichmentTables.map((name) => (
-                <DataTable
-                  key={name}
-                  projectId={id}
-                  filename={name}
-                  title={captionForTable(name, lang)}
-                  description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
-                  limit={config.tablePageSize}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {isOn('comm') && (
-          <section id="comm" className={styles.section}>
-            <div className={styles.sectionNum}>§ 06 · Cell-Cell Communication</div>
-            <h2 className={styles.sectionH}>{sectionNum('comm')} · {t('res.s6')}</h2>
+        {isOn('step7') && (
+          <section id="step7" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step7')} · Step 07</div>
+            <h2 className={styles.sectionH}>{sectionNum('step7')} · {t('res.step7')}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? 'CellChat 基于细胞类型表达谱和配体-受体先验数据库估计通讯概率，并用于比较不同分组中的候选信号轴。气泡图用于定位 source-target 与配体-受体对；这些结果代表转录层面的推断，不能直接等同于蛋白互作或功能验证。'
@@ -773,7 +634,7 @@ export default function ResultPage() {
               </div>
             ) : (
               <>
-                <div id="comm-figures" className={styles.figureGrid2}>
+                <div id="step7-figures" className={styles.figureGrid2}>
                   {cellchatFigures.compare.map((name) => (
                     <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                   ))}
@@ -790,7 +651,7 @@ export default function ResultPage() {
                 {cellchatFigures.bubbleFull.map((name) => (
                   <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
                 ))}
-                <div id="comm-tables" className={styles.tableGrid}>
+                <div id="step7-tables" className={styles.tableGrid}>
                   <DataTable
                     projectId={id}
                     filename="07_cellchat_lr_pairs.csv"
@@ -810,41 +671,238 @@ export default function ResultPage() {
           </section>
         )}
 
-        {hasSubtypeSection && (
-          <section id="subtype" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('subtype')} · Subtypes</div>
-            <h2 className={styles.sectionH}>{sectionNum('subtype')} · {t('res.s7')}</h2>
-            <div className={styles.prose}>
-              <p>{lang === 'zh'
-                ? `${enabledSubtypeLabels} 细胞进行二次聚类和 marker 复核。亚群命名基于当前 marker 表达模式，应结合既往标志基因和外部验证谨慎解释。`
-                : `${enabledSubtypeLabels} compartments were re-clustered and reviewed with subtype markers. Subtype labels are based on the current marker patterns and should be interpreted with known markers and external validation.`}</p>
+        {isOn('step8') && (
+          <section id="step8" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step8')} · Step 08</div>
+            <h2 className={styles.sectionH}>{sectionNum('step8')} · {t('res.step8')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? '统计策略' : 'Statistical strategy'}
+              desc={lang === 'zh'
+                ? '优先采用样本级 pseudobulk 差异分析，避免把细胞数误当作生物学重复；缺少分组或样本数不足时回退到可解释的细胞级检验。富集分析分别报告 ORA 与 GSEA 结果。'
+                : 'Sample-level pseudobulk testing is preferred to avoid treating cells as biological replicates; guarded fallbacks keep incomplete runs readable. Enrichment reports both ORA and GSEA outputs.'}
+              meta="pseudobulk · edgeR QL · Wilcoxon fallback · clusterProfiler · BH adjusted p"
+            />
+
+            {/* DEG */}
+            <div id="step8-deg">
+              <h3 className={styles.subsectionH}>{t('res.sub.deg')}</h3>
+              <div className={styles.prose}>
+                <p>{lang === 'zh'
+                  ? '差异表达分析以样本为单位进行聚合建模；当样本数不满足 pseudobulk 设计要求时，流水线回退到逐细胞 Wilcoxon 检验。火山图展示各比较中的效应量与显著性，表格保留完整统计列，便于复核阈值与排序。'
+                  : 'Differential expression is modeled at sample level when possible, with a cell-level Wilcoxon fallback when the design is underpowered. Volcano plots show effect size and significance; tables retain the generated statistical columns for review.'}</p>
+              </div>
+              <div className={styles.figureGrid2}>
+                {(volcanoFigures.length ? volcanoFigures : ['08_volcano_EC.png', '08_volcano_Macrophage.png']).map((name) => (
+                  <ReportFigure
+                    key={name}
+                    src={fig(name)}
+                    alt={captionForFigure(name, lang)}
+                    fallback={<Volcano height={300} />}
+                    caption={captionForFigure(name, lang)}
+                    height={300}
+                  />
+                ))}
+              </div>
+              <div className={styles.tableGrid}>
+                {degTables.map((name) => (
+                  <DataTable
+                    key={name}
+                    projectId={id}
+                    filename={name}
+                    title={captionForTable(name, lang)}
+                    description={lang === 'zh' ? '预览前 50 行；完整 CSV 可在附录产物或打包下载中获取。' : 'Previewing the first 50 rows; the full CSV is available in artifacts or the result bundle.'}
+                    limit={config.tablePageSize}
+                  />
+                ))}
+              </div>
             </div>
-            <div id="subtype-figures" className={styles.figureGrid2}>
-              {subtypeConfig.ec && <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />}
-              {subtypeConfig.ec && <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />}
-              {subtypeConfig.lsec && <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />}
-              {subtypeConfig.lsec && <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" fallback={<SubUmap seed={11} />} caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />}
-              {subtypeConfig.macrophage && <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />}
-              {subtypeConfig.macrophage && <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" fallback={<SubUmap seed={12} />} caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />}
+
+            {/* GO ORA */}
+            {enrichmentConfig.go !== false && (
+              <div id="step8-go">
+                <h3 className={styles.subsectionH}>{t('res.sub.go')}</h3>
+                <div className={styles.figureGrid2}>
+                  {(goFigures.length ? goFigures : ['08_go_EC.png', '08_go_Macrophage.png']).filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <ReportFigure
+                      key={name}
+                      src={fig(name)}
+                      alt={captionForFigure(name, lang)}
+                      fallback={<PathwayBars />}
+                      caption={captionForFigure(name, lang)}
+                      height={320}
+                    />
+                  ))}
+                </div>
+                <div className={styles.tableGrid}>
+                  {goTables.filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <DataTable
+                      key={name}
+                      projectId={id}
+                      filename={name}
+                      title={captionForTable(name, lang)}
+                      description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
+                      limit={config.tablePageSize}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* KEGG ORA */}
+            {enrichmentConfig.kegg !== false && (
+              <div id="step8-kegg">
+                <h3 className={styles.subsectionH}>{t('res.sub.kegg')}</h3>
+                <div className={styles.figureGrid2}>
+                  {(keggFigures.length ? keggFigures : ['08_kegg_EC.png', '08_kegg_Macrophage.png']).filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <ReportFigure
+                      key={name}
+                      src={fig(name)}
+                      alt={captionForFigure(name, lang)}
+                      fallback={<PathwayBars />}
+                      caption={captionForFigure(name, lang)}
+                      height={320}
+                    />
+                  ))}
+                </div>
+                <div className={styles.tableGrid}>
+                  {keggTables.filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <DataTable
+                      key={name}
+                      projectId={id}
+                      filename={name}
+                      title={captionForTable(name, lang)}
+                      description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
+                      limit={config.tablePageSize}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* GSEA */}
+            {enrichmentConfig.gsea !== false && (
+              <div id="step8-gsea">
+                <h3 className={styles.subsectionH}>{t('res.sub.gsea')}</h3>
+                <div className={styles.figureGrid2}>
+                  {(gseaFigures.length ? gseaFigures : ['08_gsea_go_EC.png', '08_gsea_go_Macrophage.png']).filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <ReportFigure
+                      key={name}
+                      src={fig(name)}
+                      alt={captionForFigure(name, lang)}
+                      fallback={<PathwayBars />}
+                      caption={captionForFigure(name, lang)}
+                      height={360}
+                    />
+                  ))}
+                </div>
+                <div className={styles.tableGrid}>
+                  {gseaTables.filter((name) =>
+                    enrichmentConfig.ec !== false || !name.includes('_EC')
+                  ).filter((name) =>
+                    enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+                  ).map((name) => (
+                    <DataTable
+                      key={name}
+                      projectId={id}
+                      filename={name}
+                      title={captionForTable(name, lang)}
+                      description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
+                      limit={config.tablePageSize}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {isOn('step9') && (
+          <section id="step9" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step9')} · Step 09</div>
+            <h2 className={styles.sectionH}>{sectionNum('step9')} · {t('res.step9')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? 'EC 亚群策略' : 'EC subtype strategy'}
+              desc={t('res.step9.desc')}
+              meta="Seurat sub-cluster · FindAllMarkers · ORA"
+            />
+            <div id="step9-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
+              <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
             </div>
-            <div id="subtype-tables" className={styles.tableGrid}>
-              {subtypeConfig.ec && <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />}
-              {subtypeConfig.ec && <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />}
-              {subtypeConfig.lsec && <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />}
-              {subtypeConfig.macrophage && <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />}
-              {subtypeConfig.macrophage && <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Macrophage subtype top markers'} limit={config.tablePageSize} />}
+            <div id="step9-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
 
-        {isOn('appendix') && appendixTables.length > 0 && (
-          <section id="csv-results" className={styles.section}>
-            <div className={styles.sectionNum}>Data · CSV Tables</div>
-            <h2 className={styles.sectionH}>{sectionNum('csv-results')} · {lang === 'zh' ? '其它 CSV 结果表' : 'Additional CSV result tables'}</h2>
-            <div className={styles.prose}>
-              <p>{lang === 'zh' ? '以下为未在前文图表章节展开的流水线 CSV 结果。页面提供预览、过滤和分页；完整文件会包含在打包下载中。' : 'These CSV outputs were not expanded in the main analysis sections. The page provides preview, filtering, and pagination; full files are included in the result bundle.'}</p>
+        {isOn('step10') && (
+          <section id="step10" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step10')} · Step 10</div>
+            <h2 className={styles.sectionH}>{sectionNum('step10')} · {t('res.step10')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? 'LSEC 亚群策略' : 'LSEC subtype strategy'}
+              desc={t('res.step10.desc')}
+              meta="Seurat sub-cluster · GSEA · zone markers"
+            />
+            <div id="step10-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
+              <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" fallback={<SubUmap seed={11} />} caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
             </div>
-            <div className={styles.tableGrid}>
+            <div id="step10-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />
+            </div>
+          </section>
+        )}
+
+        {isOn('step11') && (
+          <section id="step11" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step11')} · Step 11</div>
+            <h2 className={styles.sectionH}>{sectionNum('step11')} · {t('res.step11')}</h2>
+            <MethodBox
+              title={lang === 'zh' ? 'Macrophage 亚群策略' : 'Macrophage subtype strategy'}
+              desc={t('res.step11.desc')}
+              meta="Seurat sub-cluster · AddModuleScore · M1/M2 polarization"
+            />
+            <div id="step11-figures" className={styles.figureGrid2}>
+              <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
+              <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" fallback={<SubUmap seed={12} />} caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
+            </div>
+            <div id="step11-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Mac subtype top markers'} limit={config.tablePageSize} />
+            </div>
+          </section>
+        )}
+
+        {isOn('step12') && appendixTables.length > 0 && (
+          <section id="step12-csv" className={styles.section}>
+            <div className={styles.sectionNum}>§ {sectionNum('step12')} · Step 12</div>
+            <h2 className={styles.sectionH}>{sectionNum('step12')} · {t('res.step12')}</h2>
+            <div className={styles.prose}>
+              <p>{t('res.step12.desc')}</p>
+            </div>
+            <div id="step12-csv-tables" className={styles.tableGrid}>
               {appendixTables.map((name) => (
                 <DataTable
                   key={name}
@@ -859,10 +917,10 @@ export default function ResultPage() {
           </section>
         )}
 
-        {isOn('appendix') && (
-          <section id="references" className={styles.section}>
+        {isOn('step12') && (
+          <section id="step12-references" className={styles.section}>
             <div className={styles.sectionNum}>Methods · References</div>
-            <h2 className={styles.sectionH}>{sectionNum('references')} · {lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step12')} · {lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本报告采用单细胞转录组常见分析框架组织结果：质控与归一化、降维聚类、细胞类型注释、样本层面差异表达、通路富集和配体-受体通讯推断。统计显著性、效应量、样本重复和生物学背景应共同用于解释结果。'
@@ -871,16 +929,16 @@ export default function ResultPage() {
             <ul className={styles.referenceList}>
               <li>Amezquita et al. 2020. Orchestrating single-cell analysis with Bioconductor.</li>
               <li>Hao et al. 2024. Dictionary learning for integrative, multimodal and scalable single-cell analysis.</li>
-              <li>Yu et al. 2012. clusterProfiler: an R package for comparing biological themes among gene clusters.</li>
+              <li>Yu et al. 2012. clusterProfiler: An R package for comparing biological themes among gene clusters.</li>
               <li>Jin et al. 2021. Inference and analysis of cell-cell communication using CellChat.</li>
             </ul>
           </section>
         )}
 
-        {isOn('appendix') && (
-          <section id="appendix" className={styles.section}>
+        {isOn('step12') && (
+          <section id="step12-downloads" className={styles.section}>
             <div className={styles.sectionNum}>Appendix · Reproducibility</div>
-            <h2 className={styles.sectionH}>{sectionNum('appendix')} · {lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step12')} · {lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本次分析的中间产物与最终结果均可下载。建议保留 .rds 文件以便后续自定义分析。'
@@ -941,17 +999,6 @@ function CoverMeta({ label, value }: { label: string; value: string }) {
       <div className={styles.coverMetaValue}>{value}</div>
     </div>
   )
-}
-
-function sectionWithChildren(
-  num: string,
-  parent: { id: string; label: string },
-  children: Array<{ id: string; label: string }>
-) {
-  return [
-    { ...parent, num },
-    ...children.map((child, i) => ({ ...child, num: `${num}.${i + 1}`, depth: 2 as const })),
-  ]
 }
 
 function MethodBox({ title, desc, meta }: { title: string; desc: string; meta: string }) {
