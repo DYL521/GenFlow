@@ -141,6 +141,24 @@ export const cancelRun = (id: string, runId: string) =>
 export const resetRun  = (id: string, runId: string) =>
   api.post(`/api/projects/${id}/runs/${runId}/reset`).then(r => r.data)
 
+export type ProjectTable = {
+  filename: string
+  columns: string[]
+  rows: Record<string, string>[]
+  total_rows: number
+  filtered_rows: number
+  offset: number
+  limit: number
+  q: string
+}
+export const getProjectTable = (id: string, filename: string, limit = 80, offset = 0, q = '') =>
+  api.get<ProjectTable>(`/api/projects/${id}/tables/${encodeURIComponent(filename)}`, {
+    params: { limit, offset, q },
+  }).then(r => r.data)
+export type ProjectAssets = { figures: string[]; tables: string[] }
+export const getProjectAssets = (id: string) =>
+  api.get<ProjectAssets>(`/api/projects/${id}/assets`).then(r => r.data)
+
 // Convenience wrappers used by existing UI
 export const runProject = (id: string) => createRun(id, { run_type: 'full' })
 export const runStep    = (id: string, step: number, force = false) =>

@@ -13,13 +13,23 @@ export type ReportTheme = 'inherit' | 'light' | 'dark' | 'paper'
 export type ReportFont = 'modern' | 'editorial' | 'mono'
 export type ReportDensity = 'spacious' | 'normal' | 'compact'
 export type AccentName = 'jade' | 'magenta' | 'coral' | 'amber' | 'indigo'
+export type FigureScale = 'normal' | 'large' | 'xlarge'
+export type CaptionMode = 'full' | 'compact' | 'hidden'
 
 export interface ReportConfig {
+  reportTitle: string
+  reportSubtitle: string
   theme: ReportTheme
   font: ReportFont
   density: ReportDensity
   accent: AccentName
+  figureScale: FigureScale
+  captionMode: CaptionMode
+  tablePageSize: number
+  showCoverFigure: boolean
+  showMethods: boolean
   sections: Record<string, boolean>
+  subtypes: Record<'ec' | 'lsec' | 'macrophage', boolean>
 }
 
 interface SavedVersion {
@@ -30,11 +40,19 @@ interface SavedVersion {
 }
 
 export const DEFAULT_REPORT_CONFIG: ReportConfig = {
+  reportTitle: '',
+  reportSubtitle: '',
   theme: 'inherit',
   font: 'editorial',
   density: 'normal',
   accent: 'jade',
+  figureScale: 'normal',
+  captionMode: 'full',
+  tablePageSize: 80,
+  showCoverFigure: true,
+  showMethods: true,
   sections: Object.fromEntries(RESULT_SECTIONS.map((s) => [s.id, true])),
+  subtypes: { ec: true, lsec: true, macrophage: true },
 }
 
 interface Props {
@@ -44,6 +62,14 @@ interface Props {
   config: ReportConfig
   onChange: (c: ReportConfig) => void
 }
+
+// Pipeline subtype steps are fixed: 09=EC, 10=LSEC, 11=Macrophage. These
+// render as child toggles under the "Subtype analysis" section row.
+const SUBTYPE_CELLS: { key: 'ec' | 'lsec' | 'macrophage'; label: string }[] = [
+  { key: 'ec', label: 'EC' },
+  { key: 'lsec', label: 'LSEC' },
+  { key: 'macrophage', label: 'Macrophage' },
+]
 
 const ACCENTS: { id: AccentName; color: string }[] = [
   { id: 'jade', color: 'var(--stain-jade)' },
@@ -80,6 +106,12 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
     setVersions(next)
     localStorage.setItem(lsKey, JSON.stringify(next))
   }
+  const normalizeConfig = (raw: ReportConfig) => ({
+    ...DEFAULT_REPORT_CONFIG,
+    ...raw,
+    sections: { ...DEFAULT_REPORT_CONFIG.sections, ...(raw.sections ?? {}) },
+    subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(raw.subtypes ?? {}) },
+  })
 
   const saveVersion = () => {
     const id = `v_${Date.now()}`
@@ -95,6 +127,30 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
 
   return (
     <Drawer open={open} onClose={onClose} side="right" width={380} title={t('editor.title')}>
+      <div className={styles.section}>
+        <p className={styles.label}>{lang === 'zh' ? '报告信息' : 'Report info'}</p>
+        <Input
+          value={config.reportTitle}
+          onChange={(e) => onChange({ ...config, reportTitle: e.target.value })}
+          placeholder={lang === 'zh' ? '留空使用项目名称' : 'Blank uses project name'}
+          label={lang === 'zh' ? '标题' : 'Title'}
+        />
+        <Input
+          value={config.reportSubtitle}
+          onChange={(e) => onChange({ ...config, reportSubtitle: e.target.value })}
+          placeholder={lang === 'zh' ? '留空使用默认副标题' : 'Blank uses default subtitle'}
+          label={lang === 'zh' ? '副标题' : 'Subtitle'}
+        />
+        <button type="button" className={styles.switchRow} onClick={() => onChange({ ...config, showCoverFigure: !config.showCoverFigure })}>
+          <span className={`${styles.checkbox} ${config.showCoverFigure ? styles.checkboxOn : ''}`}>{config.showCoverFigure && <Check size={11} color="#fff" />}</span>
+          <span>{lang === 'zh' ? '显示封面示意图' : 'Show cover visual'}</span>
+        </button>
+        <button type="button" className={styles.switchRow} onClick={() => onChange({ ...config, showMethods: !config.showMethods })}>
+          <span className={`${styles.checkbox} ${config.showMethods ? styles.checkboxOn : ''}`}>{config.showMethods && <Check size={11} color="#fff" />}</span>
+          <span>{lang === 'zh' ? '显示方法参数框' : 'Show method boxes'}</span>
+        </button>
+      </div>
+
       {/* Theme */}
       <div className={styles.section}>
         <p className={styles.label}>{t('editor.theme')}</p>
@@ -178,6 +234,44 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
         </div>
       </div>
 
+      <div className={styles.section}>
+        <p className={styles.label}>{lang === 'zh' ? '图表显示' : 'Figures'}</p>
+        <p className={styles.hint}>{lang === 'zh' ? '这里调整报告展示。图内坐标轴和标题需要回到对应分析步骤重绘。' : 'Controls report display. In-plot axes and titles require rerunning the relevant analysis step.'}</p>
+        <div className={styles.seg}>
+          {([
+            { value: 'normal' as FigureScale, label: lang === 'zh' ? '标准' : 'Normal' },
+            { value: 'large' as FigureScale, label: lang === 'zh' ? '放大' : 'Large' },
+            { value: 'xlarge' as FigureScale, label: lang === 'zh' ? '超大' : 'XL' },
+          ]).map((o) => (
+            <button key={o.value} type="button" className={`${styles.segBtn} ${config.figureScale === o.value ? styles.active : ''}`} onClick={() => onChange({ ...config, figureScale: o.value })}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <div className={styles.seg}>
+          {([
+            { value: 'full' as CaptionMode, label: lang === 'zh' ? '完整图注' : 'Full captions' },
+            { value: 'compact' as CaptionMode, label: lang === 'zh' ? '简短' : 'Compact' },
+            { value: 'hidden' as CaptionMode, label: lang === 'zh' ? '隐藏' : 'Hidden' },
+          ]).map((o) => (
+            <button key={o.value} type="button" className={`${styles.segBtn} ${config.captionMode === o.value ? styles.active : ''}`} onClick={() => onChange({ ...config, captionMode: o.value })}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.section}>
+        <p className={styles.label}>{lang === 'zh' ? '表格' : 'Tables'}</p>
+        <div className={styles.seg}>
+          {[40, 80, 120].map((n) => (
+            <button key={n} type="button" className={`${styles.segBtn} ${config.tablePageSize === n ? styles.active : ''}`} onClick={() => onChange({ ...config, tablePageSize: n })}>
+              {n} / page
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Section toggles */}
       <div className={styles.section}>
         <p className={styles.label}>{t('editor.sections')}</p>
@@ -185,18 +279,41 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
           {RESULT_SECTIONS.map((s, i) => {
             const on = config.sections[s.id] !== false
             return (
-              <button
-                key={s.id}
-                type="button"
-                className={styles.sectionRow}
-                onClick={() => onChange({ ...config, sections: { ...config.sections, [s.id]: !on } })}
-              >
-                <span className={`${styles.checkbox} ${on ? styles.checkboxOn : ''}`}>
-                  {on && <Check size={11} color="#fff" />}
-                </span>
-                <span className={styles.sectionNum}>{String(i + 1).padStart(2, '0')}</span>
-                <span className={`${styles.sectionLabel} ${on ? '' : styles.sectionOff}`}>{t(s.titleKey)}</span>
-              </button>
+              <div key={s.id}>
+                <button
+                  type="button"
+                  className={styles.sectionRow}
+                  onClick={() => onChange({ ...config, sections: { ...config.sections, [s.id]: !on } })}
+                >
+                  <span className={`${styles.checkbox} ${on ? styles.checkboxOn : ''}`}>
+                    {on && <Check size={11} color="#fff" />}
+                  </span>
+                  <span className={styles.sectionNum}>{String(i + 1).padStart(2, '0')}</span>
+                  <span className={`${styles.sectionLabel} ${on ? '' : styles.sectionOff}`}>{t(s.titleKey)}</span>
+                </button>
+                {s.id === 'subtype' && (
+                  <div className={`${styles.subRows} ${on ? '' : styles.subRowsMuted}`}>
+                    {SUBTYPE_CELLS.map(({ key, label }) => {
+                      const childOn = config.subtypes?.[key] !== false
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={styles.subRow}
+                          onClick={() => onChange({ ...config, subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(config.subtypes ?? {}), [key]: !childOn } })}
+                        >
+                          <span className={`${styles.checkbox} ${childOn ? styles.checkboxOn : ''}`}>
+                            {childOn && <Check size={11} color="#fff" />}
+                          </span>
+                          <span className={`${styles.sectionLabel} ${childOn ? '' : styles.sectionOff}`}>
+                            {lang === 'zh' ? `显示 ${label} 亚群` : `Show ${label} subtype`}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             )
           })}
         </div>
@@ -210,7 +327,7 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
         ) : (
           <div className={styles.versions}>
             {versions.map((v) => (
-              <div key={v.id} className={styles.version} onClick={() => onChange(v.config)} role="button" tabIndex={0}>
+              <div key={v.id} className={styles.version} onClick={() => onChange(normalizeConfig(v.config))} role="button" tabIndex={0}>
                 <span className={styles.versionSwatch} style={{ background: SWATCH_BG[v.config.theme === 'inherit' ? 'light' : v.config.theme].bg }}>Aa</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className={styles.versionName}>{v.name}</div>

@@ -1,4 +1,4 @@
-## 五、肝窦内皮细胞 (LSEC) 亚群分析 {#sec-lsec-subtype}
+## 八、肝窦内皮细胞 (LSEC) 亚群分析 {#sec-lsec-subtype}
 
 ```{r}
 #| echo: false

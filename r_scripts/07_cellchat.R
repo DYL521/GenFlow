@@ -109,6 +109,61 @@ tryCatch({
     cc_by_group[[grp]] <- create_cellchat(seurat_grp, grp)
   }
 
+  # Align every group to a common cell-type universe. Each group only carries the
+  # cell types present in its own cells, so mergeCellChat produces count matrices
+  # of different dimensions across conditions — netVisual_diffInteraction then
+  # fails with "replacement has length zero". liftCellChat pads each object with
+  # the missing cell types (this is CellChat's recommended step when comparing
+  # datasets of differing composition).
+  all_cell_types <- sort(unique(unlist(lapply(cc_by_group,
+                        function(cc) as.character(levels(cc@idents))))))
+  cc_by_group <- lapply(cc_by_group, function(cc) {
+    if (length(levels(cc@idents)) < length(all_cell_types)) {
+      cc <- tryCatch(liftCellChat(cc, all_cell_types),
+                     error = function(e) { message("liftCellChat skipped: ", conditionMessage(e)); cc })
+    }
+    cc
+  })
+
+  wrap_axis <- function(x, width = 24) {
+    vapply(as.character(x), function(s) paste(strwrap(s, width = width), collapse = "\n"), character(1))
+  }
+  lr_bubble_plot <- function(cc_merged, max_lr = 20, max_pairs = 28) {
+    lr <- subsetCommunication(cc_merged)
+    if (!is.data.frame(lr) || nrow(lr) == 0) stop("no LR pairs")
+    lr <- lr[is.finite(lr$prob) & lr$prob > 0, , drop = FALSE]
+    if (!nrow(lr)) stop("no positive LR probabilities")
+
+    lr_pair <- aggregate(prob ~ interaction_name, data = lr, sum)
+    keep_lr <- head(lr_pair[order(-lr_pair$prob), "interaction_name"], max_lr)
+    lr <- lr[lr$interaction_name %in% keep_lr, , drop = FALSE]
+
+    lr$source_target <- paste(lr$source, lr$target, sep = " -> ")
+    st <- aggregate(prob ~ source_target, data = lr, sum)
+    keep_st <- head(st[order(-st$prob), "source_target"], max_pairs)
+    lr <- lr[lr$source_target %in% keep_st, , drop = FALSE]
+
+    cond_col <- intersect(c("datasets", "condition", "group"), names(lr))[1]
+    lr$condition <- if (!is.na(cond_col)) as.character(lr[[cond_col]]) else ""
+    lr$x <- ifelse(nzchar(lr$condition), paste(lr$source_target, lr$condition, sep = "\n"), lr$source_target)
+
+    lr$interaction_name <- factor(lr$interaction_name, levels = rev(keep_lr))
+    lr$x <- factor(lr$x, levels = unique(lr$x[order(lr$source_target, lr$condition)]))
+
+    ggplot(lr, aes(x, interaction_name, size = prob, color = pval)) +
+      geom_point(alpha = 0.85) +
+      scale_color_gradient(low = "#d73027", high = "#2c7fb8", trans = "reverse", name = "p value") +
+      scale_size_continuous(range = c(1.5, 6), name = "prob") +
+      scale_x_discrete(labels = function(x) wrap_axis(gsub("\n", " ", x), 22)) +
+      scale_y_discrete(labels = function(x) wrap_axis(x, 28)) +
+      labs(x = "source -> target / condition", y = "ligand-receptor pair") +
+      theme_bw(base_size = 10) +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1, size = 8),
+            axis.text.y = element_text(size = 8, lineheight = 0.9),
+            legend.position = "right",
+            plot.margin = margin(8, 18, 8, 18, "pt"))
+  }
+
   # Pairwise Control vs each disease group. This matches the original two-group
   # design but extends naturally to 3+ groups. Outputs are tagged with the
   # disease group name so results for LC and PSVD do not overwrite each other.
@@ -133,23 +188,29 @@ tryCatch({
       save_plot(p_count, pid, sprintf("07_cellchat_compare_count%s", suffix), width = 8, height = 5)
     }, error = function(e) message("compareInteractions plot skipped: ", conditionMessage(e)))
 
-    # netVisual_diffInteraction draws via the active graphics device and
-    # opens a default `Rplots.pdf` in getwd() if none is set — that file
-    # often isn't writable in the worker container, so the call throws
-    # "cannot open file 'Rplots.pdf'". Pre-open a real PDF device in
-    # tempdir, render into it, then save_plot snapshots the result.
+    # Differential interaction figure. netVisual_diffInteraction (circle plot) is
+    # fragile — on real merged objects it throws "replacement has length zero"
+    # even after liftCellChat. netVisual_heatmap conveys the same information
+    # (red = increased in disease, blue = decreased) far more robustly and is the
+    # primary figure; the circle plot is attempted as a best-effort extra.
+    diffnet_done <- FALSE
     tryCatch({
-      rp_tmp <- file.path(tempdir(), sprintf("diffnet_render%s.pdf", suffix))
-      pdf(rp_tmp, width = 10, height = 8); on.exit(try(dev.off(), silent = TRUE), add = TRUE)
+      ph <- netVisual_heatmap(cc_merged, measure = "count")
+      save_plot(ph, pid, sprintf("07_cellchat_diff_network%s", suffix), width = 9, height = 8)
+      diffnet_done <- TRUE
+    }, error = function(e) message("diff heatmap skipped: ", conditionMessage(e)))
+    tryCatch({
+      # Circle plot into an explicit device (avoids the un-writable Rplots.pdf in
+      # the container). Only used as a supplementary figure; non-fatal.
+      png_tmp <- file.path(tempdir(), sprintf("diffcircle%s.png", suffix))
+      png(png_tmp, width = 1000, height = 800)
       netVisual_diffInteraction(cc_merged, weight.scale = TRUE)
       dev.off()
-      # Copy + register as a step output so the report picks it up.
-      oss_upload(rp_tmp, sprintf("projects/%s/figures/07_cellchat_diff_network%s.pdf", pid, suffix))
-      # Also render PNG for the HTML report
-      png_tmp <- sub("\\.pdf$", ".png", rp_tmp)
-      png(png_tmp, width = 1000, height = 800); netVisual_diffInteraction(cc_merged, weight.scale = TRUE); dev.off()
-      oss_upload(png_tmp, sprintf("projects/%s/figures/07_cellchat_diff_network%s.png", pid, suffix))
-    }, error = function(e) message("diffInteraction plot skipped: ", conditionMessage(e)))
+      oss_upload(png_tmp, sprintf("projects/%s/figures/07_cellchat_diff_circle%s.png", pid, suffix))
+      if (!diffnet_done) {
+        oss_upload(png_tmp, sprintf("projects/%s/figures/07_cellchat_diff_network%s.png", pid, suffix))
+      }
+    }, error = function(e) message("diffInteraction circle skipped: ", conditionMessage(e)))
 
     # netVisual_bubble with all pairs becomes unreadable on real data: 18 cell
     # types × dozens of LR pairs collide into a grid where labels overlap.
@@ -160,40 +221,13 @@ tryCatch({
     #   2) Render a "full" bubble with all pairs at higher resolution for users
     #      who want to inspect everything — linked from the report appendix.
     tryCatch({
-      p_bubble_full <- netVisual_bubble(cc_merged, comparison = c(1, 2),
-                                         angle.x = 45, remove.isolate = TRUE)
-      save_plot(p_bubble_full, pid, sprintf("07_cellchat_bubble_full%s", suffix), width = 26, height = 14)
+      p_bubble_full <- lr_bubble_plot(cc_merged, max_lr = 40, max_pairs = 60)
+      save_plot(p_bubble_full, pid, sprintf("07_cellchat_bubble_full%s", suffix), width = 22, height = 14)
     }, error = function(e) message("bubble (full) skipped: ", conditionMessage(e)))
 
     tryCatch({
-      # Aggressive subset for the "headline" bubble so x-axis (source→target
-      # cell-type pairs) stays readable: pick top-N cell types by cell count
-      # and the top-K LR pairs by aggregated communication probability.
-      # With 18 cell types the full grid is 18×18=324 columns × 30 rows;
-      # 5×5=25 columns × 20 LR rows fits comfortably in a 14×9 figure.
-      lr_top <- tryCatch({
-        lr <- subsetCommunication(cc_merged)
-        if (is.data.frame(lr) && nrow(lr) > 0) {
-          ag <- aggregate(prob ~ interaction_name, data = lr, sum)
-          head(ag[order(-ag$prob), "interaction_name"], 20)
-        } else character(0)
-      }, error = function(e) character(0))
-
-      # Top cell types by cell count in the merged object.
-      cell_counts <- table(cc_merged@idents$joint)
-      top_ct <- names(sort(cell_counts, decreasing = TRUE))
-      # Drop synthetic "Unknown" / "Drop" from the focused view.
-      top_ct <- top_ct[!top_ct %in% c("Unknown", "Drop")]
-      top_ct <- head(top_ct, 5)
-
-      args <- list(object = cc_merged, comparison = c(1, 2),
-                   angle.x = 45, remove.isolate = TRUE,
-                   sources.use = top_ct, targets.use = top_ct)
-      if (length(lr_top) > 0) {
-        args$pairLR.use <- data.frame(interaction_name = lr_top)
-      }
-      p_bubble <- do.call(netVisual_bubble, args)
-      save_plot(p_bubble, pid, sprintf("07_cellchat_bubble%s", suffix), width = 14, height = 9)
+      p_bubble <- lr_bubble_plot(cc_merged, max_lr = 20, max_pairs = 14)
+      save_plot(p_bubble, pid, sprintf("07_cellchat_bubble%s", suffix), width = 16, height = 10)
     }, error = function(e) message("bubble plot skipped: ", conditionMessage(e)))
 
     # netAnalysis_signalingChanges_scatter requires a specific cell type

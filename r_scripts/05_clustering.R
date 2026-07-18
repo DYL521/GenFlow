@@ -46,14 +46,24 @@ tryCatch({
   seurat <- FindClusters(seurat, resolution = best_res, algorithm = algo_code, verbose = FALSE)
   snn_prefix <- paste0(DefaultAssay(seurat), "_snn_res.")
 
-  if (clustree_ok) {
-    # If clustree is available, add a small sweep around the chosen resolution
-    # for the tree plot only.
-    for (res in setdiff(seq(0.1, 1.2, by = 0.1), best_res)) {
-      seurat <- FindClusters(seurat, resolution = res, algorithm = algo_code, verbose = FALSE)
+  # Optional clustree resolution-tree plot. Sweeping resolutions 0.1-1.2 is 12×
+  # FindClusters — on 200k+ cells that dominates this step's runtime (and the
+  # worker image ships clustree, so it was firing in production). Only the
+  # selected resolution feeds downstream steps, so the sweep is now opt-in
+  # (params$clustree_sweep, default off) AND runs on a downsample to bound cost.
+  do_sweep <- isTRUE(params$clustree_sweep %||% FALSE) && clustree_ok
+  if (do_sweep) {
+    log_step(STEP, STEP_NAME, 50, "Building clustree resolution sweep (downsampled)...")
+    sweep_cells <- min(30000, ncol(seurat))
+    sweep_obj   <- seurat[, sort(sample.int(ncol(seurat), sweep_cells))]
+    for (res in seq(0.1, 1.2, by = 0.1)) {
+      sweep_obj <- FindClusters(sweep_obj, resolution = res, algorithm = algo_code, verbose = FALSE)
     }
-    p_tree <- clustree(seurat, prefix = snn_prefix)
+    p_tree <- clustree(sweep_obj, prefix = snn_prefix)
     save_plot(p_tree, pid, "05_clustree", width = 10, height = 12)
+    rm(sweep_obj)
+  } else if (clustree_ok) {
+    log_step(STEP, STEP_NAME, 55, "clustree sweep disabled (params$clustree_sweep=false) — skipping tree plot.")
   } else {
     log_step(STEP, STEP_NAME, 55, "clustree package not available — skipping resolution tree plot.")
   }

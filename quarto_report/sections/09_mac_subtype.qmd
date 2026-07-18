@@ -1,4 +1,4 @@
-## 五、巨噬细胞 (Macrophage) 亚群分析 {#sec-mac-subtype}
+## 九、巨噬细胞 (Macrophage) 亚群分析 {#sec-mac-subtype}
 
 ```{r}
 #| echo: false

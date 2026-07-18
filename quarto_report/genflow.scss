@@ -76,10 +76,28 @@ $font-family-sans-serif: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-seri
 .stat-card.red .value    { color: #ff4f6d; }
 
 /* ── 图片 ───────────────────────────────────────────────────── */
-.quarto-figure img {
+.quarto-figure,
+figure {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.quarto-figure img,
+figure img {
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.08);
   max-width: 100%;
+  height: auto;
+}
+
+.wide-figure {
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.wide-figure img {
+  max-width: none;
 }
 
 .fig-missing {

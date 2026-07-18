@@ -2,7 +2,8 @@ suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(dplyr); library(jsonlite)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R"); source("utils/seurat_compat.R")
+source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
+has_speckle <- requireNamespace("speckle", quietly = TRUE)
 STEP <- 6; STEP_NAME <- "细胞类型注释"
 STEP_START <- Sys.time()
 
@@ -31,6 +32,7 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 10, "Loading clustered object...")
   seurat <- load_seurat(pid, "05_clustered.rds")
+  set.seed(42)  # deterministic downsampling for markers/plots below
 
   CELLTYPE_MARKERS <- resolve_markers(params)
   log_step(STEP, STEP_NAME, 12, sprintf("Using %d cell-type marker sets (%s).",
@@ -103,16 +105,45 @@ tryCatch({
   names(cell_type_map) <- cluster_ids
   cluster_confidence <- numeric(length(cluster_ids))
   names(cluster_confidence) <- cluster_ids
-  for (cl in cluster_ids) {
+
+  # Mean module score per (cluster, cell type).
+  score_mat <- t(vapply(cluster_ids, function(cl) {
     cells_in_cl <- WhichCells(score_obj, idents = cl)
-    mean_scores <- colMeans(score_obj@meta.data[cells_in_cl, score_cols, drop = FALSE])
-    sorted <- sort(mean_scores, decreasing = TRUE)
-    best  <- names(sorted)[1]
-    margin <- sorted[1] - (if (length(sorted) > 1) sorted[2] else 0)
-    denom  <- abs(sorted[1]) + abs(if (length(sorted) > 1) sorted[2] else 0) + 1e-6
-    conf   <- max(0, min(1, margin / denom))
+    colMeans(score_obj@meta.data[cells_in_cl, score_cols, drop = FALSE])
+  }, numeric(length(score_cols))))
+  rownames(score_mat) <- cluster_ids
+  colnames(score_mat) <- score_cols
+
+  # z-score each cell type ACROSS clusters before assigning. Raw AddModuleScore
+  # values aren't comparable between types: liver ambient ALB makes the
+  # Hepatocyte score high almost everywhere (over-calling hepatocytes), while a
+  # small marker set (e.g. NK) scores low even in its own cluster (collapsing to
+  # Unknown). Standardizing each type's column puts them on equal footing, so a
+  # cluster gets the type it is *relatively* most enriched for. Needs ≥3 clusters
+  # and ≥2 types for a meaningful z; otherwise fall back to raw scores.
+  use_z <- nrow(score_mat) >= 3 && ncol(score_mat) >= 2
+  z_mat <- if (use_z) scale(score_mat) else score_mat
+  z_mat[!is.finite(z_mat)] <- 0
+
+  # Minimum winner enrichment (z units) to accept a label. Assign each cluster
+  # the type it is most enriched for; call "Unknown" only when even the winner
+  # isn't clearly enriched — NOT when the runner-up is close. Closely related
+  # lineages (T/NK, EC/LSEC) legitimately score high together, and a margin rule
+  # cancels both into Unknown (observed: a 16k-cell EC cluster and a 12k-cell
+  # T/NK cluster were both lost that way). The param is reinterpreted as this z
+  # threshold; 0.25 keeps clearly-enriched clusters while sending genuinely
+  # ambiguous ones (below-average for every type) to AnnotationReview.
+  z_min <- params$confidence_min %||% 0.25
+  for (cl in cluster_ids) {
+    zs   <- sort(z_mat[cl, ], decreasing = TRUE)
+    best <- names(zs)[1]
+    top1 <- zs[1]
+    # Confidence from the winner's enrichment (z ≈ 2 → ~1), for the review-UI
+    # bands (high ≥ 0.7 / medium ≥ 0.3 / low).
+    conf <- max(0, min(1, top1 / 2))
     cluster_confidence[cl] <- conf
-    cell_type_map[cl] <- if (conf < confidence_min) "Unknown" else sub("1$", "", best)
+    is_unknown <- if (use_z) top1 < z_min else top1 <= 0
+    cell_type_map[cl] <- if (is_unknown) "Unknown" else sub("1$", "", best)
   }
 
   seurat$cell_type <- unname(cell_type_map[as.character(Idents(seurat))])
@@ -123,7 +154,8 @@ tryCatch({
   plot_idx   <- sort(sample.int(ncol(seurat), plot_cells))
   plot_obj   <- seurat[, plot_idx]
   p_ann <- DimPlot(plot_obj, group.by = "cell_type", label = TRUE, label.size = 3,
-                   reduction = "umap") +
+                   reduction = "umap",
+                   cols = celltype_palette(plot_obj$cell_type)) +
     ggtitle("Cell Type Annotation") + theme(legend.position = "right")
   save_plot(p_ann, pid, "06_umap_annotated", width = 12, height = 8)
 
@@ -144,9 +176,101 @@ tryCatch({
     group_by(group) %>% mutate(pct = n / sum(n) * 100)
   p_bar <- ggplot(prop_df, aes(x = group, y = pct, fill = cell_type)) +
     geom_bar(stat = "identity") + labs(y = "Cell proportion (%)") +
+    scale_fill_celltype(prop_df$cell_type) +
     theme_classic()
   save_plot(p_bar, pid, "06_celltype_proportion", width = 8, height = 6)
   save_csv(prop_df, pid, "06_celltype_proportion.csv")
+
+  # ── Additional publication-standard annotation figures ──────────────────────
+  # These mirror the canonical scRNA-seq annotation panel (marker FeaturePlots,
+  # a top-marker heatmap, per-sample composition) used throughout the field —
+  # e.g. Seurat workflow (Hao 2021) and liver atlases (MacParland 2018).
+
+  # (1) FeaturePlots of canonical lineage markers on the UMAP. Shows *where* each
+  # lineage marker is expressed, the standard sanity check behind an annotation.
+  canonical <- c("ALB","PECAM1","CLEC4G","CD68","LYZ","CD3D","NKG7","MS4A1","COL1A1")
+  canonical <- canonical[canonical %in% rownames(plot_obj)]
+  if (length(canonical) > 0) {
+    tryCatch({
+      p_feat <- FeaturePlot(plot_obj, features = canonical, reduction = "umap",
+                            ncol = 3, order = TRUE, cols = c("lightgrey", "#b2182b")) &
+        theme(plot.title = element_text(size = 10), axis.title = element_blank())
+      save_plot(p_feat, pid, "06_feature_markers",
+                width = 12, height = 3.2 * ceiling(length(canonical) / 3))
+    }, error = function(e) message("feature plot skipped: ", conditionMessage(e)))
+  }
+
+  # Cell-cycle phase UMAP (phase scored in step 3). Flags proliferating niches.
+  if ("Phase" %in% colnames(seurat@meta.data)) {
+    tryCatch({
+      p_phase <- DimPlot(plot_obj, group.by = "Phase", reduction = "umap") +
+        ggtitle("Cell Cycle Phase")
+      save_plot(p_phase, pid, "06_cellcycle_phase", width = 8, height = 6)
+    }, error = function(e) message("phase plot skipped: ", conditionMessage(e)))
+  }
+
+  # (2) Top-marker heatmap grouped by cell type (DoHeatmap). Needs scaled data on
+  # just the plotted genes; do it on a downsample to bound memory.
+  tryCatch({
+    top_hm <- all_markers %>% group_by(cluster) %>%
+      slice_max(avg_log2FC, n = 5) %>% pull(gene) %>% unique()
+    top_hm <- head(top_hm, 60)
+    if (length(top_hm) >= 3) {
+      hm_cells <- min(20000, ncol(seurat))
+      hm_obj   <- seurat[, sort(sample.int(ncol(seurat), hm_cells))]
+      Idents(hm_obj) <- factor(hm_obj$cell_type)
+      hm_obj <- ScaleData(hm_obj, features = top_hm, verbose = FALSE)
+      p_hm <- DoHeatmap(hm_obj, features = top_hm, group.by = "cell_type",
+                        group.colors = celltype_palette(hm_obj$cell_type),
+                        size = 3) +
+        theme(axis.text.y = element_text(size = 6))
+      save_plot(p_hm, pid, "06_marker_heatmap", width = 12, height = 10)
+    }
+  }, error = function(e) message("marker heatmap skipped: ", conditionMessage(e)))
+
+  # (3) Per-sample cell-type composition (stacked bar) — reveals sample-level
+  # heterogeneity the per-group bar averages away.
+  tryCatch({
+    prop_s <- seurat@meta.data %>%
+      group_by(sample, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
+      group_by(sample) %>% mutate(pct = n / sum(n) * 100)
+    p_bar_s <- ggplot(prop_s, aes(x = sample, y = pct, fill = cell_type)) +
+      geom_bar(stat = "identity") + labs(y = "Cell proportion (%)", x = NULL) +
+      scale_fill_celltype(prop_s$cell_type) +
+      theme_classic() +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+    save_plot(p_bar_s, pid, "06_celltype_proportion_sample",
+              width = max(8, length(unique(prop_s$sample)) * 0.5), height = 6)
+    save_csv(prop_s, pid, "06_celltype_proportion_sample.csv")
+  }, error = function(e) message("per-sample proportion skipped: ", conditionMessage(e)))
+
+  # (4) Statistical test of cell-type proportion differences across groups
+  # (speckle::propeller) — bar charts alone can't say a shift is significant.
+  # Needs ≥2 groups and per-sample replication.
+  if (isTRUE(params$proportion_test %||% TRUE) && has_speckle &&
+      length(unique(seurat$group)) >= 2) {
+    tryCatch({
+      log_step(STEP, STEP_NAME, 88, "Testing cell-type proportions (propeller)...")
+      pres <- speckle::propeller(clusters = seurat$cell_type,
+                                 sample   = seurat$sample,
+                                 group    = seurat$group)
+      pres_df <- data.frame(cell_type = rownames(pres), pres, row.names = NULL)
+      save_csv(pres_df, pid, "06_proportion_test.csv")
+      # Per-sample proportions as a group-coloured boxplot per cell type.
+      samp_grp <- unique(seurat@meta.data[, c("sample", "group")])
+      prop_box <- seurat@meta.data %>%
+        group_by(sample, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
+        group_by(sample) %>% mutate(pct = n / sum(n) * 100) %>% ungroup() %>%
+        left_join(samp_grp, by = "sample")
+      p_box <- ggplot(prop_box, aes(x = group, y = pct, fill = group)) +
+        geom_boxplot(outlier.size = 0.5) +
+        facet_wrap(~ cell_type, scales = "free_y") +
+        labs(y = "Cell proportion (%)", x = NULL) +
+        theme_bw() + theme(legend.position = "none",
+                           axis.text.x = element_text(angle = 45, hjust = 1))
+      save_plot(p_box, pid, "06_proportion_boxplot", width = 12, height = 8)
+    }, error = function(e) message("proportion test skipped: ", conditionMessage(e)))
+  }
 
   save_seurat(seurat, pid, "06_annotated.rds")
 
