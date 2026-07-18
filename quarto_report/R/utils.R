@@ -11,6 +11,26 @@ suppressPackageStartupMessages({
 
 `%||%` <- function(x, y) if (!is.null(x)) x else y
 
+# ── Group helpers (multi-group aware) ─────────────────────────────────────────
+# `params$groups` is a comma-separated list of every analysis group. The report
+# used to assume exactly two (disease vs control); these helpers let sections
+# render for an arbitrary number of groups and enumerate the control-vs-each
+# comparisons the pipeline actually produced.
+get_groups <- function() {
+  g <- params$groups %||% ""
+  g <- trimws(unlist(strsplit(g, ",")))
+  g[nzchar(g)]
+}
+get_control_group <- function() {
+  cg <- params$control_group %||% ""
+  if (nzchar(cg)) return(cg)
+  gs <- get_groups(); if (length(gs)) gs[1] else "Control"
+}
+get_disease_groups <- function() {
+  ds <- setdiff(get_groups(), get_control_group())
+  if (length(ds)) ds else c(params$disease_group %||% "Disease")
+}
+
 # ── Run summary (rendered at the top of the report) ──────────────────────────
 # Aggregates parse_stats + audit JSONs into the "执行摘要" first-screen panel.
 render_run_summary <- function() {
@@ -80,7 +100,7 @@ render_run_summary <- function() {
 <div class="run-summary-card primary">
 <div class="rs-label">项目</div>
 <div class="rs-value">%s</div>
-<div class="rs-sub">%s vs %s</div>
+<div class="rs-sub">%s</div>
 </div>
 <div class="run-summary-card">
 <div class="rs-label">完成日期</div>
@@ -111,7 +131,8 @@ render_run_summary <- function() {
 
 ',
     params$project_name %||% "GenFlow 分析",
-    params$control_group %||% "Control", params$disease_group %||% "Disease",
+    { gs <- get_groups(); if (length(gs)) paste(gs, collapse = " · ") else
+        sprintf("%s vs %s", params$control_group %||% "Control", params$disease_group %||% "Disease") },
     finish_date, human_dur,
     n_samples, total_cells, cells_after, as.character(retention),
     as.character(n_cell_types), as.character(n_clusters),
@@ -234,8 +255,11 @@ fig <- function(name, caption = NULL, width = "100%", height = NULL,
     # <pre><code> block instead of as an <img>. Returning asis_output makes
     # Quarto interpret the `![](path)` markdown and (with embed-resources)
     # base64-inline the figure, so the HTML is genuinely self-contained.
-    return(knitr::asis_output(sprintf('\n![%s](%s){#%s width=%s}\n\n',
-                cap_str, p, fig_id, width)))
+    fig_md <- sprintf('![%s](%s){#%s width=%s}', cap_str, p, fig_id, width)
+    if (grepl("px$", width)) {
+      return(knitr::asis_output(sprintf('\n::: {.wide-figure}\n%s\n:::\n\n', fig_md)))
+    }
+    return(knitr::asis_output(sprintf('\n%s\n\n', fig_md)))
   } else {
     # PDF/Typst path — knitr::include_graphics is more reliable.
     opts <- list(out.width = width)
@@ -265,20 +289,20 @@ tbl <- function(name, caption = NULL, page_len = 15, max_rows_pdf = 50,
   if (!file.exists(p)) {
     reason <- read_skip_reason(name)
     msg <- if (!is.null(reason)) reason else "对应步骤未运行"
+    # asis_output, not cat(): these tbl() chunks don't set `#| output: asis`, so
+    # a bare cat() of HTML is captured as literal stdout and Quarto escapes it —
+    # the tag then shows as visible text instead of rendering.
     if (is_pdf_output()) {
-      cat(sprintf("\n> **表格未生成**: %s — %s\n\n", name, msg))
-    } else {
-      cat(sprintf('<div class="fig-missing">📋 %s — %s</div>\n', name, msg))
+      return(knitr::asis_output(sprintf("\n> **表格未生成**: %s — %s\n\n", name, msg)))
     }
-    return(invisible(NULL))
+    return(knitr::asis_output(sprintf('<div class="fig-missing">📋 %s — %s</div>\n', name, msg)))
   }
   df <- tryCatch(read.csv(p, check.names = FALSE), error = function(e) NULL)
   if (is.null(df) || nrow(df) == 0) {
     reason <- read_skip_reason(name)
     msg <- if (!is.null(reason)) reason else "无标志基因通过显著性阈值"
-    if (is_pdf_output()) cat(sprintf("\n> **表格为空**: %s\n\n", msg))
-    else cat(sprintf('<div class="fig-missing">📋 表格为空 — %s</div>\n', msg))
-    return(invisible(NULL))
+    if (is_pdf_output()) return(knitr::asis_output(sprintf("\n> **表格为空**: %s\n\n", msg)))
+    return(knitr::asis_output(sprintf('<div class="fig-missing">📋 表格为空 — %s</div>\n', msg)))
   }
   # Stats footnote on caption (same convention as fig()).
   if (!is.null(caption) && !is.null(stats) && nzchar(stats)) {
@@ -318,14 +342,7 @@ tbl <- function(name, caption = NULL, page_len = 15, max_rows_pdf = 50,
       knitr::kable(df_show, caption = caption, format = "pipe", digits = 4)
     }
   } else {
-    # NB: DT cross-refs need extra wiring (the htmlwidget DOM ID doesn't
-    # match Quarto's tbl- prefix). Surface the table caption with the id
-    # via a leading paragraph so `@<tbl_id>` resolves in text.
-    if (!is.null(caption) && nzchar(caption)) {
-      cat(sprintf('<p class="tbl-anchor" id="%s"><strong>%s</strong></p>\n',
-                  tbl_id, caption))
-    }
-    DT::datatable(
+    widget <- DT::datatable(
       df,
       caption    = caption,
       rownames   = FALSE,
@@ -340,6 +357,18 @@ tbl <- function(name, caption = NULL, page_len = 15, max_rows_pdf = 50,
       ),
       ...
     )
+    # Cross-ref target: an invisible id anchor next to the widget, combined via
+    # tagList so htmlwidgets renders both (a bare cat() here leaked the raw
+    # `<p ...>` as escaped text). The caption itself is shown by DT above, so the
+    # anchor carries only the id — no duplicated text.
+    if (!is.null(caption) && nzchar(caption)) {
+      htmltools::tagList(
+        htmltools::HTML(sprintf('<span class="tbl-anchor" id="%s"></span>', tbl_id)),
+        widget
+      )
+    } else {
+      widget
+    }
   }
 }
 

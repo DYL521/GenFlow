@@ -1,5 +1,7 @@
 import re
 import io
+import csv
+import json
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -288,6 +290,70 @@ async def get_report_zip(project_id: str):
     raise HTTPException(501, "OSS report zip serving not implemented")
 
 
+class ResultZipIn(BaseModel):
+    report_config: dict = {}
+    report_title: Optional[str] = None
+    report_html: Optional[str] = None
+
+
+async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
+    await _get_proj(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS result zip serving not implemented")
+
+    sr = Path(settings.local_storage_root).resolve()
+    base = (sr / "projects" / project_id).resolve()
+    if not str(base).startswith(str(sr)) or not base.exists():
+        raise HTTPException(404, "Project files not found")
+
+    buf = io.BytesIO()
+    include_dirs = ("figures", "tables", "results")
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirname in include_dirs:
+            root = (base / dirname).resolve()
+            if not root.exists() or not str(root).startswith(str(base)):
+                continue
+            for f in root.rglob("*"):
+                if not f.is_file():
+                    continue
+                if dirname == "results" and f.suffix.lower() not in {".json", ".csv"}:
+                    continue
+                zf.write(f, f.relative_to(base))
+        manifest_extra = dict(extra_manifest or {})
+        html = manifest_extra.pop("report_html", None)
+        zf.writestr("manifest.json", json.dumps({
+            "project_id": project_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "contents": ["figures", "tables", "results/*.json", "results/*.csv"],
+            **manifest_extra,
+        }, ensure_ascii=False, indent=2))
+        if isinstance(html, str) and html.strip():
+            zf.writestr("result-report.html", html)
+    buf.seek(0)
+    fname = f"GenFlow_result_{project_id[:8]}.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )
+
+
+@router.get("/{project_id}/result.zip")
+async def get_result_zip(project_id: str, user: User = Depends(get_current_user)):
+    """Package the assets that power the unified /result page."""
+    return await _build_result_zip(project_id, user)
+
+
+@router.post("/{project_id}/result.zip")
+async def post_result_zip(project_id: str, body: ResultZipIn, user: User = Depends(get_current_user)):
+    """Package result assets plus the current browser-side report settings."""
+    return await _build_result_zip(project_id, user, {
+        "report_title": body.report_title,
+        "report_config": body.report_config,
+        "report_html": body.report_html,
+    })
+
+
 class ConfirmAnnotationIn(BaseModel):
     overrides: List[dict] = []
 
@@ -394,6 +460,12 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
     # If CellChat was skipped (`07_cellchat_skipped.json` exists) report 0.
     lr_pairs = _count_csv_rows("07_cellchat_lr_pairs.csv")
     cellchat_skipped = (base / "07_cellchat_skipped.json").exists()
+    samples_by_group = {}
+    cells_by_group = {}
+    for sample in (parse.get("samples") or {}).values():
+        group = sample.get("group") or "Unknown"
+        samples_by_group[group] = samples_by_group.get(group, 0) + 1
+        cells_by_group[group] = cells_by_group.get(group, 0) + int(sample.get("cells") or 0)
 
     artifacts = []
     for c in proj.step_cache or []:
@@ -412,6 +484,8 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
         "updated_at": _aware_iso(proj.updated_at),
         "total_cells": qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
         "samples": parse.get("n_samples"),
+        "samples_by_group": samples_by_group,
+        "cells_by_group": cells_by_group,
         "retained_pct": qc.get("stats", {}).get("retention_pct"),
         "clusters": clu.get("stats", {}).get("n_clusters"),
         "cell_types": ann.get("stats", {}).get("n_cell_types"),
@@ -584,3 +658,79 @@ async def get_figure(project_id: str, filename: str):
             raise HTTPException(404, "Figure not found")
         return FileResponse(str(fig))
     raise HTTPException(501, "OSS figure serving not implemented")
+
+
+@router.get("/{project_id}/tables/{filename}")
+async def get_project_table(
+    project_id: str,
+    filename: str,
+    limit: int = 80,
+    offset: int = 0,
+    q: str = "",
+    user: User = Depends(get_current_user),
+):
+    """Serve generated CSV outputs as a small JSON preview for the Result page."""
+    await _get_proj(project_id, user)
+    if not _SAFE_FILENAME.match(filename) or not filename.endswith(".csv"):
+        raise HTTPException(400, "Invalid filename")
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS table serving not implemented")
+
+    limit = max(1, min(limit, 300))
+    offset = max(0, offset)
+    sr = Path(settings.local_storage_root).resolve()
+    fp = (sr / "projects" / project_id / "tables" / filename).resolve()
+    if not str(fp).startswith(str(sr)):
+        raise HTTPException(403, "Access denied")
+    if not fp.exists():
+        raise HTTPException(404, "Table not found")
+
+    with fp.open("r", encoding="utf-8-sig", newline="") as fh:
+        reader = csv.DictReader(fh)
+        columns = reader.fieldnames or []
+        rows = []
+        total_rows = 0
+        filtered_rows = 0
+        needle = q.strip().lower()
+        for row in reader:
+            total_rows += 1
+            if needle and not any(needle in str(value).lower() for value in row.values()):
+                continue
+            if filtered_rows >= offset and len(rows) < limit:
+                rows.append(row)
+            filtered_rows += 1
+
+    return {
+        "filename": filename,
+        "columns": columns,
+        "rows": rows,
+        "total_rows": total_rows,
+        "filtered_rows": filtered_rows,
+        "offset": offset,
+        "limit": limit,
+        "q": q,
+    }
+
+
+@router.get("/{project_id}/assets")
+async def get_project_assets(project_id: str, user: User = Depends(get_current_user)):
+    """List generated figures and CSV tables for the unified Result page."""
+    await _get_proj(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS asset listing not implemented")
+
+    sr = Path(settings.local_storage_root).resolve()
+    base = (sr / "projects" / project_id).resolve()
+    if not str(base).startswith(str(sr)):
+        raise HTTPException(403, "Access denied")
+
+    def _names(dirname: str, suffix: str) -> List[str]:
+        root = (base / dirname).resolve()
+        if not root.exists() or not str(root).startswith(str(base)):
+            return []
+        return sorted(f.name for f in root.iterdir() if f.is_file() and f.name.endswith(suffix))
+
+    return {
+        "figures": _names("figures", ".png"),
+        "tables": _names("tables", ".csv"),
+    }

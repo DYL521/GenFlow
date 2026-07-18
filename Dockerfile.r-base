@@ -19,12 +19,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgit2-dev \
     libglpk-dev \
     libgmp-dev \
+    libopenblas-dev \
     fonts-noto-cjk \
     python3 \
     python3-pip \
     python3-venv \
     curl \
     && rm -rf /var/lib/apt/lists/*
+
+# Route R's BLAS/LAPACK to the multi-threaded OpenBLAS. The stock rocker image
+# links the single-threaded reference BLAS, which pins PCA / Harmony / UMAP /
+# SCTransform to one core; OpenBLAS gives a 2-8× speedup on those linear-algebra
+# heavy steps with zero code changes. Thread count is bounded at runtime via
+# OMP_NUM_THREADS / OPENBLAS_NUM_THREADS (see docker-compose.yml).
+RUN update-alternatives --set "libblas.so.3-$(uname -m)-linux-gnu" \
+      "/usr/lib/$(uname -m)-linux-gnu/openblas-pthread/libblas.so.3" 2>/dev/null || true \
+ && update-alternatives --set "liblapack.so.3-$(uname -m)-linux-gnu" \
+      "/usr/lib/$(uname -m)-linux-gnu/openblas-pthread/liblapack.so.3" 2>/dev/null || true
 
 # ── Layer 1: BiocManager + remotes (small, cached first) ──────────────────────
 RUN R -e "install.packages(c('BiocManager','remotes'), repos='https://cran.r-project.org')"
@@ -36,13 +47,17 @@ RUN R -e "install.packages('Seurat', repos='https://cran.r-project.org')"
 RUN R -e "install.packages('harmony', repos='https://cran.r-project.org')"
 
 # ── Layer 4: Visualization + utilities ────────────────────────────────────────
+# qs2: multi-threaded zstd (de)serialization for the large (~1.9 GB) Seurat
+# checkpoints passed between steps. Replaces gzip saveRDS in utils/oss_io.R —
+# 5-10× faster read/write, smaller on disk. utils/oss_io.R falls back to
+# saveRDS/readRDS if qs2 is somehow absent, so this line is what activates it.
 RUN R -e "install.packages(c( \
     'ggplot2','dplyr','tidyr','purrr', \
     'jsonlite','optparse', \
     'patchwork','viridis','scales','ggrepel', \
     'pheatmap','RColorBrewer','circlize', \
     'Matrix','igraph','NMF', \
-    'clustree' \
+    'clustree','qs2' \
   ), repos='https://cran.r-project.org')"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
@@ -54,8 +69,16 @@ RUN R -e "install.packages(c( \
 RUN R -e "BiocManager::install(c( \
     'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
-    'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi' \
+    'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
+    'celda','scDblFinder','edgeR','limma','speckle' \
   ), ask=FALSE, update=FALSE)"
+
+# celda        — decontX ambient-RNA decontamination (works on filtered matrices;
+#                SoupX needs raw droplets we don't have).
+# scDblFinder  — fast multi-sample doublet detection (step 2).
+# edgeR/limma  — pseudobulk differential expression (step 8); more rigorous than
+#                per-cell Wilcoxon for multi-sample designs (Squair 2021).
+# speckle      — propeller cell-type proportion testing across groups (step 6).
 
 # ── Layer 6: CellChat (GitHub-only) ───────────────────────────────────────────
 # CellChat is not on CRAN — the install.packages call always fails and we fall
@@ -101,3 +124,9 @@ RUN ARCH=$(dpkg --print-architecture) && \
     dpkg -i /tmp/quarto.deb && \
     rm /tmp/quarto.deb && \
     quarto check
+
+# Annotation DBs are large data packages; install and verify them last so a
+# cached/partial Bioconductor layer cannot produce a worker that fails at
+# `library(org.Hs.eg.db)` in step 8.
+RUN R -e "BiocManager::install(c('org.Hs.eg.db','org.Mm.eg.db'), ask=FALSE, update=FALSE)" && \
+    R -e "stopifnot(requireNamespace('org.Hs.eg.db', quietly=TRUE), requireNamespace('org.Mm.eg.db', quietly=TRUE))"

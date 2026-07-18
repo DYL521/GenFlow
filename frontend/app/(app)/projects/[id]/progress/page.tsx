@@ -44,7 +44,7 @@ export default function ProgressPage() {
   const { data: project, mutate } = useSWR<Project>(['/project', id], () => getProject(id), {
     refreshInterval: 8000,
   })
-  const { steps: stepEvents, logsByStep, connected, ensureLogLoaded } = useProgress(id)
+  const { steps: stepEvents, logsByStep, connected, ensureLogLoaded, refresh } = useProgress(id)
 
   const [selectedStep, setSelectedStep] = useState<number>(1)
   const [retrying, setRetrying] = useState(false)
@@ -105,6 +105,7 @@ export default function ProgressPage() {
     try {
       await runStep(id, stepNum, true)
       await mutate()
+      await refresh()  // reflect server-side stale marking on downstream steps
       toastBus.emit({ type: 'success', message: lang === 'zh' ? '已重启' : 'Restarted' })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Restart failed') })
@@ -122,6 +123,7 @@ export default function ProgressPage() {
     try {
       await runProject(id)
       await mutate()
+      await refresh()
       toastBus.emit({ type: 'success', message: lang === 'zh' ? '已从失败步骤继续运行' : 'Resumed from the failed step' })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Retry failed') })
@@ -139,6 +141,7 @@ export default function ProgressPage() {
     try {
       await runProject(id)
       await mutate()
+      await refresh()
       toastBus.emit({ type: 'success', message: lang === 'zh' ? '已继续运行剩余步骤' : 'Resumed downstream steps' })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Resume failed') })
@@ -381,13 +384,36 @@ export default function ProgressPage() {
                   </div>
                 </div>
 
-                <div className={styles.etaBlock}>
-                  <span className={styles.etaBig}>~{remainingMin}</span>
-                  <span className={styles.etaLabel}>
-                    {lang === 'zh' ? '分钟剩余 · 整体完成 ' : 'min remaining · overall '}
-                    <span style={{ color: 'var(--stain-jade-2)', fontWeight: 600 }}>{overallPct}%</span>
-                  </span>
-                </div>
+                {selectedEvent?.status === 'done' && !runningEvent ? (
+                  // Re-run affordance for an already-completed step. Previously
+                  // the retry modal was only reachable from the failure card, so
+                  // a finished project had no way to re-run a step (e.g. to
+                  // re-annotate after a marker change). Downstream steps get
+                  // marked stale on the server; the "Resume stale steps" banner
+                  // then carries the pipeline through to the report.
+                  <div className={styles.subTask}>
+                    <Button
+                      variant="outline"
+                      leading={<RotateCcw size={13} />}
+                      onClick={() => setEditOpen(true)}
+                    >
+                      {lang === 'zh' ? '重新运行此步' : 'Re-run this step'}
+                    </Button>
+                    <p className={styles.subTaskMeta} style={{ marginTop: 8 }}>
+                      {lang === 'zh'
+                        ? '用最新参数/代码重跑此步；其下游步骤会标记为 stale，随后可「继续运行剩余步」跑到报告。'
+                        : 'Re-runs with the latest params/code; downstream steps get marked stale, then "Resume stale steps" finishes the pipeline.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className={styles.etaBlock}>
+                    <span className={styles.etaBig}>~{remainingMin}</span>
+                    <span className={styles.etaLabel}>
+                      {lang === 'zh' ? '分钟剩余 · 整体完成 ' : 'min remaining · overall '}
+                      <span style={{ color: 'var(--stain-jade-2)', fontWeight: 600 }}>{overallPct}%</span>
+                    </span>
+                  </div>
+                )}
               </>
             )}
           </div>

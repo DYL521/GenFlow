@@ -1,4 +1,4 @@
-## 四、通路富集分析 {#sec-enrichment}
+## 五、通路富集分析 {#sec-enrichment}
 
 ```{r}
 #| echo: false
@@ -14,68 +14,57 @@ method_box(8,
 )
 ```
 
-对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 通路富集分析（clusterProfiler，BH adjusted p < 0.05）。
+对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 过表征富集（ORA），
+并以全转录组 log2FC 排序做 **GSEA**（clusterProfiler，BH adjusted p < 0.05）
+[@wu2021clusterprofiler; @subramanian2005gsea]。
 
 ```{r}
 #| echo: false
 #| output: asis
-# Render every pairwise enrichment comparison that step 8 actually produced.
-# 2-group projects write e.g. 08_go_Macrophage.csv; 3+ group projects write
-# 08_go_Macrophage_LC_vs_Control.csv etc.
+# Render every pairwise enrichment comparison step 8 produced. Uses knit_child so
+# each fig()/tbl() widget renders reliably inside the loop. 2-group projects write
+# 08_go_Macrophage.csv; 3+ group projects write 08_go_Macrophage_LC_vs_Control.csv.
 cell_types <- c("EC", "Macrophage")
 
 find_comparisons <- function(prefix, cell_type) {
-  # 2-group projects write e.g. 08_go_Macrophage.csv; 3+ group projects write
-  # 08_go_Macrophage_LC_vs_Control.csv etc.
   base <- file.path(params$tables_dir, sprintf("%s_%s.csv", prefix, cell_type))
   if (file.exists(base)) return("")
-
   prefix_pat <- sprintf("%s_%s_", prefix, cell_type)
   files <- list.files(params$tables_dir, full.names = FALSE)
   comps <- character(0)
   for (f in files) {
-    if (!startsWith(f, prefix_pat)) next
-    if (!endsWith(f, ".csv")) next
+    if (!startsWith(f, prefix_pat) || !endsWith(f, ".csv")) next
     comp <- substr(f, nchar(prefix_pat) + 1, nchar(f) - 4)
     if (nzchar(comp)) comps <- c(comps, comp)
   }
   unique(comps)
 }
 
-render_enrichment <- function(cell_type) {
-  go_comp <- find_comparisons("08_go", cell_type)
-  kegg_comp <- find_comparisons("08_kegg", cell_type)
-
-  cat(sprintf("\n### %s\n\n", cell_type))
-
-  if (length(go_comp) == 0L && length(kegg_comp) == 0L) {
-    cat(sprintf("\n> 未找到 %s 的富集结果文件。\n\n", cell_type))
-    return()
-  }
-
-  # Render each pairwise comparison. If a 2-group base file exists we only
-  # print a single block for that cell type; otherwise iterate all pair names.
-  comps <- unique(c(go_comp, kegg_comp))
-  for (comp in comps) {
-    suffix <- if (comp == "") "" else paste0("_", comp)
-    go_name <- paste0("08_go_", cell_type, suffix)
-    kegg_name <- paste0("08_kegg_", cell_type, suffix)
-    comp_label <- if (comp == "") "" else paste0("（", comp, "）")
-
-    cat('::: {layout-ncol=2}\n')
-    fig(go_name,  caption = sprintf("%s%s — GO 富集 Top 20", cell_type, comp_label))
-    fig(kegg_name, caption = sprintf("%s%s — KEGG 通路 Top 20", cell_type, comp_label))
-    cat(':::\n\n')
-
-    cat('\n')
-    tbl(go_name,   caption = sprintf("%s%s GO 富集结果", cell_type, comp_label))
-    cat('\n')
-    tbl(kegg_name, caption = sprintf("%s%s KEGG 富集结果", cell_type, comp_label))
-    cat('\n')
-  }
-}
-
+blocks <- list()
 for (ct in cell_types) {
-  render_enrichment(ct)
+  comps <- unique(c(find_comparisons("08_go", ct), find_comparisons("08_kegg", ct)))
+  lines <- c(sprintf("### %s", ct), "")
+  if (length(comps) == 0L) {
+    lines <- c(lines, sprintf("> 未找到 %s 的富集结果。", ct), "")
+  }
+  for (comp in comps) {
+    sfx <- if (comp == "") "" else paste0("_", comp)
+    lab <- if (comp == "") "" else paste0("（", comp, "）")
+    go_name <- paste0("08_go_", ct, sfx)
+    kegg_name <- paste0("08_kegg_", ct, sfx)
+    gsea_name <- paste0("08_gsea_go_", ct, sfx)
+    lines <- c(lines,
+      sprintf("#### %s%s", ct, lab),
+      "::: {layout-ncol=2}",
+      "```{r}", sprintf('fig("%s", caption="%s%s — GO 富集 Top 20")', go_name, ct, lab), "```",
+      "```{r}", sprintf('fig("%s", caption="%s%s — KEGG 通路 Top 20")', kegg_name, ct, lab), "```",
+      ":::",
+      "```{r}", sprintf('fig("%s", caption="%s%s — GSEA GO-BP（激活/抑制）")', gsea_name, ct, lab), "```",
+      "```{r}", sprintf('tbl("%s", caption="%s%s GO 富集结果")', go_name, ct, lab), "```",
+      "```{r}", sprintf('tbl("%s", caption="%s%s KEGG 富集结果")', kegg_name, ct, lab), "```",
+      "")
+  }
+  blocks[[ct]] <- knitr::knit_child(text = lines, quiet = TRUE)
 }
+cat(unlist(blocks), sep = "\n")
 ```

@@ -127,17 +127,20 @@ class Project(Document):
 
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
-    2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100},
+    2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100,
+        "decontx_enable": True, "doublet_enable": True},
     3:  {"method": "SCTransform", "n_variable_features": 2000,
-        "scale_factor": 10000, "regress_vars": ["percent.mt"]},  # match the frontend "推荐" default
+        "scale_factor": 10000, "regress_vars": ["percent.mt"],
+        "cellcycle_score": True},  # match the frontend "推荐" default
     4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
-        "top_markers_per_cluster": 10, "confidence_min": 0.3},
+        "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
     7:  {"database": "human", "min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
-    8:  {"organism": "human", "deg_test": "wilcox", "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
-        "p_adj_method": "BH", "top_terms": 20},
+    8:  {"organism": "human", "deg_method": "pseudobulk", "deg_test": "wilcox",
+        "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
+        "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True},
     9:  {"subtype_resolution": 0.3, "enabled": True},
     10: {"subtype_resolution": 0.3, "enabled": True},
     11: {"subtype_resolution": 0.3, "enabled": True, "polarization_score": True},
@@ -210,27 +213,48 @@ STEP_PARAM_SCHEMA: dict = {
 # per-project via PUT /api/projects/{id}/annotation/markers. Keep gene symbols
 # as HGNC where possible — 06_annotation.R intersects them against the object's
 # rownames, so unmatched symbols are simply ignored (no error).
+# Step-6 auto-annotation library: MAJOR cell lineages only. The keys are the
+# `cell_type` values written onto the Seurat object, and downstream steps key off
+# them by exact string — 08_enrichment_comp.R / 09_ec_subtype.R / 10_lsec_subtype.R
+# / 11_mac_subtype.R / 07_cellchat.R expect "EC", "LSEC", "Macrophage", "T_cell".
+# So the names here MUST match that contract (this is why the old plural
+# "Endothelial_cells"/"Macrophages"/"T_cells" keys — and the missing "LSEC" —
+# silently zeroed out every downstream analysis).
+#
+# Subtypes are intentionally NOT here: mixing sub-lineages (PV/CV/Ly EC, LSEC
+# zones, Kupffer, mono-derived Mac) into the same which.max competition splits
+# the endothelial/macrophage signal across many overlapping sets, collapsing
+# real EC clusters to "Unknown". Subtyping is done later by steps 9/10/11, which
+# carry their own marker panels (see DEFAULT_SUBTYPE_MARKERS below for reference).
 DEFAULT_CELLTYPE_MARKERS: dict = {
-    "Hepatocytes":       ["ALB", "KRT18", "TTR", "TF", "TAT"],
-    "Macrophages":       ["CST3", "LYZ", "CD68", "CD163", "CD14", "AIF1", "LST1"],
-    "T_cells":           ["CD3D", "CD3E"],
-    "B_cells":           ["MS4A1", "CD19", "CD79A", "CD79B"],
-    "NK_cells":          ["FGFBP2", "GNLY", "NKG7", "TYROBP", "PRF1"],
-    "Endothelial_cells": ["PECAM1", "VWF", "CD34", "CDH5", "CLEC4G", "ENG", "F8", "STAB2", "KDR"],
-    "Fibroblasts":       ["PDGFRB", "ACTA2", "COL1A1", "COL1A2", "COL3A1", "RGS5", "TAGLN", "MYL9", "DCN", "LUM"],
-    # Endothelial subpopulations
-    "PV_ECs":            ["RAMP3", "INMT", "DNASE1L3", "LIFR", "PTGDS", "C7", "CTGF", "TIMP3",
-                          "RNASE1", "ID3", "ENG", "MGP", "PCAT19", "HSPG2", "GPM6A", "PTPRB",
-                          "VWF", "FAM167B", "SRPX", "LTC4S", "IFI27", "EFNB2", "DLL4"],
-    "CV_ECs":            ["LHX6", "RSPO3", "WNT9", "WNT2", "KIT", "CDH13", "THBD", "FABP4"],
-    "Ly_ECs":            ["LYVE1", "FLT4", "PDPN", "PROX1", "IL7"],
-    "LSEC_Zone1":        ["BTNL9", "ANPEP", "CD36", "ADAM23"],
-    "LSEC_Zone2_3":      ["LYVE1", "CLEC4G", "FCN3", "ENG", "ICAM1"],
+    "Hepatocyte":  ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
+    "EC":          ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
+    "LSEC":        ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
+    "Macrophage":  ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
+    "T_cell":      ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
+    "B_cell":      ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
+    "NK_cell":     ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
+    "Fibroblast":  ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
+                    "RGS5", "TAGLN", "MYL9"],
+}
+
+# Reference sub-lineage panels. NOT used by step 6. Steps 9/10/11 currently
+# hardcode their own subtype markers; kept here so the taxonomy is documented in
+# one place and can be unified later without re-deriving gene sets.
+DEFAULT_SUBTYPE_MARKERS: dict = {
+    # EC subpopulations
+    "PV_ECs":       ["RAMP3", "INMT", "DNASE1L3", "LIFR", "PTGDS", "C7", "CTGF", "TIMP3",
+                     "RNASE1", "ID3", "ENG", "MGP", "PCAT19", "HSPG2", "GPM6A", "PTPRB",
+                     "VWF", "FAM167B", "SRPX", "LTC4S", "IFI27", "EFNB2", "DLL4"],
+    "CV_ECs":       ["LHX6", "RSPO3", "WNT9", "WNT2", "KIT", "CDH13", "THBD", "FABP4"],
+    "Ly_ECs":       ["LYVE1", "FLT4", "PDPN", "PROX1", "IL7"],
+    "LSEC_Zone1":   ["BTNL9", "ANPEP", "CD36", "ADAM23"],
+    "LSEC_Zone2_3": ["LYVE1", "CLEC4G", "FCN3", "ENG", "ICAM1"],
     # Macrophage subpopulations
-    "Kupffer":           ["CD163", "C1QA", "ITGAM", "CD14", "ITGB2", "FCGR2A", "FCGR2B",
-                          "CD68", "CLEC4F", "VSIG4", "TIMD4"],
-    "M_Mac_cells":       ["CCR2", "CD14", "CD141", "CD16", "CD163", "CD40", "CD62L", "CD64",
-                          "CD68", "CD83", "FCN1", "S100A8"],
+    "Kupffer":      ["CD163", "C1QA", "ITGAM", "CD14", "ITGB2", "FCGR2A", "FCGR2B",
+                     "CD68", "CLEC4F", "VSIG4", "TIMD4"],
+    "M_Mac_cells":  ["CCR2", "CD14", "CD141", "CD16", "CD163", "CD40", "CD62L", "CD64",
+                     "CD68", "CD83", "FCN1", "S100A8"],
 }
 
 

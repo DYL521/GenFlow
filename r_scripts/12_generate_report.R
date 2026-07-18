@@ -37,6 +37,13 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 30, "Calling Quarto report renderer...")
 
+  # Report formats. HTML is the primary deliverable and what the UI links to;
+  # the typst/PDF pass is a full second render of the qmd and roughly doubles
+  # this step's wall-clock, so it is opt-in. Enable with params$report_formats
+  # (e.g. "html,typst") or GENFLOW_REPORT_FORMATS; defaults to html-only.
+  report_formats <- params$report_formats %||%
+    Sys.getenv("GENFLOW_REPORT_FORMATS", unset = "html")
+
   cmd <- sprintf(
     paste(
       "python3 %s",
@@ -50,13 +57,13 @@ tryCatch({
       "--results_dir %s",
       "--output_dir %s",
       "--organism %s",
-      "--formats html,typst"
+      "--formats %s"
     ),
     render_py, pid,
     gsub("'", "\\'", project_name),   # 转义单引号
     disease_group, control_group, groups_str,
     figures_dir, tables_dir, results_dir,
-    output_dir, organism
+    output_dir, organism, report_formats
   )
 
   ret <- system(cmd, intern = FALSE)

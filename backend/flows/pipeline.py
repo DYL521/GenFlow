@@ -382,6 +382,40 @@ async def execute_r_step(
     return ok
 
 
+# ── Step runner with skip logic (shared by sequential + parallel paths) ───────
+
+# Steps 7-11 each depend only on 06_annotated.rds and write disjoint outputs, so
+# they can run concurrently. Cap how many R subprocesses run at once: each loads
+# a ~1.9 GB object, and the worker has a 24 GB limit. Override with
+# PIPELINE_BRANCH_CONCURRENCY.
+BRANCH_STEPS = (7, 8, 9, 10, 11)
+
+
+async def _run_step_with_skip(
+    project_id: str,
+    run_id: str,
+    step_num: int,
+    step_name: str,
+    script: str,
+    logger,
+    sem: Optional[asyncio.Semaphore] = None,
+) -> bool:
+    """Run one step, honoring the done/not-stale skip. Returns True on success
+    OR skip (both are non-failures for the flow)."""
+    proj = await Project.get(PydanticObjectId(project_id))
+    cache = next((c for c in (proj.step_cache or []) if c.step == step_num), None)
+    if cache and cache.status == "done" and not cache.stale:
+        await _update_step_state(run_id, step_num,
+            status="skipped", skipped_reason="already_done")
+        logger.info("Step %d (%s) skipped — already done", step_num, step_name)
+        return True
+
+    if sem is not None:
+        async with sem:
+            return await execute_r_step(project_id, run_id, step_num, step_name, script)
+    return await execute_r_step(project_id, run_id, step_num, step_name, script)
+
+
 # ── State hooks (crash / cancel → sync MongoDB) ───────────────────────────────
 
 async def _sync_terminal_state(flow, flow_run, state) -> None:
@@ -476,6 +510,51 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
                     {"_id": PydanticObjectId(project_id)},
                     {"$set": {"annotation_overrides": []}},
                 )
+
+            # Reaching step 7 means annotation is confirmed and overrides applied.
+            # Steps 7-11 only read 06_annotated.rds and write disjoint outputs, so
+            # run them concurrently (memory-bounded by a semaphore), then step 12
+            # (report) once they all succeed. This replaces iterating 7→12 here.
+            if step_num == 7:
+                concurrency = int(os.environ.get("PIPELINE_BRANCH_CONCURRENCY", "2"))
+                sem = asyncio.Semaphore(max(1, concurrency))
+                branch_defs = [s for s in STEP_DEFINITIONS if s[0] in BRANCH_STEPS]
+                logger.info("Running branch steps %s with concurrency=%d",
+                            [s[0] for s in branch_defs], concurrency)
+                results = await asyncio.gather(*[
+                    _run_step_with_skip(project_id, run_id, n, nm, sc, logger, sem)
+                    for n, nm, sc in branch_defs
+                ], return_exceptions=True)
+
+                failed_steps: list[int] = []
+                for (n, nm, _sc), res in zip(branch_defs, results):
+                    if isinstance(res, BaseException):
+                        logger.error("Branch step %d (%s) raised: %r", n, nm, res)
+                        failed_steps.append(n)
+                    elif res is not True:
+                        failed_steps.append(n)
+                if failed_steps:
+                    first = min(failed_steps)
+                    await _finish_run(run_id, "failed",
+                        failed_at_step=first,
+                        error_summary=f"Branch step(s) {failed_steps} failed")
+                    return
+
+                # Step 12 (report) depends on all branch outputs — run last.
+                step12 = next((s for s in STEP_DEFINITIONS if s[0] == 12), None)
+                if step12 is not None:
+                    ok = await _run_step_with_skip(
+                        project_id, run_id, step12[0], step12[1], step12[2], logger)
+                    if not ok:
+                        await _finish_run(run_id, "failed",
+                            failed_at_step=12,
+                            error_summary="Step 12 (报告生成) failed")
+                        return
+
+                await _finish_run(run_id, "completed")
+                await _set_project_result(project_id)
+                logger.info("Pipeline completed for project %s", project_id)
+                return
 
             cache = next((c for c in (proj.step_cache or []) if c.step == step_num), None)
 

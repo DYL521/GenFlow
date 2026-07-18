@@ -18,12 +18,18 @@ write_audit <- function(pid, step, step_name, params_used, stats,
   }
   sw <- sw[!is.na(sw)]   # drop packages that aren't installed
 
+  # I/O time spent (de)serializing objects this step, if oss_io.R is sourced.
+  # Surfaced separately from duration_sec so the qs2 / local-direct-I/O wins are
+  # measurable against a pre-optimization baseline.
+  io_sec <- if (exists("get_io_seconds", mode = "function")) get_io_seconds() else NA_real_
+
   audit <- list(
     step         = step,
     step_name    = step_name,
     started_at   = format(started_at,  "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     finished_at  = format(finished_at, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     duration_sec = round(as.numeric(difftime(finished_at, started_at, units = "secs")), 1),
+    io_sec       = io_sec,
     params_used  = params_used,
     stats        = stats,
     software     = sw

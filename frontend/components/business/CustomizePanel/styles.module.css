@@ -63,6 +63,33 @@
 .sectionLabel { font-size: var(--t-13); color: var(--ink); }
 .sectionOff { color: var(--ink-dim); text-decoration: line-through; text-decoration-color: var(--ink-faint); }
 
+/* Nested per-cell child toggles under a section row (e.g. subtype cells) */
+.subRows {
+  display: flex; flex-direction: column; gap: 2px;
+  margin: 2px 0 4px 18px; padding-left: 10px;
+  border-left: 1.5px solid var(--hairline);
+}
+.subRowsMuted { opacity: 0.45; }
+.subRow {
+  display: flex; align-items: center; gap: var(--s-3); padding: 6px 10px;
+  background: transparent; border: 0; border-radius: 8px; cursor: pointer; text-align: left;
+}
+.subRow:hover { background: var(--ink-overlay); }
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  font-size: var(--t-13);
+}
+.switchRow:hover { background: var(--ink-overlay); }
+
 .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; background: var(--ink-overlay); border-radius: var(--r-2); }
 .choice {
   border: 0;

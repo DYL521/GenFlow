@@ -1,6 +1,6 @@
 ---
 title: "`r params$project_name`"
-subtitle: "`r paste0(params$disease_group, ' vs ', params$control_group, ' · scRNA-seq 分析报告')`"
+subtitle: "`r paste0(paste(trimws(strsplit(params$groups, ',')[[1]]), collapse=' · '), ' · scRNA-seq 分析报告')`"
 date: today
 date-format: "YYYY年MM月DD日"
 params:
@@ -72,7 +72,7 @@ stats <- load_stats()
 
 <div class="genflow-brand">Gen<span>Flow</span> Report</div>
 <div class="meta-badges">
-  <span class="meta-badge">🧬 `r params$disease_group` vs `r params$control_group`</span>
+  <span class="meta-badge">🧬 `r paste(get_groups(), collapse=' / ')`</span>
   <span class="meta-badge">🔬 scRNA-seq</span>
   <span class="meta-badge">📅 `r format(Sys.Date(), '%Y-%m-%d')`</span>
 </div>

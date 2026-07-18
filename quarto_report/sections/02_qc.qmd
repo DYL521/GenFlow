@@ -6,15 +6,32 @@
 method_box(2,
   description = "使用 Seurat {sw$Seurat} 进行质量控制。基于每个细胞的检测基因数（nFeature_RNA）和线粒体基因比例（percent.mt）进行过滤，以去除低质量细胞和可能的空液滴。保留 nFeature_RNA ∈ [{p$min_genes}, {p$max_genes}]、线粒体比例 ≤ {p$mt_pct}% 的细胞。过滤后保留 {format(as.integer(st$cells_after), big.mark=',')} 个细胞（共 {format(as.integer(st$cells_before), big.mark=',')}，保留率 {st$retention_pct}%）。",
   param_labels = c(
-    min_genes     = "最小基因数",
-    max_genes     = "最大基因数",
-    mt_pct        = "线粒体比例上限 (%)",
-    doubletfinder = "双细胞检测"
+    min_genes      = "最小基因数",
+    max_genes      = "最大基因数",
+    mt_pct         = "线粒体比例上限 (%)",
+    doublet_enable = "双细胞去除",
+    decontx_enable = "环境RNA去污"
   ),
-  default_vals = c(min_genes = "200", max_genes = "6000",
-                   mt_pct = "25", doubletfinder = "FALSE")
+  default_vals = c(min_genes = "200", max_genes = "6000", mt_pct = "25",
+                   doublet_enable = "TRUE", decontx_enable = "TRUE")
 )
 ```
+
+### 双细胞与环境 RNA 去除
+
+在 QC 过滤前，先用 `scDblFinder` 逐样本检测并移除双细胞（doublet），再用 `celda::decontX`
+估计并去除环境 RNA 污染（肝细胞 ALB 等转录本易弥漫到所有液滴，导致非肝细胞被误判）
+[@germain2022scdblfinder; @yang2020decontx]。
+
+::: {layout-ncol=2}
+```{r}
+tbl("02_doublet_rate", caption = "各样本双细胞率")
+```
+
+```{r}
+fig("02_decontx_contamination", caption = "各样本环境 RNA 污染比例（decontX）")
+```
+:::
 
 ### 质控过滤
 

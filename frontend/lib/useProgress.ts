@@ -87,6 +87,14 @@ export interface UseProgressReturn {
    *   clearLogs(6)     → wipe step 6 only
    */
   clearLogs: (step?: number) => void
+  /**
+   * Re-hydrate step statuses from the server's step_cache. Call after triggering
+   * a re-run so downstream steps that the server just marked `stale` flip back to
+   * "not run" (grey) instead of lingering green — WS sends no frames for stale
+   * steps, so without this the track keeps showing the previous run's `done`.
+   * Live-running steps are preserved (WS is fresher than the snapshot for those).
+   */
+  refresh: () => Promise<void>
 }
 
 export function useProgress(projectId: string): UseProgressReturn {
@@ -100,46 +108,63 @@ export function useProgress(projectId: string): UseProgressReturn {
   // "Step 1 queued ~95min" placeholder and FailureCard never rendered.
   // WS frames overlay on top, providing live updates while the pipeline
   // is actually running.
-  useEffect(() => {
+  const hydrate = useCallback(async (force = false) => {
     if (!projectId) return
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
     if (!token) return
-    fetch(`${HTTP_BASE}/api/projects/${projectId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (!d || !Array.isArray(d.step_cache)) return
-        const seeded: Record<number, StepEvent> = {}
-        for (const c of d.step_cache as Array<{
-          step: number; name: string; status: string; error_message?: string
-        }>) {
-          // step_cache.status is the union of pending/ready/running/done/
-          // failed/skipped/stale. WS StepEvent only knows the first four
-          // (+cancelled). Collapse intermediate states to 'pending' for UI;
-          // stale → 'pending' too so PipelineTrack greys it out properly.
-          const uiStatus: StepEvent['status'] = (
-            c.status === 'done' || c.status === 'failed' || c.status === 'running'
-              ? c.status
-              : 'pending'
-          )
-          seeded[c.step] = {
-            type: 'progress',
-            project_id: projectId,
-            step: c.step,
-            step_name: c.name,
-            status: uiStatus,
-            progress_pct: c.status === 'done' ? 100 : 0,
-            message: c.error_message || '',
-            timestamp: new Date().toISOString(),
-          }
-        }
-        // Only seed if the user hasn't already received live WS frames —
-        // never clobber fresher live state with the stale snapshot.
-        setSteps(prev => Object.keys(prev).length === 0 ? seeded : prev)
+    try {
+      const r = await fetch(`${HTTP_BASE}/api/projects/${projectId}`, {
+        headers: { Authorization: `Bearer ${token}` },
       })
-      .catch(() => {})
+      if (!r.ok) return
+      const d = await r.json()
+      if (!d || !Array.isArray(d.step_cache)) return
+      const seeded: Record<number, StepEvent> = {}
+      for (const c of d.step_cache as Array<{
+        step: number; name: string; status: string; error_message?: string
+      }>) {
+        // step_cache.status is the union of pending/ready/running/done/
+        // failed/skipped/stale. WS StepEvent only knows the first four
+        // (+cancelled). Collapse intermediate states to 'pending' for UI;
+        // stale → 'pending' too so PipelineTrack greys it out properly.
+        const uiStatus: StepEvent['status'] = (
+          c.status === 'done' || c.status === 'failed' || c.status === 'running'
+            ? c.status
+            : 'pending'
+        )
+        seeded[c.step] = {
+          type: 'progress',
+          project_id: projectId,
+          step: c.step,
+          step_name: c.name,
+          status: uiStatus,
+          progress_pct: c.status === 'done' ? 100 : 0,
+          message: c.error_message || '',
+          timestamp: new Date().toISOString(),
+        }
+      }
+      setSteps(prev => {
+        // Mount seed: only if we have nothing yet (never clobber live WS state).
+        if (!force) return Object.keys(prev).length === 0 ? seeded : prev
+        // Forced refresh (post re-run): adopt the fresh cache status for every
+        // step so downstream `stale` → 'pending' (grey) takes effect, but keep
+        // any step that is live-running locally (WS is fresher for those).
+        const merged: Record<number, StepEvent> = { ...seeded }
+        for (const k of Object.keys(prev)) {
+          const n = Number(k)
+          if (prev[n]?.status === 'running') merged[n] = prev[n]
+        }
+        return merged
+      })
+    } catch {
+      /* ignore */
+    }
   }, [projectId])
+
+  // Hydrate from the project's persisted step_cache on mount so the UI reflects
+  // past runs (failed / done / stale) the moment the user lands. WS frames
+  // overlay on top with live updates while the pipeline is actually running.
+  useEffect(() => { void hydrate(false) }, [hydrate])
 
   // Refs survive across reconnects so we can resume the byte offset.
   const offsetsRef = useRef<Record<number, number>>({})
@@ -275,5 +300,5 @@ export function useProgress(projectId: string): UseProgressReturn {
     }
   }, [])
 
-  return { steps, logsByStep, connected, ensureLogLoaded, clearLogs }
+  return { steps, logsByStep, connected, ensureLogLoaded, clearLogs, refresh: () => hydrate(true) }
 }

@@ -67,6 +67,19 @@ tryCatch({
     message(sprintf("Warning: variable feature plot skipped: %s", conditionMessage(e)))
   })
 
+  # Cell-cycle scoring — standard QC to flag proliferating populations and, if
+  # needed, regress cell-cycle effects. Adds S.Score/G2M.Score/Phase to metadata
+  # (used by the annotation section's phase UMAP). Needs a normalized data layer.
+  if (isTRUE(params$cellcycle_score %||% TRUE)) {
+    log_step(STEP, STEP_NAME, 88, "Scoring cell cycle...")
+    tryCatch({
+      seurat <- CellCycleScoring(seurat,
+        s.features   = Seurat::cc.genes.updated.2019$s.genes,
+        g2m.features = Seurat::cc.genes.updated.2019$g2m.genes,
+        set.ident    = FALSE)
+    }, error = function(e) message("cell cycle scoring skipped: ", conditionMessage(e)))
+  }
+
   log_step(STEP, STEP_NAME, 92, "Saving normalized object...")
   save_seurat(seurat, pid, "03_normalized.rds")
 

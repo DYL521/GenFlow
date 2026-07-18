@@ -1,4 +1,4 @@
-## 五、内皮细胞 (EC) 亚群分析 {#sec-ec-subtype}
+## 七、内皮细胞 (EC) 亚群分析 {#sec-ec-subtype}
 
 ```{r}
 #| echo: false

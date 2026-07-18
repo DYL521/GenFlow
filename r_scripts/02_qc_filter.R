@@ -6,13 +6,79 @@ source("utils/audit.R")
 STEP <- 2; STEP_NAME <- "质量控制"
 STEP_START <- Sys.time()
 
+# Optional QC enhancements — soft-degrade if the package isn't in the image so a
+# worker built without them still completes QC.
+has_scdbl   <- requireNamespace("scDblFinder", quietly = TRUE) &&
+               requireNamespace("SingleCellExperiment", quietly = TRUE)
+has_decontx <- requireNamespace("celda", quietly = TRUE)
+
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
   log_step(STEP, STEP_NAME, 10, "Loading parsed object...")
   seurat <- load_seurat(pid, "01_parsed.rds")
+  # Unify per-sample count layers so the SCE-based tools below see one matrix.
+  seurat <- tryCatch(JoinLayers(seurat), error = function(e) seurat)
 
-  log_step(STEP, STEP_NAME, 20, "Computing QC metrics...")
+  # ── Doublet removal (scDblFinder) ───────────────────────────────────────────
+  # Detect and drop droplets that captured two cells. Run per-sample via
+  # `samples=` (fast, no pK sweep) on raw counts before decontamination/QC.
+  doublet_enable <- isTRUE(params$doublet_enable %||% TRUE)
+  doublet_stats <- list(enabled = doublet_enable && has_scdbl)
+  if (doublet_enable && has_scdbl) {
+    tryCatch({
+      log_step(STEP, STEP_NAME, 14, "Detecting doublets (scDblFinder)...")
+      sce <- SingleCellExperiment::SingleCellExperiment(
+        list(counts = GetAssayData(seurat, assay = "RNA", layer = "counts")))
+      set.seed(42)
+      sce <- scDblFinder::scDblFinder(sce, samples = seurat$sample)
+      seurat$scDblFinder_class <- as.character(sce$scDblFinder.class)
+      seurat$scDblFinder_score <- sce$scDblFinder.score
+      n_before_db <- ncol(seurat)
+      per_sample <- as.data.frame.matrix(table(seurat$sample, seurat$scDblFinder_class))
+      seurat <- seurat[, seurat$scDblFinder_class == "singlet"]
+      doublet_stats <- list(enabled = TRUE,
+        n_doublets = n_before_db - ncol(seurat),
+        doublet_pct = round(100 * (n_before_db - ncol(seurat)) / n_before_db, 2))
+      per_sample$doublet_pct <- round(100 * (per_sample$doublet %||% 0) /
+                                        rowSums(per_sample), 2)
+      per_sample$sample <- rownames(per_sample)
+      save_csv(per_sample, pid, "02_doublet_rate.csv")
+      log_step(STEP, STEP_NAME, 22, sprintf("Removed %d doublets (%.1f%%).",
+               doublet_stats$n_doublets, doublet_stats$doublet_pct))
+    }, error = function(e) message("scDblFinder skipped: ", conditionMessage(e)))
+  }
+
+  # ── Ambient RNA decontamination (decontX) ───────────────────────────────────
+  # Liver hepatocyte transcripts (ALB, etc.) leak into every droplet as ambient
+  # RNA, inflating hepatocyte scores everywhere and pushing real EC/immune
+  # clusters to "Unknown". decontX estimates and removes that contamination from
+  # the (filtered) count matrix — SoupX is not usable here as we lack raw droplets.
+  decontx_enable <- isTRUE(params$decontx_enable %||% TRUE)
+  contam_stats <- list(enabled = decontx_enable && has_decontx)
+  if (decontx_enable && has_decontx) {
+    tryCatch({
+      log_step(STEP, STEP_NAME, 26, "Estimating ambient RNA (decontX)...")
+      set.seed(42)
+      dx <- celda::decontX(GetAssayData(seurat, assay = "RNA", layer = "counts"),
+                           batch = seurat$sample)
+      seurat$decontX_contamination <- dx$contamination
+      dec_counts <- round(dx$decontXcounts)
+      seurat <- SetAssayData(seurat, assay = "RNA", layer = "counts",
+                             new.data = as(dec_counts, "CsparseMatrix"))
+      contam_stats <- list(enabled = TRUE,
+        mean_contamination = round(mean(dx$contamination, na.rm = TRUE), 3))
+      p_contam <- VlnPlot(seurat, features = "decontX_contamination",
+                          group.by = "sample", pt.size = 0) +
+        theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "none") +
+        ggtitle("Ambient RNA contamination (decontX)")
+      save_plot(p_contam, pid, "02_decontx_contamination", width = 12, height = 5)
+      log_step(STEP, STEP_NAME, 34, sprintf("decontX mean contamination %.1f%%.",
+               100 * contam_stats$mean_contamination))
+    }, error = function(e) message("decontX skipped: ", conditionMessage(e)))
+  }
+
+  log_step(STEP, STEP_NAME, 40, "Computing QC metrics...")
   seurat[["percent.mt"]] <- PercentageFeatureSet(seurat, pattern = "^MT-")
   seurat[["percent.hb"]] <- PercentageFeatureSet(seurat, pattern = "^HB[AB]")
 
@@ -52,16 +118,19 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      min_genes     = params$min_genes,
-      max_genes     = params$max_genes,
-      mt_pct        = mt_thr,
-      hb_pct        = hb_thr,
-      doubletfinder = isTRUE(params$doubletfinder)
+      min_genes      = params$min_genes,
+      max_genes      = params$max_genes,
+      mt_pct         = mt_thr,
+      hb_pct         = hb_thr,
+      doublet_enable = doublet_enable,
+      decontx_enable = decontx_enable
     ),
     stats = list(
       cells_before  = n_before,
       cells_after   = n_after,
-      retention_pct = round(n_after / n_before * 100, 1)
+      retention_pct = round(n_after / n_before * 100, 1),
+      doublets      = doublet_stats,
+      decontx       = contam_stats
     ),
     started_at = STEP_START
   )

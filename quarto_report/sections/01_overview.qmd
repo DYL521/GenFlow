@@ -3,19 +3,36 @@
 ```{r}
 #| output: asis
 n_excluded <- if (!is.null(stats$n_excluded) && stats$n_excluded > 0) stats$n_excluded else 0
-cat(sprintf('
-<div class="stat-cards">
-  <div class="stat-card green"><div class="value">%s</div><div class="label">总细胞数</div></div>
-  <div class="stat-card blue"><div class="value">%s</div><div class="label">参与分析样本数</div></div>
-  <div class="stat-card orange"><div class="value">%s</div><div class="label">对照组</div></div>
-  <div class="stat-card red"><div class="value">%s</div><div class="label">疾病组</div></div>
-</div>
-',
+
+# Per-group sample counts from parse_stats (falls back to the declared group
+# list). Renders one card per group — control first (orange), diseases next
+# (red) — instead of the old fixed two-card control/disease layout, so 3+ group
+# studies are described truthfully.
+grp_all  <- get_groups()
+ctrl_grp <- get_control_group()
+grp_order <- c(ctrl_grp, setdiff(grp_all, ctrl_grp))
+grp_counts <- setNames(integer(length(grp_order)), grp_order)
+if (!is.null(stats$samples)) {
+  for (s in stats$samples) {
+    g <- s$group %||% ""
+    if (nzchar(g) && g %in% names(grp_counts)) grp_counts[g] <- grp_counts[g] + 1L
+  }
+}
+
+cards <- sprintf(
+  '<div class="stat-card green"><div class="value">%s</div><div class="label">总细胞数</div></div>
+   <div class="stat-card blue"><div class="value">%s</div><div class="label">参与分析样本数</div></div>',
   ifelse(is.null(stats$total_cells), "N/A", format(stats$total_cells, big.mark=",")),
-  ifelse(is.null(stats$n_samples),   "N/A", stats$n_samples),
-  params$control_group,
-  params$disease_group
-))
+  ifelse(is.null(stats$n_samples),   "N/A", stats$n_samples)
+)
+for (g in grp_order) {
+  color <- if (identical(g, ctrl_grp)) "orange" else "red"
+  role  <- if (identical(g, ctrl_grp)) "对照组" else "疾病组"
+  cards <- paste0(cards, sprintf(
+    '\n<div class="stat-card %s"><div class="value">%s</div><div class="label">%s（%s 样本）</div></div>',
+    color, g, role, grp_counts[[g]]))
+}
+cat(sprintf('<div class="stat-cards">\n%s\n</div>\n', cards))
 if (n_excluded > 0) {
   cat(sprintf(
     '<div class="excluded-notice">⚠ 本次分析排除了 <strong>%d</strong> 个样本（未分配分组），详见下方样本明细表。</div>\n',

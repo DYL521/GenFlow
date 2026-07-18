@@ -1,10 +1,10 @@
-## 四、细胞通讯分析 {#sec-cellchat}
+## 六、细胞通讯分析 {#sec-cellchat}
 
 ```{r}
 #| echo: false
 #| output: asis
 method_box(7,
-  description = "使用 CellChat 分析细胞间通讯网络（Secreted Signaling 数据库）。分别对对照组和疾病组构建网络后进行比较分析。",
+  description = "使用 CellChat 分析细胞间通讯网络（Secreted Signaling 数据库）。分别对对照组与各疾病组构建网络后，以对照组为基准逐一进行比较分析。",
   param_labels = c(
     database  = "配体-受体数据库",
     min_cells = "最小细胞数"
@@ -13,20 +13,20 @@ method_box(7,
 )
 ```
 
-使用 **CellChat v2** 对 `r params$control_group` 和 `r params$disease_group` 两组分别构建细胞通讯网络，通过比较分析识别疾病状态下增强或减弱的信号通路。
+使用 **CellChat v2** 对 `r get_control_group()` 与各疾病组（`r paste(get_disease_groups(), collapse="、")`）分别构建细胞通讯网络，并以对照组为基准逐一比较，识别疾病状态下增强或减弱的信号通路。以下主图展示对照组 vs **`r get_disease_groups()[1]`**（主要疾病组）的比较；其余疾病组的差异网络见本节末尾。
 
 ### 交互数量对比
 
 ```{r}
-#| fig-cap: "各细胞类型间交互数量（左：对照组，右：疾病组）"
-fig("07_cellchat_compare_count")
+fig("07_cellchat_compare_count",
+    caption = sprintf("各细胞类型间交互数量（左：%s，右：%s）", get_control_group(), get_disease_groups()[1]))
 ```
 
 ### 差异通讯网络
 
 ```{r}
-#| fig-cap: "差异通讯网络（红：疾病组增强，蓝：对照组增强）"
-fig("07_cellchat_diff_network")
+fig("07_cellchat_diff_network",
+    caption = sprintf("差异通讯网络（红：%s 增强，蓝：%s 增强）", get_disease_groups()[1], get_control_group()))
 ```
 
 ### 配体-受体互作
@@ -41,7 +41,7 @@ CellChat 根据每个细胞类型的基因表达谱 + 内置 LR 数据库 (Secre
 
 ```{r}
 #| fig-cap: "显著配体-受体对 Bubble Plot (top 30 通讯概率最强的 LR 对)"
-fig("07_cellchat_bubble")
+fig("07_cellchat_bubble", width = "1400px")
 ```
 
 ::: {.callout-note collapse="true" title="查看全部 LR 对 (高分辨率)"}
@@ -49,19 +49,46 @@ fig("07_cellchat_bubble")
 
 ```{r}
 #| fig-cap: "全部显著配体-受体对 (完整版, 横向可滚动)"
-fig("07_cellchat_bubble_full")
+fig("07_cellchat_bubble_full", width = "1600px")
 ```
 :::
 
 ### 信号通路强度散点图
 
 ```{r}
-#| fig-cap: "各信号通路在两组间的强度变化"
-fig("07_cellchat_pathway_scatter")
+fig("07_cellchat_pathway_scatter",
+    caption = sprintf("各信号通路在 %s 与 %s 间的强度变化", get_control_group(), get_disease_groups()[1]))
 ```
 
 ### 通路信号明细
 
 ```{r}
 tbl("07_cellchat_pathways", caption = "CellChat 显著信号通路汇总")
+```
+
+```{r}
+#| output: asis
+# Additional disease groups (beyond the primary one shown above). 07_cellchat.R
+# writes their figures with a "_<control>_vs_<disease>" suffix; render each one's
+# diff network + bubble. Emits nothing when there is only one disease group.
+.safe <- function(x) gsub("[^A-Za-z0-9_-]", "_", x)
+cg <- get_control_group()
+extra <- get_disease_groups()[-1]
+if (length(extra) > 0) {
+  blocks <- lapply(extra, function(dg) {
+    sfx <- sprintf("_%s_vs_%s", .safe(cg), .safe(dg))
+    knitr::knit_child(text = c(
+      sprintf("### 其他对比：%s vs %s", cg, dg),
+      "```{r}",
+      sprintf('fig("07_cellchat_diff_network%s", caption = "差异通讯网络（红：%s 增强，蓝：%s 增强）")',
+              sfx, dg, cg),
+      "```",
+      "```{r}",
+      sprintf('fig("07_cellchat_bubble%s", caption = "显著配体-受体对 Bubble Plot — %s vs %s", width = "1400px")',
+              sfx, dg, cg),
+      "```"
+    ), quiet = TRUE)
+  })
+  cat(unlist(blocks), sep = "\n")
+}
 ```
