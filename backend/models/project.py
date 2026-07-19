@@ -8,43 +8,43 @@ from pydantic import BaseModel, Field
 # ── Shared sub-models ────────────────────────────────────────────────────────
 
 class GroupDef(BaseModel):
-    name: str
-    color: str
+    name: str = Field(description="分组名称，前端展示用")
+    color: str = Field(description="分组颜色，十六进制色值，如 #3B82F6")
 
 class SampleMeta(BaseModel):
-    sample_id: str
-    name: str
-    group: str
-    oss_prefix: Optional[str] = None
+    sample_id: str = Field(description="样本唯一标识，通常由前端生成")
+    name: str = Field(description="样本显示名称")
+    group: str = Field(description="样本所属分组名称，空字符串表示未分配")
+    oss_prefix: Optional[str] = Field(default=None, description="该样本上传文件在存储中的前缀路径")
 
 class GroupingConfig(BaseModel):
-    groups: List[GroupDef] = []
-    samples: List[SampleMeta] = []
-    control_group: Optional[str] = None
-    disease_group: Optional[str] = None
+    groups: List[GroupDef] = Field(default=[], description="项目下的所有分组定义")
+    samples: List[SampleMeta] = Field(default=[], description="项目下的所有样本元数据")
+    control_group: Optional[str] = Field(default=None, description="对照组分组名称，差异分析时使用")
+    disease_group: Optional[str] = Field(default=None, description="疾病/处理组分组名称，差异分析时使用")
 
 class FileRef(BaseModel):
-    key: str
-    filename: str
-    size_bytes: int = 0
-    file_type: str   # rds | png | pdf | csv | html | log
+    key: str = Field(description="文件在对象存储或本地存储中的 key")
+    filename: str = Field(description="原始文件名")
+    size_bytes: int = Field(default=0, description="文件大小，单位字节")
+    file_type: str = Field(description="文件类型：rds、png、pdf、csv、html、log")
 
 
 # ── Step cache (denormalised snapshot for fast UI reads) ─────────────────────
 
 class StepCache(BaseModel):
     """Mirrors the last-known state of each step; updated after every step transition."""
-    step: int
-    name: str
-    status: str = "pending"   # pending|ready|running|done|failed|stale
-    stale: bool = False
-    run_count: int = 0
-    outputs: List[FileRef] = []
-    last_started_at: Optional[datetime] = None
-    last_finished_at: Optional[datetime] = None
-    last_run_id: Optional[str] = None   # str(ObjectId)
-    error_message: str = ""
-    log_key: str = ""
+    step: int = Field(description="步骤编号 1-12")
+    name: str = Field(description="步骤中文名称")
+    status: str = Field(default="pending", description="步骤状态：pending|ready|running|done|failed|stale")
+    stale: bool = Field(default=False, description="是否为 stale 状态，表示下游结果可能需要重跑")
+    run_count: int = Field(default=0, description="该步骤累计运行次数")
+    outputs: List[FileRef] = Field(default=[], description="步骤生成的输出文件列表")
+    last_started_at: Optional[datetime] = Field(default=None, description="最近一次开始时间")
+    last_finished_at: Optional[datetime] = Field(default=None, description="最近一次结束时间")
+    last_run_id: Optional[str] = Field(default=None, description="最近一次运行记录 ID（ObjectId 字符串）")
+    error_message: str = Field(default="", description="失败时的错误信息")
+    log_key: str = Field(default="", description="日志文件在存储中的 key")
 
     @property
     def duration_seconds(self) -> Optional[float]:
@@ -56,38 +56,38 @@ class StepCache(BaseModel):
 # ── Project (config + cache, no runtime state) ───────────────────────────────
 
 class Project(Document):
-    user_id: PydanticObjectId
-    name: str
-    description: str = ""
-    grouping: Optional[GroupingConfig] = None
+    user_id: PydanticObjectId = Field(description="项目所属用户 ID")
+    name: str = Field(description="项目名称")
+    description: str = Field(default="", description="项目描述")
+    grouping: Optional[GroupingConfig] = Field(default=None, description="样本分组与样本元数据配置")
 
     # Per-step user-configured params: {"1": {...}, "2": {...}, ...}
-    step_params: dict = {}
+    step_params: dict = Field(default={}, description="每个步骤的用户自定义参数，键为步骤编号字符串")
 
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="项目创建时间")
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="项目最后更新时间")
 
     # Denormalised step state for fast UI rendering
-    step_cache: List[StepCache] = []
+    step_cache: List[StepCache] = Field(default=[], description="12 个步骤的缓存状态，用于前端快速渲染")
 
     # Points to the most recent PipelineRun (any status)
-    current_run_id: Optional[PydanticObjectId] = None
+    current_run_id: Optional[PydanticObjectId] = Field(default=None, description="当前/最近一次运行 ID")
 
-    result_url: Optional[str] = None
+    result_url: Optional[str] = Field(default=None, description="结果报告访问 URL")
 
     # Annotation review gate: pipeline_flow pauses after step 6 until the user
     # confirms (or overrides) the auto-annotation via AnnotationReview. Reset
     # to False whenever step 6 reruns so a re-annotated project re-enters the
     # review queue. Skipping the gate is opt-in via require_annotation_review.
-    annotation_confirmed: bool = False
-    require_annotation_review: bool = True
+    annotation_confirmed: bool = Field(default=False, description="用户是否已确认自动注释结果")
+    require_annotation_review: bool = Field(default=True, description="是否必须在步骤 6 后进入人工注释审核")
 
     # User edits captured at AnnotationReview time. Applied by
     # `06b_apply_overrides.R` before step 7 runs, so downstream subtype/DEG
     # analyses see the human-curated cell types, not the auto-annotated ones.
     # Shape: [{ "cluster_id": str, "action": "rename"|"merge"|"drop",
     #           "new_label": str?, "merge_into": str? }]
-    annotation_overrides: List[dict] = []
+    annotation_overrides: List[dict] = Field(default=[], description="注释审核阶段用户提交的覆盖操作列表")
 
     def init_step_cache(self):
         """Populate step_cache with all 12 steps in pending/ready state."""
