@@ -1,8 +1,16 @@
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel, EmailStr
+from fastapi import APIRouter, HTTPException, Depends, Path
 from passlib.context import CryptContext
 from models.user import User
+from schemas.auth import (
+    SendOtpIn,
+    SendOtpOut,
+    RegisterIn,
+    LoginPasswordIn,
+    LoginOtpIn,
+    UserOut,
+)
+from schemas.common import TokenOut
 from services.jwt_service import create_token, get_current_user
 from services.sms_service import send_otp, verify_otp
 
@@ -10,39 +18,10 @@ router = APIRouter()
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-# ── Schemas ────────────────────────────────────────────────────
-
-class SendOtpIn(BaseModel):
-    phone: str
-
-class RegisterIn(BaseModel):
-    name: str
-    phone: Optional[str] = None
-    email: Optional[EmailStr] = None
-    password: str
-
-class LoginPasswordIn(BaseModel):
-    # identifier = phone number or email
-    identifier: str
-    password: str
-
-class LoginOtpIn(BaseModel):
-    phone: str
-    otp: str
-    # 首次验证码登录时可传 name，自动注册
-    name: Optional[str] = None
-
-class UserOut(BaseModel):
-    id: str
-    name: str
-    email: Optional[str] = None
-    phone: Optional[str] = None
-
-
 # ── Helpers ────────────────────────────────────────────────────
 
-def _token_resp(user: User) -> dict:
-    return {"access_token": create_token(str(user.id)), "token_type": "bearer"}
+def _token_resp(user: User) -> TokenOut:
+    return TokenOut(access_token=create_token(str(user.id)), token_type="bearer")
 
 
 async def _find_by_identifier(identifier: str) -> Optional[User]:
@@ -54,7 +33,12 @@ async def _find_by_identifier(identifier: str) -> Optional[User]:
 
 # ── Endpoints ──────────────────────────────────────────────────
 
-@router.post("/send-otp")
+@router.post(
+    "/send-otp",
+    summary="发送短信验证码",
+    response_description="验证码发送结果",
+    response_model=SendOtpOut,
+)
 async def send_otp_endpoint(body: SendOtpIn):
     """发送验证码到手机号。"""
     phone = body.phone.strip()
@@ -64,10 +48,15 @@ async def send_otp_endpoint(body: SendOtpIn):
         result = await send_otp(phone)
     except ValueError as e:
         raise HTTPException(status_code=429, detail=str(e))
-    return result
+    return SendOtpOut(status=result.get("status", "ok"), phone=phone)
 
 
-@router.post("/register", response_model=UserOut)
+@router.post(
+    "/register",
+    summary="账号密码注册",
+    response_description="新创建的用户信息",
+    response_model=UserOut,
+)
 async def register(body: RegisterIn):
     """账号密码注册（手机号或邮箱均可）。"""
     if not body.phone and not body.email:
@@ -92,7 +81,12 @@ async def register(body: RegisterIn):
     return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
 
 
-@router.post("/login")
+@router.post(
+    "/login",
+    summary="账号密码登录",
+    response_description="JWT access token",
+    response_model=TokenOut,
+)
 async def login_password(body: LoginPasswordIn):
     """账号密码登录（手机号或邮箱 + 密码）。"""
     user = await _find_by_identifier(body.identifier.strip())
@@ -101,7 +95,12 @@ async def login_password(body: LoginPasswordIn):
     return _token_resp(user)
 
 
-@router.post("/login-otp")
+@router.post(
+    "/login-otp",
+    summary="手机验证码登录",
+    response_description="JWT access token；未注册手机号会自动建号",
+    response_model=TokenOut,
+)
 async def login_otp(body: LoginOtpIn):
     """手机验证码登录；若手机号未注册则自动创建账号（需传 name）。"""
     phone = body.phone.strip()
@@ -121,6 +120,11 @@ async def login_otp(body: LoginOtpIn):
     return _token_resp(user)
 
 
-@router.get("/me", response_model=UserOut)
+@router.get(
+    "/me",
+    summary="获取当前用户信息",
+    response_description="当前登录用户信息",
+    response_model=UserOut,
+)
 async def me(user: User = Depends(get_current_user)):
     return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
