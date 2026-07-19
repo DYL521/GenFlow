@@ -63,8 +63,7 @@ export const DEFAULT_REPORT_CONFIG: ReportConfig = {
   enrichment: { go: true, kegg: true, gsea: true, ec: true, macrophage: true },
 }
 
-/** Migrate legacy section-based configs (8 old keys) to the new step-based
- *  12-key shape so saved localStorage versions don't break. */
+/** Migrate legacy section-based configs to the current visible-step shape. */
 export function migrateReportConfig(raw: unknown): ReportConfig {
   const base = { ...DEFAULT_REPORT_CONFIG }
   if (!raw || typeof raw !== 'object') return base
@@ -72,13 +71,36 @@ export function migrateReportConfig(raw: unknown): ReportConfig {
 
   const sections: Record<string, boolean> = { ...base.sections }
   if (incoming.sections) {
-    // New step-based keys take precedence.
+    // New visible-step keys take precedence.
     for (const step of REPORT_STEPS) {
       if (step.id in incoming.sections) {
         sections[step.id] = incoming.sections[step.id] !== false
       }
     }
-    // Map legacy 8-chapter keys to the 12 step keys they covered.
+
+    // Legacy step9/step10/step11 individual subtype toggles -> grouped step9 + subtypes.
+    if (!('step9' in incoming.sections)) {
+      const anySubtypeOn = ['step9', 'step10', 'step11'].some((id) => incoming.sections?.[id] !== false)
+      sections.step9 = anySubtypeOn
+    }
+    const subtypeMap: Record<string, 'ec' | 'lsec' | 'macrophage'> = {
+      step9: 'ec',
+      step10: 'lsec',
+      step11: 'macrophage',
+    }
+    const nextSubtypes = { ...base.subtypes }
+    for (const [legacyStep, subtypeKey] of Object.entries(subtypeMap)) {
+      if (legacyStep in incoming.sections) {
+        nextSubtypes[subtypeKey] = incoming.sections[legacyStep] !== false
+      }
+    }
+
+    // Legacy appendix key step12 -> visible step10.
+    if (!('step10' in incoming.sections) && 'step12' in incoming.sections) {
+      sections.step10 = incoming.sections.step12 !== false
+    }
+
+    // Map legacy 8-chapter keys to visible step keys.
     for (const [legacyKey, stepIds] of Object.entries(LEGACY_SECTION_MAP)) {
       if (legacyKey in incoming.sections) {
         const on = incoming.sections[legacyKey] !== false
@@ -88,6 +110,14 @@ export function migrateReportConfig(raw: unknown): ReportConfig {
           }
         }
       }
+    }
+
+    return {
+      ...base,
+      ...incoming,
+      sections,
+      subtypes: { ...base.subtypes, ...(incoming.subtypes ?? {}), ...nextSubtypes },
+      enrichment: { ...base.enrichment, ...(incoming.enrichment ?? {}) },
     }
   }
 
@@ -318,9 +348,11 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
                   onClick={() => {
                     const nextSections = { ...config.sections, [s.id]: !on }
                     const nextSubtypes = { ...config.subtypes }
-                    if (s.id === 'step9') nextSubtypes.ec = !on
-                    if (s.id === 'step10') nextSubtypes.lsec = !on
-                    if (s.id === 'step11') nextSubtypes.macrophage = !on
+                    if (s.id === 'step9') {
+                      nextSubtypes.ec = !on
+                      nextSubtypes.lsec = !on
+                      nextSubtypes.macrophage = !on
+                    }
                     onChange({ ...config, sections: nextSections, subtypes: nextSubtypes })
                   }}
                 >
@@ -377,6 +409,35 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
                           </span>
                           <span className={`${styles.sectionLabel} ${childOn ? '' : styles.sectionOff}`}>
                             {lang === 'zh' ? `显示 ${label} 细胞类型` : `Show ${label} cell type`}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                {s.id === 'step9' && (
+                  <div className={`${styles.subRows} ${on ? '' : styles.subRowsMuted}`}>
+                    {[
+                      { key: 'ec', label: 'EC' },
+                      { key: 'lsec', label: 'LSEC' },
+                      { key: 'macrophage', label: lang === 'zh' ? '巨噬细胞' : 'Macrophage' },
+                    ].map(({ key, label }) => {
+                      const childOn = config.subtypes?.[key as keyof ReportConfig['subtypes']] !== false
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={styles.subRow}
+                          onClick={() => onChange({
+                            ...config,
+                            subtypes: { ...DEFAULT_REPORT_CONFIG.subtypes, ...(config.subtypes ?? {}), [key]: !childOn },
+                          })}
+                        >
+                          <span className={`${styles.checkbox} ${childOn ? styles.checkboxOn : ''}`}>
+                            {childOn && <Check size={11} color="#fff" />}
+                          </span>
+                          <span className={`${styles.sectionLabel} ${childOn ? '' : styles.sectionOff}`}>
+                            {lang === 'zh' ? `显示 ${label} 亚群` : `Show ${label} subtype`}
                           </span>
                         </button>
                       )

@@ -12,14 +12,63 @@ tryCatch({
   log_step(STEP, STEP_NAME, 10, "Loading filtered object...")
   seurat <- load_seurat(pid, "02_filtered.rds")
 
+  # Defensive: any zero / NA / NaN / Inf UMI count breaks SCTransform / LogNormalize.
+  # The QC step should already filter these, but guard against stale/bypassed input.
+  # Also recalculate nCount_RNA from the count matrix because the metadata column
+  # can become out of sync with the actual matrix after decontX / doublet filtering.
+  raw_counts <- GetAssayData(seurat, assay = "RNA", layer = "counts")
+  cs <- as.numeric(colSums(raw_counts))
+  bad_umi <- is.na(cs) | is.nan(cs) | is.infinite(cs) | cs <= 0
+  if (any(bad_umi)) {
+    n_bad <- sum(bad_umi)
+    message(sprintf("Warning: %d cells with zero/invalid UMI counts removed before normalization", n_bad))
+    seurat <- seurat[, !bad_umi]
+  }
+  if (ncol(seurat) == 0) stop("No cells remain after filtering invalid UMI counts; cannot normalize.")
+  if (nrow(seurat) == 0) stop("No genes remain after filtering; cannot normalize.")
+
+  # Sync metadata columns with the cleaned matrix so downstream tools do not see
+  # stale values from removed cells or out-of-sync QC metrics.
+  seurat$nCount_RNA <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts")))
+  seurat$nFeature_RNA <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts") > 0))
+
   # Backend sends method/n_variable_features; tolerate legacy norm_method/n_hvg.
   norm_method  <- params$method %||% params$norm_method %||% "LogNormalize"
   n_hvg        <- params$n_variable_features %||% params$n_hvg %||% 2000
   scale_factor <- params$scale_factor %||% 10000
   regress_vars <- params$regress_vars %||% "percent.mt"
 
+  # Drop any log_umi-like columns that may have been carried over from upstream
+  # with stale/invalid values; Seurat will recreate them cleanly during normalization.
+  for (col in c("log_umi", "log_umi_orig")) {
+    if (col %in% colnames(seurat@meta.data)) {
+      seurat[[col]] <- NULL
+    }
+  }
+
+  # Defensive: regression variables must not contain NA/NaN/Inf.
+  for (v in regress_vars) {
+    if (v %in% colnames(seurat@meta.data)) {
+      vals <- seurat[[v]][, 1]
+      if (any(is.na(vals) | is.nan(vals) | is.infinite(vals))) {
+        stop(sprintf("Regression variable '%s' contains NA/NaN/Inf values; please re-run QC.", v))
+      }
+    }
+  }
+
+  # Seurat v5 stores multi-sample counts in split layers; both normalization
+  # paths need a single counts matrix. Join only when the RNA assay is Assay5
+  # to stay compatible with v3 objects.
+  join_if_assay5 <- function(obj) {
+    if ("RNA" %in% Assays(obj) && inherits(obj[["RNA"]], "Assay5")) {
+      obj <- JoinLayers(obj)
+    }
+    obj
+  }
+
   if (norm_method == "SCTransform") {
     log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
+    seurat <- join_if_assay5(seurat)
     # For large objects the SCT future_lapply closure captures the whole assay;
     # keep only variable genes to reduce memory/serialization size.
     seurat <- SCTransform(seurat, vars.to.regress = regress_vars,
@@ -28,7 +77,7 @@ tryCatch({
                           verbose = FALSE)
   } else {
     log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
-    seurat <- JoinLayers(seurat)
+    seurat <- join_if_assay5(seurat)
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
                             scale.factor = scale_factor, verbose = FALSE)
     # vst on a 200k-cell × full-gene matrix is pathologically slow/OOM.

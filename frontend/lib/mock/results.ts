@@ -17,6 +17,7 @@ export const RESULT_SECTIONS: SectionContent[] = [
 export interface ReportSubSection {
   id: string
   labelKey: string
+  backendStep?: number
 }
 
 export interface ReportStep {
@@ -34,7 +35,18 @@ export const REPORT_STEPS: ReportStep[] = [
   { id: 'step4', num: 4, titleKey: 'res.step4', descriptionKey: 'res.step4.desc' },
   { id: 'step5', num: 5, titleKey: 'res.step5', descriptionKey: 'res.step5.desc' },
   { id: 'step6', num: 6, titleKey: 'res.step6', descriptionKey: 'res.step6.desc' },
-  { id: 'step7', num: 7, titleKey: 'res.step7', descriptionKey: 'res.step7.desc' },
+  {
+    id: 'step7',
+    num: 7,
+    titleKey: 'res.step7',
+    descriptionKey: 'res.step7.desc',
+    subSections: [
+      { id: 'compare', labelKey: 'res.sub.cellchat_compare' },
+      { id: 'diff', labelKey: 'res.sub.cellchat_diff' },
+      { id: 'pathway', labelKey: 'res.sub.cellchat_pathway' },
+      { id: 'bubble', labelKey: 'res.sub.cellchat_bubble' },
+    ],
+  },
   {
     id: 'step8',
     num: 8,
@@ -47,10 +59,18 @@ export const REPORT_STEPS: ReportStep[] = [
       { id: 'gsea', labelKey: 'res.sub.gsea' },
     ],
   },
-  { id: 'step9', num: 9, titleKey: 'res.step9', descriptionKey: 'res.step9.desc' },
-  { id: 'step10', num: 10, titleKey: 'res.step10', descriptionKey: 'res.step10.desc' },
-  { id: 'step11', num: 11, titleKey: 'res.step11', descriptionKey: 'res.step11.desc' },
-  { id: 'step12', num: 12, titleKey: 'res.step12', descriptionKey: 'res.step12.desc' },
+  {
+    id: 'step9',
+    num: 9,
+    titleKey: 'res.s7',
+    descriptionKey: 'res.subtype.desc',
+    subSections: [
+      { id: 'ec', labelKey: 'res.sub.ec', backendStep: 9 },
+      { id: 'lsec', labelKey: 'res.sub.lsec', backendStep: 10 },
+      { id: 'mac', labelKey: 'res.sub.macrophage', backendStep: 11 },
+    ],
+  },
+  { id: 'step10', num: 10, titleKey: 'res.step12', descriptionKey: 'res.step12.desc' },
 ]
 
 export const LEGACY_SECTION_MAP: Record<string, string[]> = {
@@ -60,8 +80,8 @@ export const LEGACY_SECTION_MAP: Record<string, string[]> = {
   deg: ['step8'],
   pathway: ['step8'],
   comm: ['step7'],
-  subtype: ['step9', 'step10', 'step11'],
-  appendix: ['step12'],
+  subtype: ['step9'],
+  appendix: ['step10'],
 }
 
 export const MOCK_SUMMARY = {

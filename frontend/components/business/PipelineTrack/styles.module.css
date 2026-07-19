@@ -32,7 +32,7 @@
 .scroll { overflow-x: auto; padding: 4px 0; }
 .track {
   display: grid;
-  grid-template-columns: repeat(12, minmax(72px, 1fr));
+  grid-template-columns: repeat(var(--visible-steps, 10), minmax(72px, 1fr));
   gap: 6px;
   min-width: 760px;
 }

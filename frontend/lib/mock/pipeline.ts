@@ -422,6 +422,87 @@ export const PHASES: Record<Phase, { label: Bilingual; color: string }> = {
   output: { label: { zh: '报告输出', en: 'Output' }, color: 'indigo' },
 }
 
+export type StatusKind = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+
+/** Visible pipeline steps presented to the user.
+ *  The backend still runs 12 steps; steps 9–11 are grouped as one visible step. */
+export interface VisibleStep {
+  id: string
+  displayNum: number      // 1–10 shown to the user
+  backendSteps: number[]  // backend step numbers this visible step represents
+  name: Bilingual
+  description: Bilingual
+  phase: Phase
+  tool: string
+  eta_min: number
+}
+
+export const VISIBLE_STEPS: VisibleStep[] = (() => {
+  const fromBackend = (num: number, id: string): VisibleStep => {
+    const s = PIPELINE.find((x) => x.num === num)!
+    return {
+      id,
+      displayNum: num,
+      backendSteps: [num],
+      name: s.name,
+      description: s.description,
+      phase: s.phase,
+      tool: s.tool,
+      eta_min: s.eta_min,
+    }
+  }
+  return [
+    fromBackend(1, 'step1'),
+    fromBackend(2, 'step2'),
+    fromBackend(3, 'step3'),
+    fromBackend(4, 'step4'),
+    fromBackend(5, 'step5'),
+    fromBackend(6, 'step6'),
+    fromBackend(7, 'step7'),
+    fromBackend(8, 'step8'),
+    {
+      id: 'step9',
+      displayNum: 9,
+      backendSteps: [9, 10, 11],
+      name: { zh: '亚群分析', en: 'Subtype analysis' },
+      description: {
+        zh: 'EC、LSEC 与巨噬细胞亚群精细分群与功能注释。',
+        en: 'Fine-grained subtyping and functional annotation of EC, LSEC, and macrophage populations.',
+      },
+      phase: 'subtype',
+      tool: 'Seurat sub-cluster',
+      eta_min: PIPELINE[8].eta_min + PIPELINE[9].eta_min + PIPELINE[10].eta_min,
+    },
+    fromBackend(12, 'step10'),
+  ]
+})()
+
+export function backendToVisible(backendStep: number): number {
+  const vs = VISIBLE_STEPS.find((s) => s.backendSteps.includes(backendStep))
+  return vs?.displayNum ?? backendStep
+}
+
+export function visibleStepStatus(
+  vs: VisibleStep,
+  stepEvents: Record<number, { status: StatusKind; progress_pct?: number }>
+): StatusKind {
+  const statuses = vs.backendSteps.map((bs) => stepEvents[bs]?.status)
+  if (statuses.includes('running')) return 'running'
+  if (statuses.includes('failed')) return 'failed'
+  if (statuses.every((s) => s === 'done')) return 'done'
+  return 'pending'
+}
+
+export function visibleStepProgress(
+  vs: VisibleStep,
+  stepEvents: Record<number, { status: StatusKind; progress_pct?: number }>
+): number {
+  const running = vs.backendSteps.filter((bs) => stepEvents[bs]?.status === 'running')
+  if (running.length === 0) return 0
+  const avg = running.reduce((sum, bs) => sum + (stepEvents[bs]?.progress_pct ?? 0), 0) / running.length
+  return Math.round(avg)
+}
+
 export type ParamValues = Record<string, Record<string, unknown>>
 
 export function buildDefaults(): ParamValues {

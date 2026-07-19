@@ -1,11 +1,9 @@
 'use client'
 import { Check } from 'lucide-react'
 import { useLang } from '@/lib/i18n'
-import { PIPELINE, PHASES, type Phase } from '@/lib/mock/pipeline'
+import { VISIBLE_STEPS, PHASES, type Phase, visibleStepStatus, visibleStepProgress } from '@/lib/mock/pipeline'
 import type { StepEvent } from '@/lib/useProgress'
 import styles from './styles.module.css'
-
-type Status = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
 
 interface Props {
   stepEvents: Record<number, StepEvent>
@@ -31,23 +29,26 @@ export function PipelineTrack({ stepEvents, activeStep, onSelect }: Props) {
       </div>
 
       <div className={styles.scroll}>
-        <div className={styles.track} role="list">
-          {PIPELINE.map((step, idx) => {
-            const ev = stepEvents[step.num]
-            const status: Status = (ev?.status as Status) ?? 'pending'
+        <div
+          className={styles.track}
+          role="list"
+          style={{ '--visible-steps': VISIBLE_STEPS.length } as React.CSSProperties}
+        >
+          {VISIBLE_STEPS.map((step, idx) => {
+            const status = visibleStepStatus(step, stepEvents)
             const phase = PHASES[step.phase]
-            const isActive = activeStep === step.num
-            const pct = status === 'running' ? Math.round(ev?.progress_pct ?? 0) : null
+            const isActive = activeStep === step.displayNum
+            const pct = status === 'running' ? visibleStepProgress(step, stepEvents) : null
             return (
               <button
                 key={step.id}
                 type="button"
                 role="listitem"
                 className={`${styles.node} ${isActive ? styles.active : ''}`}
-                onClick={() => onSelect?.(step.num)}
+                onClick={() => onSelect?.(step.displayNum)}
                 aria-label={step.name[lang]}
               >
-                {idx < PIPELINE.length - 1 && (
+                {idx < VISIBLE_STEPS.length - 1 && (
                   <span
                     className={styles.connector}
                     style={{ background: status === 'done' ? 'var(--stain-jade)' : 'var(--hairline)' }}
@@ -68,7 +69,7 @@ export function PipelineTrack({ stepEvents, activeStep, onSelect }: Props) {
                   {status === 'done' ? (
                     <Check size={14} color="#fff" />
                   ) : (
-                    String(step.num).padStart(2, '0')
+                    String(step.displayNum).padStart(2, '0')
                   )}
                 </span>
                 <span
@@ -81,7 +82,7 @@ export function PipelineTrack({ stepEvents, activeStep, onSelect }: Props) {
                 >
                   {step.name[lang]}
                 </span>
-                {pct !== null && <span className={styles.pct}>{pct}%</span>}
+                {pct !== null && pct > 0 && <span className={styles.pct}>{pct}%</span>}
               </button>
             )
           })}

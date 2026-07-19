@@ -175,17 +175,32 @@ export default function ResultPage() {
       items.push({ id: step.id, label: `${num} · ${t(step.titleKey)}`, num })
       if (step.subSections) {
         step.subSections.forEach((sub, i) => {
-          // For step8 sub-sections, respect enrichment toggles.
           if (step.id === 'step8' && ['go', 'kegg', 'gsea'].includes(sub.id)) {
             if (config.enrichment?.[sub.id as 'go'|'kegg'|'gsea'] === false) return
+          }
+          if (step.id === 'step9' && ['ec', 'lsec', 'mac'].includes(sub.id)) {
+            if (config.subtypes?.[sub.id === 'mac' ? 'macrophage' : sub.id as 'ec'|'lsec'|'macrophage'] === false) return
           }
           items.push({ id: `${step.id}-${sub.id}`, label: t(sub.labelKey), num: `${num}.${i + 1}`, depth: 2 })
         })
       }
     }
     return items
-  }, [config.sections, config.enrichment, lang, t])
+  }, [config.sections, config.enrichment, config.subtypes, lang, t])
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
+  function SubSection({ stepId, subId, labelKey, children }: {
+    stepId: string
+    subId: string
+    labelKey: string
+    children: React.ReactNode
+  }) {
+    return (
+      <div id={`${stepId}-${subId}`} className={styles.subsection}>
+        <h3 className={styles.subsectionH}>{sectionNum(`${stepId}-${subId}`)} · {t(labelKey)}</h3>
+        {children}
+      </div>
+    )
+  }
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
 
   // Load saved config last-used (if any version) — fallback default.
@@ -286,7 +301,9 @@ export default function ResultPage() {
     '07_cellchat_pathways.csv',
     '09_ec_proportion.csv',
     '09_ec_subtype_markers.csv',
+    '10_lsec_proportion.csv',
     '10_lsec_subtype_markers.csv',
+    '11_mac_proportion.csv',
     '11_mac_polarization.csv',
     '11_mac_subtype_markers.csv',
   ])
@@ -634,38 +651,55 @@ export default function ResultPage() {
               </div>
             ) : (
               <>
-                <div id="step7-figures" className={styles.figureGrid2}>
-                  {cellchatFigures.compare.map((name) => (
-                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                <SubSection stepId="step7" subId="compare" labelKey="res.sub.cellchat_compare">
+                  <div className={styles.figureGrid2}>
+                    {cellchatFigures.compare.map((name) => (
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                    ))}
+                  </div>
+                </SubSection>
+
+                <SubSection stepId="step7" subId="diff" labelKey="res.sub.cellchat_diff">
+                  <div className={styles.figureGrid2}>
+                    {cellchatFigures.diff.map((name) => (
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                    ))}
+                  </div>
+                </SubSection>
+
+                <SubSection stepId="step7" subId="pathway" labelKey="res.sub.cellchat_pathway">
+                  <div className={styles.figureGrid2}>
+                    {cellchatFigures.pathway.map((name) => (
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                    ))}
+                  </div>
+                  <div className={styles.tableGrid}>
+                    <DataTable
+                      projectId={id}
+                      filename="07_cellchat_pathways.csv"
+                      title={lang === 'zh' ? 'CellChat 显著通路汇总' : 'CellChat pathway summary'}
+                      limit={config.tablePageSize}
+                    />
+                  </div>
+                </SubSection>
+
+                <SubSection stepId="step7" subId="bubble" labelKey="res.sub.cellchat_bubble">
+                  {cellchatFigures.bubble.map((name) => (
+                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={500} wide />
                   ))}
-                  {cellchatFigures.diff.map((name) => (
-                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                  {cellchatFigures.bubbleFull.map((name) => (
+                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
                   ))}
-                  {cellchatFigures.pathway.map((name) => (
-                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
-                  ))}
-                </div>
-                {cellchatFigures.bubble.map((name) => (
-                  <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={500} wide />
-                ))}
-                {cellchatFigures.bubbleFull.map((name) => (
-                  <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
-                ))}
-                <div id="step7-tables" className={styles.tableGrid}>
-                  <DataTable
-                    projectId={id}
-                    filename="07_cellchat_lr_pairs.csv"
-                    title={lang === 'zh' ? '配体-受体通讯明细' : 'Ligand-receptor communication table'}
-                    description={lang === 'zh' ? '按 source、target、ligand、receptor、prob、pval 展示前 80 行。' : 'First 80 rows with source, target, ligand, receptor, probability, and p value.'}
-                    limit={config.tablePageSize}
-                  />
-                  <DataTable
-                    projectId={id}
-                    filename="07_cellchat_pathways.csv"
-                    title={lang === 'zh' ? 'CellChat 显著通路汇总' : 'CellChat pathway summary'}
-                    limit={config.tablePageSize}
-                  />
-                </div>
+                  <div className={styles.tableGrid}>
+                    <DataTable
+                      projectId={id}
+                      filename="07_cellchat_lr_pairs.csv"
+                      title={lang === 'zh' ? '配体-受体通讯明细' : 'Ligand-receptor communication table'}
+                      description={lang === 'zh' ? '按 source、target、ligand、receptor、prob、pval 展示前 80 行。' : 'First 80 rows with source, target, ligand, receptor, probability, and p value.'}
+                      limit={config.tablePageSize}
+                    />
+                  </div>
+                </SubSection>
               </>
             )}
           </section>
@@ -683,9 +717,7 @@ export default function ResultPage() {
               meta="pseudobulk · edgeR QL · Wilcoxon fallback · clusterProfiler · BH adjusted p"
             />
 
-            {/* DEG */}
-            <div id="step8-deg">
-              <h3 className={styles.subsectionH}>{t('res.sub.deg')}</h3>
+            <SubSection stepId="step8" subId="deg" labelKey="res.sub.deg">
               <div className={styles.prose}>
                 <p>{lang === 'zh'
                   ? '差异表达分析以样本为单位进行聚合建模；当样本数不满足 pseudobulk 设计要求时，流水线回退到逐细胞 Wilcoxon 检验。火山图展示各比较中的效应量与显著性，表格保留完整统计列，便于复核阈值与排序。'
@@ -715,12 +747,10 @@ export default function ResultPage() {
                   />
                 ))}
               </div>
-            </div>
+            </SubSection>
 
-            {/* GO ORA */}
             {enrichmentConfig.go !== false && (
-              <div id="step8-go">
-                <h3 className={styles.subsectionH}>{t('res.sub.go')}</h3>
+              <SubSection stepId="step8" subId="go" labelKey="res.sub.go">
                 <div className={styles.figureGrid2}>
                   {(goFigures.length ? goFigures : ['08_go_EC.png', '08_go_Macrophage.png']).filter((name) =>
                     enrichmentConfig.ec !== false || !name.includes('_EC')
@@ -753,13 +783,11 @@ export default function ResultPage() {
                     />
                   ))}
                 </div>
-              </div>
+              </SubSection>
             )}
 
-            {/* KEGG ORA */}
             {enrichmentConfig.kegg !== false && (
-              <div id="step8-kegg">
-                <h3 className={styles.subsectionH}>{t('res.sub.kegg')}</h3>
+              <SubSection stepId="step8" subId="kegg" labelKey="res.sub.kegg">
                 <div className={styles.figureGrid2}>
                   {(keggFigures.length ? keggFigures : ['08_kegg_EC.png', '08_kegg_Macrophage.png']).filter((name) =>
                     enrichmentConfig.ec !== false || !name.includes('_EC')
@@ -792,13 +820,11 @@ export default function ResultPage() {
                     />
                   ))}
                 </div>
-              </div>
+              </SubSection>
             )}
 
-            {/* GSEA */}
             {enrichmentConfig.gsea !== false && (
-              <div id="step8-gsea">
-                <h3 className={styles.subsectionH}>{t('res.sub.gsea')}</h3>
+              <SubSection stepId="step8" subId="gsea" labelKey="res.sub.gsea">
                 <div className={styles.figureGrid2}>
                   {(gseaFigures.length ? gseaFigures : ['08_gsea_go_EC.png', '08_gsea_go_Macrophage.png']).filter((name) =>
                     enrichmentConfig.ec !== false || !name.includes('_EC')
@@ -831,7 +857,7 @@ export default function ResultPage() {
                     />
                   ))}
                 </div>
-              </div>
+              </SubSection>
             )}
           </section>
         )}
@@ -839,70 +865,69 @@ export default function ResultPage() {
         {isOn('step9') && (
           <section id="step9" className={styles.section}>
             <div className={styles.sectionNum}>§ {sectionNum('step9')} · Step 09</div>
-            <h2 className={styles.sectionH}>{sectionNum('step9')} · {t('res.step9')}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step9')} · {t('res.s7')}</h2>
             <MethodBox
-              title={lang === 'zh' ? 'EC 亚群策略' : 'EC subtype strategy'}
-              desc={t('res.step9.desc')}
-              meta="Seurat sub-cluster · FindAllMarkers · ORA"
+              title={lang === 'zh' ? '亚群分析策略' : 'Subtype analysis strategy'}
+              desc={t('res.subtype.desc')}
+              meta="Seurat sub-cluster · FindAllMarkers · AddModuleScore"
             />
-            <div id="step9-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
-              <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
-            </div>
-            <div id="step9-tables" className={styles.tableGrid}>
-              <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
-              <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />
-            </div>
+
+            {config.subtypes.ec !== false && (
+              <SubSection stepId="step9" subId="ec" labelKey="res.sub.ec">
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
+                </div>
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
+                </div>
+                <div className={styles.tableGrid}>
+                  <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
+                  <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />
+                </div>
+              </SubSection>
+            )}
+
+            {config.subtypes.lsec !== false && (
+              <SubSection stepId="step9" subId="lsec" labelKey="res.sub.lsec">
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
+                </div>
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" fallback={<SubUmap seed={11} />} caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
+                </div>
+                <div className={styles.tableGrid}>
+                  <DataTable projectId={id} filename="10_lsec_proportion.csv" title={lang === 'zh' ? 'LSEC 亚群比例表' : 'LSEC subtype proportions'} limit={config.tablePageSize} />
+                  <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />
+                </div>
+              </SubSection>
+            )}
+
+            {config.subtypes.macrophage !== false && (
+              <SubSection stepId="step9" subId="mac" labelKey="res.sub.macrophage">
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
+                </div>
+                <div className={styles.figureGrid2}>
+                  <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" fallback={<SubUmap seed={12} />} caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
+                </div>
+                <div className={styles.tableGrid}>
+                  <DataTable projectId={id} filename="11_mac_proportion.csv" title={lang === 'zh' ? 'Macrophage 亚群比例表' : 'Mac subtype proportions'} limit={config.tablePageSize} />
+                  <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Mac subtype top markers'} limit={config.tablePageSize} />
+                  <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />
+                </div>
+              </SubSection>
+            )}
           </section>
         )}
 
-        {isOn('step10') && (
+        {isOn('step10') && appendixTables.length > 0 && (
           <section id="step10" className={styles.section}>
             <div className={styles.sectionNum}>§ {sectionNum('step10')} · Step 10</div>
-            <h2 className={styles.sectionH}>{sectionNum('step10')} · {t('res.step10')}</h2>
-            <MethodBox
-              title={lang === 'zh' ? 'LSEC 亚群策略' : 'LSEC subtype strategy'}
-              desc={t('res.step10.desc')}
-              meta="Seurat sub-cluster · GSEA · zone markers"
-            />
-            <div id="step10-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
-              <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" fallback={<SubUmap seed={11} />} caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
-            </div>
-            <div id="step10-tables" className={styles.tableGrid}>
-              <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />
-            </div>
-          </section>
-        )}
-
-        {isOn('step11') && (
-          <section id="step11" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step11')} · Step 11</div>
-            <h2 className={styles.sectionH}>{sectionNum('step11')} · {t('res.step11')}</h2>
-            <MethodBox
-              title={lang === 'zh' ? 'Macrophage 亚群策略' : 'Macrophage subtype strategy'}
-              desc={t('res.step11.desc')}
-              meta="Seurat sub-cluster · AddModuleScore · M1/M2 polarization"
-            />
-            <div id="step11-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
-              <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" fallback={<SubUmap seed={12} />} caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
-            </div>
-            <div id="step11-tables" className={styles.tableGrid}>
-              <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />
-              <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Mac subtype top markers'} limit={config.tablePageSize} />
-            </div>
-          </section>
-        )}
-
-        {isOn('step12') && appendixTables.length > 0 && (
-          <section id="step12-csv" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step12')} · Step 12</div>
-            <h2 className={styles.sectionH}>{sectionNum('step12')} · {t('res.step12')}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step10')} · {t('res.step12')}</h2>
             <div className={styles.prose}>
               <p>{t('res.step12.desc')}</p>
             </div>
-            <div id="step12-csv-tables" className={styles.tableGrid}>
+            <div id="step10-csv-tables" className={styles.tableGrid}>
               {appendixTables.map((name) => (
                 <DataTable
                   key={name}
@@ -917,10 +942,10 @@ export default function ResultPage() {
           </section>
         )}
 
-        {isOn('step12') && (
-          <section id="step12-references" className={styles.section}>
+        {isOn('step10') && (
+          <section id="step10-references" className={styles.section}>
             <div className={styles.sectionNum}>Methods · References</div>
-            <h2 className={styles.sectionH}>{sectionNum('step12')} · {lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step10')} · {lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本报告采用单细胞转录组常见分析框架组织结果：质控与归一化、降维聚类、细胞类型注释、样本层面差异表达、通路富集和配体-受体通讯推断。统计显著性、效应量、样本重复和生物学背景应共同用于解释结果。'
@@ -935,10 +960,10 @@ export default function ResultPage() {
           </section>
         )}
 
-        {isOn('step12') && (
-          <section id="step12-downloads" className={styles.section}>
+        {isOn('step10') && (
+          <section id="step10-downloads" className={styles.section}>
             <div className={styles.sectionNum}>Appendix · Reproducibility</div>
-            <h2 className={styles.sectionH}>{sectionNum('step12')} · {lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
+            <h2 className={styles.sectionH}>{sectionNum('step10')} · {lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本次分析的中间产物与最终结果均可下载。建议保留 .rds 文件以便后续自定义分析。'

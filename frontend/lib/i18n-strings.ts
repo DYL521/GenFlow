@@ -188,6 +188,7 @@ export const STRINGS: Record<string, StringEntry> = {
   'res.s5':              { zh: '通路富集',       en: 'Pathway enrichment' },
   'res.s6':              { zh: '细胞通讯',       en: 'Cell communication' },
   'res.s7':              { zh: '亚群分析',       en: 'Subtype analysis' },
+  'res.subtype.desc':    { zh: 'EC、LSEC 与巨噬细胞二次聚类、亚型 marker 与功能注释。', en: 'EC, LSEC, and macrophage re-clustering, subtype markers, and functional annotation.' },
   'res.s8':              { zh: '附录与下载',     en: 'Appendix & downloads' },
 
   // ── report step titles (aligned with pipeline) ───────────────────────────
@@ -221,6 +222,14 @@ export const STRINGS: Record<string, StringEntry> = {
   'res.sub.go':          { zh: 'GO ORA',         en: 'GO ORA' },
   'res.sub.kegg':        { zh: 'KEGG ORA',       en: 'KEGG ORA' },
   'res.sub.gsea':        { zh: 'GSEA',           en: 'GSEA' },
+  'res.sub.umap':        { zh: 'UMAP',           en: 'UMAP' },
+  'res.sub.markers':     { zh: 'Marker 基因',    en: 'Marker genes' },
+  'res.sub.proportion':  { zh: '亚群比例',       en: 'Subtype proportions' },
+  'res.sub.polarization':{ zh: 'M1/M2 极化评分', en: 'M1/M2 polarization' },
+  'res.sub.cellchat_compare': { zh: '通讯数量对比', en: 'Interaction count' },
+  'res.sub.cellchat_diff':    { zh: '差异通讯网络', en: 'Differential network' },
+  'res.sub.cellchat_pathway': { zh: '信号通路变化', en: 'Pathway shift' },
+  'res.sub.cellchat_bubble':  { zh: '配体-受体对',  en: 'Ligand-receptor pairs' },
   'res.sub.ec':          { zh: 'EC 亚群',        en: 'EC subtype' },
   'res.sub.lsec':        { zh: 'LSEC 亚群',      en: 'LSEC subtype' },
   'res.sub.macrophage':  { zh: '巨噬细胞亚群',   en: 'Macrophage subtype' },

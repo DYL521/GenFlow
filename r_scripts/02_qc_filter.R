@@ -79,8 +79,14 @@ tryCatch({
   }
 
   log_step(STEP, STEP_NAME, 40, "Computing QC metrics...")
-  seurat[["percent.mt"]] <- PercentageFeatureSet(seurat, pattern = "^MT-")
-  seurat[["percent.hb"]] <- PercentageFeatureSet(seurat, pattern = "^HB[AB]")
+  # Recompute nCount_RNA / nFeature_RNA from the actual count matrix after
+  # decontX/doublet filtering. The metadata columns can become out of sync
+  # with the matrix (e.g. decontX may zero out all counts for a droplet), and
+  # downstream normalization checks the matrix, not the metadata.
+  seurat[["nCount_RNA"]]   <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts")))
+  seurat[["nFeature_RNA"]] <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts") > 0))
+  seurat[["percent.mt"]]   <- PercentageFeatureSet(seurat, pattern = "^MT-")
+  seurat[["percent.hb"]]   <- PercentageFeatureSet(seurat, pattern = "^HB[AB]")
 
   # Pre-filter violin plots
   p_pre <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),
@@ -98,6 +104,7 @@ tryCatch({
   seurat <- subset(seurat,
     subset = nFeature_RNA >= params$min_genes &
              nFeature_RNA <= params$max_genes &
+             nCount_RNA   >  0 &
              percent.mt   <= mt_thr &
              percent.hb   <= hb_thr)
   n_after <- ncol(seurat)
@@ -114,6 +121,17 @@ tryCatch({
   save_plot(p_scatter, pid, "02_qc_scatter", width = 10, height = 6)
 
   log_step(STEP, STEP_NAME, 90, "Saving filtered object...")
+  # Final guard: drop any cells whose count matrix sums to zero. decontX can
+  # remove all counts from a droplet while leaving it in the object; this breaks
+  # SCTransform / LogNormalize downstream with log(0) = -Inf errors.
+  final_counts <- GetAssayData(seurat, assay = "RNA", layer = "counts")
+  zero_umi_cells <- as.numeric(colSums(final_counts)) <= 0
+  if (any(zero_umi_cells)) {
+    n_zero <- sum(zero_umi_cells)
+    message(sprintf("Warning: %d cells with zero total UMI removed before saving filtered object", n_zero))
+    seurat <- seurat[, !zero_umi_cells]
+    n_after <- ncol(seurat)
+  }
   save_seurat(seurat, pid, "02_filtered.rds")
 
   write_audit(pid, STEP, STEP_NAME,

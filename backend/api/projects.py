@@ -103,7 +103,14 @@ async def _proj_out(proj: Project) -> dict:
         "current_run_id": str(proj.current_run_id) if proj.current_run_id else None,
         "steps_done": sum(1 for c in cache if c.status == "done"),
         "steps_total": len(cache),
-        "step_cache": [c.model_dump() for c in cache],
+        "step_cache": [
+            {
+                **c.model_dump(),
+                "last_started_at": _aware_iso(c.last_started_at),
+                "last_finished_at": _aware_iso(c.last_finished_at),
+            }
+            for c in cache
+        ],
         "annotation_confirmed": proj.annotation_confirmed,
         "awaiting_annotation_review": awaiting_review,
         # Wall-clock start of the currently active run (None when idle) so

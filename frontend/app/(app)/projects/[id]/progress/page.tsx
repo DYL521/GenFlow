@@ -11,9 +11,12 @@ import { SpecimenViz } from '@/components/business/SpecimenViz'
 import { LogDrawer } from '@/components/business/LogDrawer'
 import { FailureCard } from '@/components/business/FailureCard'
 import { useLang, useT } from '@/lib/i18n'
-import { useProgress } from '@/lib/useProgress'
+import { useProgress, type StepEvent } from '@/lib/useProgress'
 import { api, getProject, runStep, runProject, cancelRun, apiErrorMessage, type Project } from '@/lib/api'
-import { PIPELINE, PHASES } from '@/lib/mock/pipeline'
+import {
+  PIPELINE, PHASES, VISIBLE_STEPS, backendToVisible, visibleStepProgress,
+} from '@/lib/mock/pipeline'
+import { REPORT_STEPS } from '@/lib/mock/results'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -26,6 +29,8 @@ const STATUS_TONE: Record<string, PillTone> = {
   partial: 'indigo',
   awaiting_review: 'amber',
 }
+
+type Status = StepEvent['status']
 
 function fmtElapsed(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—'
@@ -46,35 +51,54 @@ export default function ProgressPage() {
   })
   const { steps: stepEvents, logsByStep, connected, ensureLogLoaded, refresh } = useProgress(id)
 
-  const [selectedStep, setSelectedStep] = useState<number>(1)
+  const [selectedVisibleStep, setSelectedVisibleStep] = useState<number>(1)
+  const [selectedSubStep, setSelectedSubStep] = useState<number | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(true)
-  // Live wall-clock; only relevant when pipeline is currently running.
-  // For idle/done/failed projects we use the cumulative duration from
-  // /api/projects/{id}/summary so reloads don't restart the timer.
+
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const tid = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(tid)
   }, [])
+
   const { data: summary } = useSWR<{ duration_sec?: number | null; duration_human?: string | null }>(
     id ? ['/project-summary', id] : null,
     () => api.get(`/api/projects/${id}/summary`).then((r) => r.data).catch(() => ({}))
   )
 
+  const visibleStep = useMemo(
+    () => VISIBLE_STEPS.find((s) => s.displayNum === selectedVisibleStep) ?? VISIBLE_STEPS[0],
+    [selectedVisibleStep]
+  )
+  const isGroup = visibleStep.backendSteps.length > 1
+  const effectiveBackendStep = selectedSubStep ?? visibleStep.backendSteps[0]
+
+  // Auto-select running/failed events, mapping backend step to visible step + sub-step.
   useEffect(() => {
     const running = Object.values(stepEvents).find((s) => s.status === 'running')
-    if (running) setSelectedStep(running.step)
-    else {
+    if (running) {
+      const visibleNum = backendToVisible(running.step)
+      setSelectedVisibleStep(visibleNum)
+      const vs = VISIBLE_STEPS.find((s) => s.displayNum === visibleNum)
+      if (vs && vs.backendSteps.length > 1) setSelectedSubStep(running.step)
+      else setSelectedSubStep(null)
+    } else {
       const failed = Object.values(stepEvents).find((s) => s.status === 'failed')
-      if (failed) setSelectedStep(failed.step)
+      if (failed) {
+        const visibleNum = backendToVisible(failed.step)
+        setSelectedVisibleStep(visibleNum)
+        const vs = VISIBLE_STEPS.find((s) => s.displayNum === visibleNum)
+        if (vs && vs.backendSteps.length > 1) setSelectedSubStep(failed.step)
+        else setSelectedSubStep(null)
+      }
     }
   }, [stepEvents])
 
   useEffect(() => {
-    void ensureLogLoaded(selectedStep)
-  }, [selectedStep, ensureLogLoaded])
+    void ensureLogLoaded(effectiveBackendStep)
+  }, [effectiveBackendStep, ensureLogLoaded])
 
   const failedEvent = useMemo(
     () => Object.values(stepEvents).find((s) => s.status === 'failed'),
@@ -84,28 +108,48 @@ export default function ProgressPage() {
     () => Object.values(stepEvents).find((s) => s.status === 'running'),
     [stepEvents]
   )
-  const doneCount = useMemo(
-    () => Object.values(stepEvents).filter((s) => s.status === 'done').length,
+
+  const visibleDoneCount = useMemo(
+    () => VISIBLE_STEPS.filter((vs) =>
+      vs.backendSteps.every((bs) => stepEvents[bs]?.status === 'done')
+    ).length,
     [stepEvents]
   )
-  const progress = doneCount / PIPELINE.length
-  const runningFraction = (runningEvent?.progress_pct ?? 0) / 100
-  const overallPct = Math.round(((doneCount + runningFraction) / PIPELINE.length) * 100)
-  const remainingMin = useMemo(
-    () =>
-      PIPELINE.filter((s) => stepEvents[s.num]?.status !== 'done').reduce((sum, s) => {
-        if (s.num === runningEvent?.step) return sum + Math.round(s.eta_min * (1 - runningFraction))
-        return sum + s.eta_min
-      }, 0),
-    [stepEvents, runningEvent, runningFraction]
+  const runningVisibleStep = useMemo(
+    () => VISIBLE_STEPS.find((vs) =>
+      vs.backendSteps.some((bs) => stepEvents[bs]?.status === 'running')
+    ),
+    [stepEvents]
   )
+  const runningFraction = useMemo(() => {
+    if (!runningVisibleStep) return 0
+    return visibleStepProgress(runningVisibleStep, stepEvents) / 100
+  }, [runningVisibleStep, stepEvents])
+  const progress = visibleDoneCount / VISIBLE_STEPS.length
+  const overallPct = Math.round(((visibleDoneCount + runningFraction) / VISIBLE_STEPS.length) * 100)
+  const remainingMin = useMemo(() => {
+    return VISIBLE_STEPS.filter((vs) =>
+      !vs.backendSteps.every((bs) => stepEvents[bs]?.status === 'done')
+    ).reduce((sum, vs) => {
+      const runningChildren = vs.backendSteps.filter((bs) => stepEvents[bs]?.status === 'running')
+      if (runningChildren.length > 0) {
+        const remainings = runningChildren.map((bs) => {
+          const pct = stepEvents[bs]?.progress_pct ?? 0
+          const backendDef = PIPELINE.find((s) => s.num === bs)
+          return (backendDef?.eta_min ?? 0) * (1 - pct / 100)
+        })
+        return sum + Math.max(...remainings)
+      }
+      return sum + vs.eta_min
+    }, 0)
+  }, [stepEvents])
 
   const restartFrom = async (stepNum: number) => {
     setRetrying(true)
     try {
       await runStep(id, stepNum, true)
       await mutate()
-      await refresh()  // reflect server-side stale marking on downstream steps
+      await refresh()
       toastBus.emit({ type: 'success', message: lang === 'zh' ? '已重启' : 'Restarted' })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Restart failed') })
@@ -114,10 +158,6 @@ export default function ProgressPage() {
     }
   }
 
-  // "Retry from this step" on a failed run: a single-step rerun would fix the
-  // failed step but leave 9-12 unrun, so the user is stranded with a
-  // half-finished pipeline. A full run skips already-done steps and resumes
-  // from the failed (non-done) step through report generation.
   const retryFromFailed = async () => {
     setRetrying(true)
     try {
@@ -132,10 +172,6 @@ export default function ProgressPage() {
     }
   }
 
-  // Continue running stale downstream steps. Triggered when an earlier
-  // step was re-run alone (e.g. via "Retry from this step" or a manual
-  // step-flow rerun) and 8-12 sit in `stale` — without an explicit
-  // resume the report never finishes.
   const continueDownstream = async () => {
     setRetrying(true)
     try {
@@ -161,21 +197,33 @@ export default function ProgressPage() {
     }
   }
 
+  const onSelectVisible = (displayNum: number) => {
+    setSelectedVisibleStep(displayNum)
+    const vs = VISIBLE_STEPS.find((s) => s.displayNum === displayNum)
+    if (vs && vs.backendSteps.length > 1) {
+      // If a child is currently running or failed, keep it selected; otherwise default to first.
+      const activeChild = vs.backendSteps.find((bs) => {
+        const st = stepEvents[bs]?.status
+        return st === 'running' || st === 'failed'
+      })
+      setSelectedSubStep(activeChild ?? null)
+    } else {
+      setSelectedSubStep(null)
+    }
+  }
+
   if (!project) {
     return <div style={{ display: 'grid', placeItems: 'center', padding: 80 }}><Spinner size={24} /></div>
   }
 
-  const selectedDef = PIPELINE.find((s) => s.num === selectedStep)
-  const selectedEvent = stepEvents[selectedStep]
+  const selectedDef = PIPELINE.find((s) => s.num === effectiveBackendStep)
+  const selectedEvent = stepEvents[effectiveBackendStep]
   const selectedPhase = selectedDef ? PHASES[selectedDef.phase] : null
-  const stepLog = logsByStep[selectedStep]
+  const selectedReportStep = REPORT_STEPS.find((s) => s.num === selectedVisibleStep)
+  const stepLog = logsByStep[effectiveBackendStep]
   const stepPct = Math.round(selectedEvent?.progress_pct ?? 0)
   const isRunning = project.pipeline_status === 'running'
 
-  // Elapsed seconds:
-  //   running → live: (now - current_run_started_at)
-  //   done/idle → cumulative pipeline duration from audit JSON sum
-  //   neither → 0 (placeholder)
   let elapsed: number
   if (isRunning && project.current_run_started_at) {
     const t0 = new Date(project.current_run_started_at).getTime()
@@ -185,9 +233,7 @@ export default function ProgressPage() {
   } else {
     elapsed = 0
   }
-  // Stale steps left over from a single-step rerun. Surface a "Continue
-  // downstream" CTA so the user doesn't end up with a half-finished pipeline
-  // wondering why /result is missing sections.
+
   const staleSteps = project.step_cache.filter((c) => c.stale || c.status === 'stale')
   const staleCount = staleSteps.length
   const firstStaleStep = staleSteps[0]?.step ?? null
@@ -195,7 +241,6 @@ export default function ProgressPage() {
 
   return (
     <div className={styles.page}>
-      {/* ── Header ── */}
       <header className={styles.head}>
         <div className={styles.headLeft}>
           <button className={styles.backLink} onClick={() => router.push('/bench')}>
@@ -205,7 +250,7 @@ export default function ProgressPage() {
             <Pill tone={STATUS_TONE[project.display_status] ?? 'neutral'} soft dot>
               {t(`status.${project.display_status}`)}
             </Pill>
-            <span className={styles.mono}>{doneCount}/{PIPELINE.length} {lang === 'zh' ? '步' : 'steps'}</span>
+            <span className={styles.mono}>{visibleDoneCount}/{VISIBLE_STEPS.length} {lang === 'zh' ? '步' : 'steps'}</span>
           </div>
           <h1 className={styles.title}>{project.name}</h1>
           <div className={styles.metaLine}>
@@ -253,7 +298,6 @@ export default function ProgressPage() {
         </div>
       </header>
 
-      {/* ── Stale downstream hint ── */}
       {hasStaleDownstream && firstStaleStep !== null && (
         <div className={styles.reviewBanner} style={{ borderLeftColor: 'var(--stain-amber)' }}>
           <div className={styles.reviewIcon}>⏸</div>
@@ -272,7 +316,6 @@ export default function ProgressPage() {
         </div>
       )}
 
-      {/* ── Awaiting-review hint ── */}
       {project.display_status === 'awaiting_review' && (
         <div className={styles.reviewBanner}>
           <div className={styles.reviewIcon}>🔬</div>
@@ -282,14 +325,13 @@ export default function ProgressPage() {
             </div>
             <div className={styles.reviewBody}>
               {lang === 'zh'
-                ? 'Step 6 已生成自动细胞类型注释。继续 Step 7-12 之前需在「注释审核」中确认 / 修正 cluster 标签 — 在低质量注释上跑亚群分析和富集是无意义的。'
-                : 'Step 6 produced auto-annotations. Please confirm/correct cluster labels in Annotation Review before running Step 7-12 — subtype and enrichment analyses on noisy labels are uninformative.'}
+                ? `Step 6 已生成自动细胞类型注释。继续 Step 7-${VISIBLE_STEPS[VISIBLE_STEPS.length - 1].displayNum} 之前需在「注释审核」中确认 / 修正 cluster 标签 — 在低质量注释上跑亚群分析和富集是无意义的。`
+                : `Step 6 produced auto-annotations. Please confirm/correct cluster labels in Annotation Review before running Step 7-${VISIBLE_STEPS[VISIBLE_STEPS.length - 1].displayNum} — subtype and enrichment analyses on noisy labels are uninformative.`}
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Failure recovery ── */}
       {failedEvent && (
         <FailureCard
           step={failedEvent.step}
@@ -300,9 +342,7 @@ export default function ProgressPage() {
         />
       )}
 
-      {/* ── Center stage: specimen + step detail ── */}
       <div className={styles.stage}>
-        {/* Left: live specimen */}
         <section className={styles.card} style={{ padding: 0, overflow: 'hidden' }}>
           <div className={styles.cardHead}>
             <span className={styles.eyebrow}>{lang === 'zh' ? '中间预览' : 'Live preview'}</span>
@@ -319,17 +359,20 @@ export default function ProgressPage() {
             <FloatingAnnot style={{ bottom: '14%', right: '28%' }} label="LSEC" color="magenta" />
           </div>
           <div className={styles.metricsRow}>
-            <BigMetric value={`${doneCount}/${PIPELINE.length}`} label={lang === 'zh' ? '步骤' : 'Steps'} accent="coral" />
+            <BigMetric value={`${visibleDoneCount}/${VISIBLE_STEPS.length}`} label={lang === 'zh' ? '步骤' : 'Steps'} accent="coral" />
             <BigMetric value={`${overallPct}%`} label={lang === 'zh' ? '整体进度' : 'Overall'} />
             <BigMetric value={fmtElapsed(elapsed)} label={t('run.elapsed')} />
             <BigMetric value={connected ? 'live' : 'offline'} label={lang === 'zh' ? '连接' : 'Stream'} last />
           </div>
         </section>
 
-        {/* Right: current step detail */}
         <section className={styles.card} style={{ padding: 0, display: 'flex', flexDirection: 'column' }}>
           <div className={styles.cardHead}>
-            <span className={styles.eyebrow}>{lang === 'zh' ? `第 ${selectedStep} 步` : `Step ${selectedStep}`}</span>
+            <span className={styles.eyebrow}>
+              {isGroup && selectedSubStep
+                ? `${lang === 'zh' ? '第' : 'Step'} ${String(selectedVisibleStep).padStart(2, '0')}.${visibleStep.backendSteps.indexOf(selectedSubStep) + 1}`
+                : `${lang === 'zh' ? '第' : 'Step'} ${String(selectedVisibleStep).padStart(2, '0')}`}
+            </span>
             <span style={{ flex: 1 }} />
             <span className={styles.stepPct}>{stepPct}%</span>
           </div>
@@ -352,9 +395,7 @@ export default function ProgressPage() {
                     <span>{selectedDef.tool}</span>
                     <span>
                       {(() => {
-                        // Real duration for this step from step_cache audit times,
-                        // falling back to the mock ETA when nothing has run yet.
-                        const sc = project.step_cache.find((c) => c.step === selectedStep)
+                        const sc = project.step_cache.find((c) => c.step === effectiveBackendStep)
                         if (sc?.last_started_at && sc?.last_finished_at) {
                           const dur = (new Date(sc.last_finished_at).getTime() - new Date(sc.last_started_at).getTime()) / 1000
                           return `${fmtElapsed(dur)} · ETA ${selectedDef.eta_min}min`
@@ -384,13 +425,59 @@ export default function ProgressPage() {
                   </div>
                 </div>
 
+                {isGroup && !selectedSubStep && (
+                  <div className={styles.subSteps}>
+                    <div className={styles.eyebrow} style={{ marginBottom: 10 }}>
+                      {lang === 'zh' ? '子分析' : 'Sub-analyses'}
+                    </div>
+                    <ol className={styles.subStepList}>
+                      {visibleStep.backendSteps.map((bs, i) => {
+                        const def = PIPELINE.find((s) => s.num === bs)!
+                        const ev = stepEvents[bs]
+                        const status: Status = (ev?.status as Status) ?? 'pending'
+                        return (
+                          <li key={bs} className={styles.subStepItem}>
+                            <button
+                              type="button"
+                              className={styles.subStepButton}
+                              onClick={() => setSelectedSubStep(bs)}
+                            >
+                              <span className={styles.subStepNum}>
+                                {String(selectedVisibleStep).padStart(2, '0')}.{i + 1}
+                              </span>
+                              <span>{def.name[lang]}</span>
+                              <span className={styles.subStepStatus}>
+                                {status === 'running'
+                                  ? `${Math.round(ev?.progress_pct ?? 0)}%`
+                                  : t(`status.${status}`)}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  </div>
+                )}
+
+                {selectedReportStep?.subSections && selectedReportStep.subSections.length > 0 && !isGroup && (
+                  <div className={styles.subSteps}>
+                    <div className={styles.eyebrow} style={{ marginBottom: 10 }}>
+                      {lang === 'zh' ? '子步骤' : 'Sub-steps'}
+                    </div>
+                    <ol className={styles.subStepList}>
+                      {selectedReportStep.subSections.map((sub, i) => (
+                        <li key={sub.id} className={styles.subStepItem}>
+                          <span className={styles.subStepNum}>
+                            {String(selectedVisibleStep).padStart(2, '0')}.{i + 1}
+                          </span>
+                          <span>{t(sub.labelKey)}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
                 {selectedEvent?.status === 'done' && !runningEvent ? (
-                  // Re-run affordance for an already-completed step. Previously
-                  // the retry modal was only reachable from the failure card, so
-                  // a finished project had no way to re-run a step (e.g. to
-                  // re-annotate after a marker change). Downstream steps get
-                  // marked stale on the server; the "Resume stale steps" banner
-                  // then carries the pipeline through to the report.
                   <div className={styles.subTask}>
                     <Button
                       variant="outline"
@@ -420,12 +507,10 @@ export default function ProgressPage() {
         </section>
       </div>
 
-      {/* ── Pipeline track ── */}
       <section className={styles.card}>
-        <PipelineTrack stepEvents={stepEvents} activeStep={selectedStep} onSelect={setSelectedStep} />
+        <PipelineTrack stepEvents={stepEvents} activeStep={selectedVisibleStep} onSelect={onSelectVisible} />
       </section>
 
-      {/* ── Log drawer ── */}
       <section className={styles.card} style={{ padding: 0, overflow: 'hidden' }}>
         <button className={styles.logToggle} onClick={() => setLogOpen((o) => !o)}>
           <span className={styles.eyebrow}>{lang === 'zh' ? '实时日志' : 'Live log'}</span>
@@ -436,23 +521,21 @@ export default function ProgressPage() {
         </button>
         {logOpen && (
           <div style={{ padding: '0 var(--s-5) var(--s-5)' }}>
-            <LogDrawer step={selectedStep} lines={stepLog?.lines ?? []} droppedFromHead={stepLog?.droppedFromHead ?? 0} />
+            <LogDrawer step={effectiveBackendStep} lines={stepLog?.lines ?? []} droppedFromHead={stepLog?.droppedFromHead ?? 0} />
           </div>
         )}
       </section>
 
-      {/* ── Notify chips ── */}
       <div className={styles.chipRow}>
         <ToggleChip icon={<Bell size={13} />} label={lang === 'zh' ? '完成后通知我' : 'Notify when done'} />
         <ToggleChip icon={<Globe size={13} />} label={lang === 'zh' ? '后台运行' : 'Run in background'} />
       </div>
 
-      {/* ── Edit-step retry modal ── */}
       {editOpen && selectedDef && (
         <EditStepRetryModal
-          step={failedEvent?.step ?? selectedStep}
+          step={failedEvent?.step ?? effectiveBackendStep}
           onClose={() => setEditOpen(false)}
-          onRetry={() => { setEditOpen(false); void restartFrom(failedEvent?.step ?? selectedStep) }}
+          onRetry={() => { setEditOpen(false); void restartFrom(failedEvent?.step ?? effectiveBackendStep) }}
           lang={lang}
         />
       )}
@@ -460,7 +543,6 @@ export default function ProgressPage() {
   )
 }
 
-// ── Floating annotation pill (decorative) ──
 function FloatingAnnot({ label, color, style }: { label: string; color: string; style: React.CSSProperties }) {
   return (
     <div className={styles.floatAnnot} style={{ color: `var(--stain-${color})`, ...style }}>
