@@ -6,14 +6,20 @@ Run creation is in api/runs.py.
 import os
 from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
 from beanie import PydanticObjectId
 
 from models.project import Project, STEP_PARAM_SCHEMA, STEP_DEFAULT_PARAMS, FileRef
 from models.run import PipelineRun
 from models.user import User
+from schemas.steps import (
+    ParamsIn,
+    StepOut,
+    StepListOut,
+    StepLogOut,
+    StepParamRecommendOut,
+)
 from services.jwt_service import get_current_user
 from config import settings
 
@@ -51,8 +57,16 @@ def _cache_out(c) -> dict:
 
 # ── List / get steps (from step_cache + step_params) ─────────────────────────
 
-@router.get("/{project_id}/steps")
-async def list_steps(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/steps",
+    summary="列出所有步骤状态",
+    response_description="12 个步骤的状态与参数",
+    response_model=StepListOut,
+)
+async def list_steps(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     proj = await _get_proj(project_id, user)
     if not proj.step_cache:
         proj.init_step_cache()
@@ -65,8 +79,17 @@ async def list_steps(project_id: str, user: User = Depends(get_current_user)):
     return {"steps": result}
 
 
-@router.get("/{project_id}/steps/{step_num}")
-async def get_step(project_id: str, step_num: int, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/steps/{step_num}",
+    summary="获取单个步骤状态",
+    response_description="指定步骤的状态与参数",
+    response_model=StepOut,
+)
+async def get_step(
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
+    user: User = Depends(get_current_user),
+):
     proj = await _get_proj(project_id, user)
     c = next((c for c in proj.step_cache if c.step == step_num), None)
     if not c:
@@ -78,14 +101,16 @@ async def get_step(project_id: str, step_num: int, user: User = Depends(get_curr
 
 # ── Params CRUD ───────────────────────────────────────────────────────────────
 
-class ParamsIn(BaseModel):
-    params: dict
-
-
-@router.patch("/{project_id}/steps/{step_num}/params")
+@router.patch(
+    "/{project_id}/steps/{step_num}/params",
+    summary="更新步骤参数",
+    response_description="更新后的步骤状态与参数",
+    response_model=StepOut,
+)
 async def update_step_params(
-    project_id: str, step_num: int,
-    body: ParamsIn,
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
+    body: ParamsIn = Body(description="要更新的步骤参数键值对"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -106,9 +131,15 @@ async def update_step_params(
     return out
 
 
-@router.post("/{project_id}/steps/{step_num}/reset-params")
+@router.post(
+    "/{project_id}/steps/{step_num}/reset-params",
+    summary="重置步骤参数为默认值",
+    response_description="重置后的步骤状态与参数",
+    response_model=StepOut,
+)
 async def reset_step_params(
-    project_id: str, step_num: int,
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -127,12 +158,18 @@ async def reset_step_params(
 
 # ── Log serving ───────────────────────────────────────────────────────────────
 
-@router.get("/{project_id}/steps/{step_num}/log")
+@router.get(
+    "/{project_id}/steps/{step_num}/log",
+    summary="获取步骤日志",
+    response_description="日志文本及偏移量信息",
+    response_model=StepLogOut,
+)
 async def get_step_log(
-    project_id: str, step_num: int,
-    from_offset: int = 0,
-    tail: int = 0,
-    download: bool = False,
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
+    from_offset: int = Query(default=0, description="从该字节偏移量开始读取"),
+    tail: int = Query(default=0, description="只返回最后 N 字节；大于 0 时忽略 from_offset"),
+    download: bool = Query(default=False, description="是否作为文件下载"),
     user: User = Depends(get_current_user),
 ):
     await _get_proj(project_id, user)
@@ -175,9 +212,16 @@ async def get_step_log(
 
 # ── File serving ──────────────────────────────────────────────────────────────
 
-@router.get("/{project_id}/steps/{step_num}/files/{file_key:path}")
+@router.get(
+    "/{project_id}/steps/{step_num}/files/{file_key:path}",
+    summary="下载步骤输出文件",
+    response_description="步骤关联的文件内容",
+    response_class=FileResponse,
+)
 async def download_step_file(
-    project_id: str, step_num: int, file_key: str,
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
+    file_key: str = Path(description="文件在存储中的 key"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -215,9 +259,15 @@ async def download_step_file(
 
 # ── Param recommendations ─────────────────────────────────────────────────────
 
-@router.get("/{project_id}/steps/{step_num}/recommend")
+@router.get(
+    "/{project_id}/steps/{step_num}/recommend",
+    summary="获取步骤参数推荐值",
+    response_description="基于解析统计的推荐参数",
+    response_model=StepParamRecommendOut,
+)
 async def recommend_params(
-    project_id: str, step_num: int,
+    project_id: str = Path(description="项目 ID"),
+    step_num: int = Path(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
     import json as _json
