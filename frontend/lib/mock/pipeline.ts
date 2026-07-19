@@ -141,7 +141,7 @@ export const PIPELINE: Step[] = [
       tips: { zh: '深度差异大时优选 SCTransform。', en: 'Prefer SCTransform when depth varies a lot.' },
     },
     params: [
-      { id: 'method', type: 'select', label: { zh: '标准化方法', en: 'Method' }, default: 'SCTransform',
+      { id: 'method', type: 'select', label: { zh: '标准化方法', en: 'Method' }, default: 'LogNormalize',
         options: [
           { value: 'SCTransform', label: { zh: 'SCTransform (推荐)', en: 'SCTransform (recommended)' } },
           { value: 'LogNormalize', label: { zh: 'LogNormalize', en: 'LogNormalize' } },
