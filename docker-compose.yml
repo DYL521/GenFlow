@@ -135,6 +135,7 @@ services:
         # host so big runs have headroom. `reservations` keeps a floor.
         limits:
           cpus: "14"
+          memory: 48G
         reservations:
           memory: 8G
 
