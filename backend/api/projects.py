@@ -6,7 +6,7 @@ import zipfile
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
 from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List, Optional
@@ -17,6 +17,24 @@ from models.project import (
 )
 from models.run import PipelineRun
 from models.user import User
+from schemas.project import (
+    GroupingConfigIn,
+    ProjectIn,
+    ProjectOut,
+    GroupingOut,
+    SampleDeleteOut,
+    ConfirmAnnotationIn,
+    AnnotationConfirmOut,
+    MarkersIn,
+    MarkersOut,
+    MarkersResetOut,
+    AnnotationWarningsOut,
+    AnnotationClustersOut,
+    TablePreviewOut,
+    AssetsOut,
+    ResultZipIn,
+    ProjectSummaryOut,
+)
 from services.jwt_service import get_current_user
 from config import settings
 
@@ -123,13 +141,16 @@ async def _proj_out(proj: Project) -> dict:
 
 # ── CRUD ─────────────────────────────────────────────────────────────────────
 
-class ProjectIn(BaseModel):
-    name: str
-    description: str = ""
-
-
-@router.post("")
-async def create_project(body: ProjectIn, user: User = Depends(get_current_user)):
+@router.post(
+    "",
+    summary="创建项目",
+    response_description="创建成功后的项目详情",
+    response_model=ProjectOut,
+)
+async def create_project(
+    body: ProjectIn,
+    user: User = Depends(get_current_user),
+):
     now = datetime.now(timezone.utc)
     proj = Project(
         user_id=user.id,
@@ -143,22 +164,40 @@ async def create_project(body: ProjectIn, user: User = Depends(get_current_user)
     return await _proj_out(proj)
 
 
-@router.get("")
+@router.get(
+    "",
+    summary="列出当前用户的所有项目",
+    response_description="项目列表",
+    response_model=List[ProjectOut],
+)
 async def list_projects(user: User = Depends(get_current_user)):
     projects = await Project.find(Project.user_id == user.id).to_list()
     return [await _proj_out(p) for p in projects]
 
 
-@router.get("/{project_id}")
-async def get_project(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}",
+    summary="获取项目详情",
+    response_description="项目详情",
+    response_model=ProjectOut,
+)
+async def get_project(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     proj = await _get_proj(project_id, user)
     return await _proj_out(proj)
 
 
-@router.patch("/{project_id}/grouping")
+@router.patch(
+    "/{project_id}/grouping",
+    summary="更新样本分组配置",
+    response_description="更新后的分组配置",
+    response_model=GroupingOut,
+)
 async def update_grouping(
-    project_id: str,
-    body: GroupingConfig,
+    project_id: str = Path(description="项目 ID"),
+    body: GroupingConfigIn = Body(description="样本分组配置"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -184,7 +223,12 @@ async def update_grouping(
             if s.oss_prefix:
                 existing_prefix[s.sample_id] = s.oss_prefix
 
-    proj.grouping = body
+    proj.grouping = GroupingConfig(
+        groups=[GroupDef(**g.model_dump()) for g in body.groups],
+        samples=[SampleMeta(**s.model_dump()) for s in body.samples],
+        control_group=body.control_group,
+        disease_group=body.disease_group,
+    )
     for s in proj.grouping.samples:
         if not s.oss_prefix and s.sample_id in existing_prefix:
             s.oss_prefix = existing_prefix[s.sample_id]
@@ -196,11 +240,16 @@ async def update_grouping(
 
 # ── Sample management ─────────────────────────────────────────────────────────
 
-@router.delete("/{project_id}/samples/{sample_id}")
+@router.delete(
+    "/{project_id}/samples/{sample_id}",
+    summary="删除样本及其上传文件",
+    response_description="删除结果",
+    response_model=SampleDeleteOut,
+)
 async def delete_sample(
-    project_id: str,
-    sample_id: str,
-    reset_steps: bool = False,
+    project_id: str = Path(description="项目 ID"),
+    sample_id: str = Path(description="样本 ID"),
+    reset_steps: bool = Query(default=False, description="删除后是否重置所有步骤状态"),
     user: User = Depends(get_current_user),
 ):
     import shutil
@@ -239,8 +288,13 @@ async def delete_sample(
 
 # ── Report endpoints ─────────────────────────────────────────────────────────
 
-@router.get("/{project_id}/report", response_class=HTMLResponse)
-async def get_report(project_id: str):
+@router.get(
+    "/{project_id}/report",
+    summary="查看 HTML 报告",
+    response_description="渲染后的 HTML 报告",
+    response_class=HTMLResponse,
+)
+async def get_report(project_id: str = Path(description="项目 ID")):
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
         raise HTTPException(404, "Project not found")
@@ -256,8 +310,13 @@ async def get_report(project_id: str):
     raise HTTPException(501, "OSS report serving not implemented")
 
 
-@router.get("/{project_id}/report.pdf")
-async def get_report_pdf(project_id: str):
+@router.get(
+    "/{project_id}/report.pdf",
+    summary="下载 PDF 报告",
+    response_description="PDF 文件",
+    response_class=FileResponse,
+)
+async def get_report_pdf(project_id: str = Path(description="项目 ID")):
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
         raise HTTPException(404, "Project not found")
@@ -272,8 +331,13 @@ async def get_report_pdf(project_id: str):
     raise HTTPException(501, "OSS PDF serving not implemented")
 
 
-@router.get("/{project_id}/report.zip")
-async def get_report_zip(project_id: str):
+@router.get(
+    "/{project_id}/report.zip",
+    summary="下载报告 zip 包",
+    response_description="包含完整报告目录的 zip 文件",
+    response_class=StreamingResponse,
+)
+async def get_report_zip(project_id: str = Path(description="项目 ID")):
     """Return the whole rendered report directory as a zip archive."""
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
@@ -297,12 +361,6 @@ async def get_report_zip(project_id: str):
             headers={"Content-Disposition": f"attachment; filename={fname}"},
         )
     raise HTTPException(501, "OSS report zip serving not implemented")
-
-
-class ResultZipIn(BaseModel):
-    report_config: dict = {}
-    report_title: Optional[str] = None
-    report_html: Optional[str] = None
 
 
 def _inline_report_css(html: str) -> str:
@@ -397,14 +455,31 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     )
 
 
-@router.get("/{project_id}/result.zip")
-async def get_result_zip(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/result.zip",
+    summary="下载结果资源 zip 包",
+    response_description="包含图表、表格、结果文件的 zip",
+    response_class=StreamingResponse,
+)
+async def get_result_zip(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Package the assets that power the unified /result page."""
     return await _build_result_zip(project_id, user)
 
 
-@router.post("/{project_id}/result.zip")
-async def post_result_zip(project_id: str, body: ResultZipIn, user: User = Depends(get_current_user)):
+@router.post(
+    "/{project_id}/result.zip",
+    summary="下载带前端报告配置的结果资源 zip 包",
+    response_description="包含前端报告配置的结果 zip",
+    response_class=StreamingResponse,
+)
+async def post_result_zip(
+    project_id: str = Path(description="项目 ID"),
+    body: ResultZipIn = Body(description="报告配置与 HTML"),
+    user: User = Depends(get_current_user),
+):
     """Package result assets plus the current browser-side report settings."""
     return await _build_result_zip(project_id, user, {
         "report_title": body.report_title,
@@ -413,14 +488,15 @@ async def post_result_zip(project_id: str, body: ResultZipIn, user: User = Depen
     })
 
 
-class ConfirmAnnotationIn(BaseModel):
-    overrides: List[dict] = []
-
-
-@router.post("/{project_id}/annotation/confirm")
+@router.post(
+    "/{project_id}/annotation/confirm",
+    summary="确认自动注释结果",
+    response_description="确认结果及覆盖操作数量",
+    response_model=AnnotationConfirmOut,
+)
 async def confirm_annotation(
-    project_id: str,
-    body: Optional[ConfirmAnnotationIn] = None,
+    project_id: str = Path(description="项目 ID"),
+    body: Optional[ConfirmAnnotationIn] = Body(default=None, description="注释覆盖操作，可选"),
     user: User = Depends(get_current_user),
 ):
     """User signed off on auto-annotation — flip the gate so pipeline_flow
@@ -442,8 +518,16 @@ async def confirm_annotation(
     }
 
 
-@router.get("/{project_id}/summary")
-async def get_project_summary(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/summary",
+    summary="获取项目结果摘要",
+    response_description="项目 headline 指标汇总",
+    response_model=ProjectSummaryOut,
+)
+async def get_project_summary(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Aggregate the few headline numbers the Result page needs (cells, clusters,
     cell types, retention, duration) from on-disk audit JSONs so the page
     doesn't have to keep using mock fixtures. Returns null fields when a
@@ -563,8 +647,16 @@ async def get_project_summary(project_id: str, user: User = Depends(get_current_
     }
 
 
-@router.get("/{project_id}/annotation/warnings")
-async def get_annotation_warnings(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/annotation/warnings",
+    summary="获取注释审核警告",
+    response_description="Step-6 自检警告信息",
+    response_model=AnnotationWarningsOut,
+)
+async def get_annotation_warnings(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Surface step-6 sanity-check warnings (FACS purity, Unknown%) for the
     AnnotationReview banner. Empty {} when no warnings emitted."""
     await _get_proj(project_id, user)
@@ -581,8 +673,16 @@ async def get_annotation_warnings(project_id: str, user: User = Depends(get_curr
         return {}
 
 
-@router.get("/{project_id}/annotation/clusters")
-async def get_annotation_clusters(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/annotation/clusters",
+    summary="获取每簇注释摘要",
+    response_description="用于注释审核页面的簇注释数据",
+    response_model=AnnotationClustersOut,
+)
+async def get_annotation_clusters(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Serve per-cluster annotation summary written by step 6 (06_cluster_summary.json).
 
     Powers the AnnotationReview UI — frontend uses this to show real
@@ -609,10 +709,6 @@ async def get_annotation_clusters(project_id: str, user: User = Depends(get_curr
 # ── Cell-type marker library (step 6 config) ──────────────────────────────────
 
 _GENE_RE = re.compile(r'^[A-Za-z0-9][\w.\-]*$')
-
-
-class MarkersIn(BaseModel):
-    markers: dict[str, List[str]]
 
 
 def _clean_markers(raw: dict) -> dict[str, List[str]]:
@@ -652,8 +748,16 @@ def _mark_step6_stale(proj: Project) -> None:
             c.stale = True
 
 
-@router.get("/{project_id}/annotation/markers")
-async def get_annotation_markers(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/annotation/markers",
+    summary="获取当前 marker 库",
+    response_description="生效的 marker 库、是否自定义、内置默认库",
+    response_model=MarkersOut,
+)
+async def get_annotation_markers(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Return the effective step-6 marker library for this project plus the
     builtin default (so the editor can offer a Reset)."""
     proj = await _get_proj(project_id, user)
@@ -665,10 +769,15 @@ async def get_annotation_markers(project_id: str, user: User = Depends(get_curre
     }
 
 
-@router.put("/{project_id}/annotation/markers")
+@router.put(
+    "/{project_id}/annotation/markers",
+    summary="更新自定义 marker 库",
+    response_description="保存后的自定义 marker 库",
+    response_model=MarkersOut,
+)
 async def update_annotation_markers(
-    project_id: str,
-    body: MarkersIn,
+    project_id: str = Path(description="项目 ID"),
+    body: MarkersIn = Body(description="细胞类型到 marker 基因列表的映射"),
     user: User = Depends(get_current_user),
 ):
     """Persist a custom marker library on step_params.6.custom_markers. Rejected
@@ -686,8 +795,16 @@ async def update_annotation_markers(
     return {"markers": cleaned, "is_custom": True, "n_types": len(cleaned)}
 
 
-@router.delete("/{project_id}/annotation/markers")
-async def reset_annotation_markers(project_id: str, user: User = Depends(get_current_user)):
+@router.delete(
+    "/{project_id}/annotation/markers",
+    summary="重置为内置 marker 库",
+    response_description="恢复后的内置默认 marker 库",
+    response_model=MarkersResetOut,
+)
+async def reset_annotation_markers(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Drop the custom marker library and revert to the builtin default."""
     proj = await _get_proj(project_id, user)
     if await _active_run(project_id):
@@ -701,8 +818,16 @@ async def reset_annotation_markers(project_id: str, user: User = Depends(get_cur
     return {"markers": DEFAULT_CELLTYPE_MARKERS, "is_custom": False}
 
 
-@router.get("/{project_id}/figures/{filename}")
-async def get_figure(project_id: str, filename: str):
+@router.get(
+    "/{project_id}/figures/{filename}",
+    summary="下载图片文件",
+    response_description="PNG 等图片文件",
+    response_class=FileResponse,
+)
+async def get_figure(
+    project_id: str = Path(description="项目 ID"),
+    filename: str = Path(description="图片文件名"),
+):
     if not _SAFE_FILENAME.match(filename):
         raise HTTPException(400, "Invalid filename")
     proj = await Project.get(PydanticObjectId(project_id))
@@ -719,13 +844,18 @@ async def get_figure(project_id: str, filename: str):
     raise HTTPException(501, "OSS figure serving not implemented")
 
 
-@router.get("/{project_id}/tables/{filename}")
+@router.get(
+    "/{project_id}/tables/{filename}",
+    summary="预览 CSV 表格",
+    response_description="CSV 文件的 JSON 预览",
+    response_model=TablePreviewOut,
+)
 async def get_project_table(
-    project_id: str,
-    filename: str,
-    limit: int = 80,
-    offset: int = 0,
-    q: str = "",
+    project_id: str = Path(description="项目 ID"),
+    filename: str = Path(description="CSV 文件名"),
+    limit: int = Query(default=80, description="每页行数，范围 1-300"),
+    offset: int = Query(default=0, description="分页偏移量"),
+    q: str = Query(default="", description="行内搜索关键字"),
     user: User = Depends(get_current_user),
 ):
     """Serve generated CSV outputs as a small JSON preview for the Result page."""
@@ -771,8 +901,16 @@ async def get_project_table(
     }
 
 
-@router.get("/{project_id}/assets")
-async def get_project_assets(project_id: str, user: User = Depends(get_current_user)):
+@router.get(
+    "/{project_id}/assets",
+    summary="列出结果资源文件",
+    response_description="项目的图片与表格文件名列表",
+    response_model=AssetsOut,
+)
+async def get_project_assets(
+    project_id: str = Path(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """List generated figures and CSV tables for the unified Result page."""
     await _get_proj(project_id, user)
     if not (settings.local_storage_root and not settings.oss_access_key_id):
