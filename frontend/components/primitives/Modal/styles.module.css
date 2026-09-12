@@ -68,3 +68,12 @@
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media(max-width: 600px) {
+  .overlay { padding: 10px; }
+  .modal { max-height: calc(100dvh - 20px); border-radius: 10px; }
+  .header { padding: 14px; gap: 10px; align-items: flex-start; }
+  .title { min-width: 0; font-family: var(--ff-sans); font-size: 16px; overflow-wrap: anywhere; }
+  .close { flex-shrink: 0; }
+  .body { padding: 14px; min-height: 0; }
+  .footer { padding: 12px 14px; flex-wrap: wrap; }
+}

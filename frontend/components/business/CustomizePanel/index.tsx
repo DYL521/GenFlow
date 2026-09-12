@@ -50,7 +50,7 @@ export const DEFAULT_REPORT_CONFIG: ReportConfig = {
   reportTitle: '',
   reportSubtitle: '',
   theme: 'inherit',
-  font: 'editorial',
+  font: 'modern',
   density: 'normal',
   accent: 'jade',
   figureScale: 'normal',

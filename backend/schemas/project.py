@@ -129,7 +129,7 @@ class ProjectSummaryOut(BaseModel):
     retained_pct: Optional[float] = Field(default=None, description="质控保留比例（%）")
     clusters: Optional[int] = Field(default=None, description="聚类数")
     cell_types: Optional[int] = Field(default=None, description="注释到的细胞类型数")
-    top_types: List[dict] = Field(default=[], description="占比最高的细胞类型")
+    top_types: List[str] = Field(default_factory=list, description="占比最高的细胞类型名称，与注释审计文件一致")
     duration_sec: Optional[float] = Field(default=None, description="流水线总耗时（秒）")
     duration_human: str = Field(description="人类可读的总耗时")
     step_timings: List[dict] = Field(default=[], description="每步耗时明细")

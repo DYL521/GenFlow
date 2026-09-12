@@ -205,3 +205,26 @@ test('workspace filters all states, trims search, sorts without changing server 
   assert.equal(selectProjects(projects, 'all', '', 'name')[0].id, 'a')
   assert.equal(projects[0].id, 'a')
 })
+
+test('chart spec: volcano buckets by threshold and labels flow to axes', () => {
+  const load = loader()
+  const { volcanoSpec, specToEChartsOption } = load('lib/chart-spec.ts')
+  const rows = [
+    { avg_log2FC: 2, p_val_adj: 0.001 },    // Up (sig + |fc|>=1)
+    { avg_log2FC: -2, p_val_adj: 0.001 },   // Down
+    { avg_log2FC: 0.1, p_val_adj: 0.001 },  // NS (fc too small)
+    { avg_log2FC: 3, p_val_adj: 0.5 },      // NS (not significant)
+  ]
+  const spec = volcanoSpec({ options: { lfc: 1, p: 0.05 }, labels: { xTitle: 'X!', yTitle: 'Y!' } })
+  const opt = specToEChartsOption(spec, rows)
+  const byName = Object.fromEntries(opt.series.map(s => [s.name, s.data.length]))
+  assert.equal(byName.Up, 1)
+  assert.equal(byName.Down, 1)
+  assert.equal(byName.NS, 2)
+  // relabeling flows through to the rendered axes
+  assert.equal(opt.xAxis.name, 'X!')
+  assert.equal(opt.yAxis.name, 'Y!')
+  // raising the cutoff reclassifies the |fc|=2 points as NS
+  const strict = specToEChartsOption(volcanoSpec({ options: { lfc: 2.5, p: 0.05 } }), rows)
+  assert.equal(Object.fromEntries(strict.series.map(s => [s.name, s.data.length])).NS, 4)
+})

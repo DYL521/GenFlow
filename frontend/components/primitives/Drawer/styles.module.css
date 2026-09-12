@@ -50,3 +50,8 @@
 @keyframes slideLeft { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes slideUp { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@media(max-width: 600px) {
+  .header { padding: 16px; }
+  .title { font-family: var(--ff-sans); font-size: 17px; }
+  .body { padding: 16px; min-height: 0; }
+}
