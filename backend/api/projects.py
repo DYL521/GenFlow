@@ -38,6 +38,7 @@ from schemas.project import (
 )
 from services.jwt_service import get_current_user
 from config import settings
+from services.report_snapshot import write_snapshot_tables, safe_archive_file
 
 _SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
 _LINK_TAG_RE = re.compile(r'<link\b[^>]*>', re.IGNORECASE)
@@ -125,6 +126,11 @@ async def _proj_out(proj: Project) -> dict:
         "step_cache": [
             {
                 **c.model_dump(),
+                # Per-step resolved params (defaults + user overrides). Without
+                # this the /new page can't restore a saved config on a device
+                # that has no localStorage draft — fromBackendStepParams reads
+                # step_cache[*].params, which the frontend type already expects.
+                "params": proj.get_step_params(c.step),
                 "last_started_at": _aware_iso(c.last_started_at),
                 "last_finished_at": _aware_iso(c.last_finished_at),
             }
@@ -188,6 +194,99 @@ async def get_project(
 ):
     proj = await _get_proj(project_id, user)
     return await _proj_out(proj)
+
+
+@router.delete(
+    "/{project_id}",
+    summary="删除项目",
+    response_description="删除结果",
+)
+async def delete_project(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    """Hard-delete a project: its runs, its local storage tree, and the document.
+
+    Blocked while a run is active so we never yank storage out from under a
+    running pipeline. Local storage for a project is fully contained under
+    `<root>/projects/<id>/` (inputs + results), so one rmtree cleans everything;
+    OSS objects are left untouched (no bulk-delete wired) — the DB record and
+    local files are the parts that accumulate on the workbench.
+    """
+    import shutil
+    proj = await _get_proj(project_id, user)
+    if await _active_run(project_id):
+        raise HTTPException(400, "分析正在运行中，请等待完成或终止后再删除项目")
+
+    if settings.local_storage_root:
+        sr = Path(settings.local_storage_root).resolve()
+        target = (sr / "projects" / project_id).resolve()
+        # Path-safety: never rmtree outside the storage root (mirrors the
+        # figure/table serving guards elsewhere in this module).
+        if str(target).startswith(str(sr) + "/") and target.exists():
+            shutil.rmtree(str(target), ignore_errors=True)
+
+    await PipelineRun.find(PipelineRun.project_id == PydanticObjectId(project_id)).delete()
+    await proj.delete()
+    return {"status": "deleted", "id": project_id}
+
+
+# ── Per-page UI drafts (cross-device continuation of unsaved work) ─────────────
+
+_DRAFT_KEYS = {"annotation", "markers"}
+_MAX_DRAFT_BYTES = 512 * 1024
+
+
+def _check_draft_key(key: str) -> None:
+    if key not in _DRAFT_KEYS:
+        raise HTTPException(404, "Unknown draft key")
+
+
+@router.get("/{project_id}/drafts/{key}", summary="读取页面草稿")
+async def get_draft(
+    project_id: str = PathParam(description="项目 ID"),
+    key: str = PathParam(description="草稿键：annotation | markers"),
+    user: User = Depends(get_current_user),
+):
+    _check_draft_key(key)
+    proj = await _get_proj(project_id, user)
+    return {"key": key, "data": (proj.drafts or {}).get(key)}
+
+
+@router.put("/{project_id}/drafts/{key}", summary="保存页面草稿")
+async def put_draft(
+    project_id: str = PathParam(description="项目 ID"),
+    key: str = PathParam(description="草稿键：annotation | markers"),
+    body: dict = Body(description="草稿内容，形如 {\"data\": <json>}"),
+    user: User = Depends(get_current_user),
+):
+    _check_draft_key(key)
+    await _get_proj(project_id, user)
+    data = body.get("data")
+    if len(json.dumps(data).encode("utf-8")) > _MAX_DRAFT_BYTES:
+        raise HTTPException(413, "Draft too large")
+    # Targeted $set so a draft write never clobbers concurrent edits to other
+    # fields (grouping/params) on the same project document.
+    await Project.get_motor_collection().update_one(
+        {"_id": PydanticObjectId(project_id)},
+        {"$set": {f"drafts.{key}": data}},
+    )
+    return {"status": "ok"}
+
+
+@router.delete("/{project_id}/drafts/{key}", summary="清除页面草稿")
+async def delete_draft(
+    project_id: str = PathParam(description="项目 ID"),
+    key: str = PathParam(description="草稿键：annotation | markers"),
+    user: User = Depends(get_current_user),
+):
+    _check_draft_key(key)
+    await _get_proj(project_id, user)
+    await Project.get_motor_collection().update_one(
+        {"_id": PydanticObjectId(project_id)},
+        {"$unset": {f"drafts.{key}": ""}},
+    )
+    return {"status": "ok"}
 
 
 @router.patch(
@@ -414,13 +513,15 @@ def _inline_report_css(html: str) -> str:
 
 
 async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
-    await _get_proj(project_id, user)
+    proj = await _get_proj(project_id, user)
+    if await _active_run(project_id):
+        raise HTTPException(409, "Analysis is running; export after it finishes")
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         raise HTTPException(501, "OSS result zip serving not implemented")
 
     sr = Path(settings.local_storage_root).resolve()
     base = (sr / "projects" / project_id).resolve()
-    if not str(base).startswith(str(sr)) or not base.exists():
+    if not base.is_relative_to(sr) or not base.exists():
         raise HTTPException(404, "Project files not found")
 
     buf = io.BytesIO()
@@ -431,7 +532,7 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
             if not root.exists() or not str(root).startswith(str(base)):
                 continue
             for f in root.rglob("*"):
-                if not f.is_file():
+                if not safe_archive_file(f, base):
                     continue
                 if dirname == "results" and f.suffix.lower() not in {".json", ".csv"}:
                     continue
@@ -441,11 +542,13 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
         zf.writestr("manifest.json", json.dumps({
             "project_id": project_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "contents": ["figures", "tables", "results/*.json", "results/*.csv"],
+            "project_updated_at": proj.updated_at.isoformat(),
+            "step_cache": [c.model_dump(mode="json") for c in proj.step_cache],
+            "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
             **manifest_extra,
         }, ensure_ascii=False, indent=2))
         if isinstance(html, str) and html.strip():
-            html = _inline_report_css(html)
+            html = write_snapshot_tables(zf, _inline_report_css(html))
             zf.writestr("result-report.html", html)
     buf.seek(0)
     fname = f"GenFlow_result_{project_id[:8]}.zip"

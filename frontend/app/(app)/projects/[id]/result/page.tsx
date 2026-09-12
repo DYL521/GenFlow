@@ -10,6 +10,7 @@ import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type Report
 
 import { useLang, useT } from '@/lib/i18n'
 import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
+import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/mock/results'
 
 // Summary fields remain unavailable until returned by the pipeline.
@@ -265,7 +266,13 @@ export default function ResultPage() {
   const buildReportHtml = async () => {
     const toc = document.querySelector(`.${styles.toc}`)?.cloneNode(true) as HTMLElement | null
     const report = document.querySelector(`.${styles.report}`)?.cloneNode(true) as HTMLElement | null
-    if (!report) return ''
+    if (!report) throw new Error('Report is not ready')
+    report.querySelectorAll<HTMLElement>('[data-export-table]').forEach(section => {
+      const slot = document.createElement('div')
+      slot.dataset.exportTable = section.dataset.exportTable
+      section.replaceWith(slot)
+    })
+    report.querySelectorAll('input, select').forEach(el => el.remove())
     report.querySelectorAll(`.${styles.actions}`).forEach((el) => el.remove())
     const normalizeSrc = (src: string) => {
       const match = src.match(/\/api\/projects\/[^/]+\/figures\/([^?#]+)/)
@@ -281,6 +288,7 @@ export default function ResultPage() {
       Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(async (link) => {
         try {
           const res = await fetch(link.href)
+          if (!res.ok) throw new Error('Stylesheet unavailable')
           const css = await res.text()
           return `<style>/* ${escapeHtml(link.href)} */\n${css}</style>`
         } catch {
@@ -330,7 +338,7 @@ export default function ResultPage() {
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000)
     } catch (e) {
-      window.alert(apiErrorMessage(e, lang === 'zh' ? '打包下载失败' : 'Failed to download bundle'))
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '打包下载失败' : 'Failed to download bundle') })
     } finally {
       setDownloadingBundle(false)
     }
@@ -416,7 +424,7 @@ export default function ResultPage() {
               onClick={downloadResultBundle}
               loading={downloadingBundle}
             >
-              {lang === 'zh' ? '下载当前报告与数据' : 'Download current report & data'}
+              {lang === 'zh' ? '下载离线报告与完整表格' : 'Download offline report & full tables'}
             </Button>
             <Button
               variant="outline"
@@ -1103,7 +1111,7 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
   const canPrev = offset > 0
   const canNext = offset + limit < total
   return (
-    <section ref={ref} className={styles.tableBlock}>
+    <section ref={ref} className={styles.tableBlock} data-export-table={filename}>
       <div className={styles.tableHead}>
         <div>
           <h3>{title}</h3>

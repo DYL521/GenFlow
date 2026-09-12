@@ -89,6 +89,11 @@ class Project(Document):
     #           "new_label": str?, "merge_into": str? }]
     annotation_overrides: List[dict] = Field(default=[], description="注释审核阶段用户提交的覆盖操作列表")
 
+    # Per-page in-progress UI drafts (annotation review edits, marker editor
+    # state), keyed by page name. Lets unsaved work continue on another device;
+    # cleared when the work is committed. Opaque JSON blobs owned by the client.
+    drafts: dict = Field(default={}, description="前端各页面的未提交草稿，按页面名存储，用于跨设备续编")
+
     def init_step_cache(self):
         """Populate step_cache with all 12 steps in pending/ready state."""
         self.step_cache = [

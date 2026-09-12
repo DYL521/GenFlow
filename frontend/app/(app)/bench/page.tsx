@@ -6,11 +6,13 @@ import { Button } from '@/components/primitives/Button'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Tabs } from '@/components/primitives/Tabs'
 import { Spinner } from '@/components/primitives/Spinner'
+import { Modal } from '@/components/primitives/Modal'
 import { AttentionCard } from '@/components/business/AttentionCard'
 import { ProjectCard } from '@/components/business/ProjectCard'
 import { RunningCard } from '@/components/business/RunningCard'
 import { useLang, useT } from '@/lib/i18n'
-import { listProjects, type Project } from '@/lib/api'
+import { toastBus } from '@/lib/toast-bus'
+import { listProjects, deleteProject, apiErrorMessage, type Project } from '@/lib/api'
 import type { AttentionItem } from '@/lib/mock/bench'
 import styles from './styles.module.css'
 
@@ -32,6 +34,24 @@ export default function BenchPage() {
   })
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const confirmDelete = async () => {
+    if (!pendingDelete || deleting) return
+    const target = pendingDelete
+    setDeleting(true)
+    try {
+      await deleteProject(target.id)
+      await mutate((prev) => (prev ?? []).filter((p) => p.id !== target.id), { revalidate: false })
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '项目已删除' : 'Project deleted' })
+      setPendingDelete(null)
+    } catch (e) {
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '删除失败' : 'Delete failed') })
+    } finally {
+      setDeleting(false)
+    }
+  }
   useEffect(() => {
     const sync = () => {
       const value = new URLSearchParams(window.location.search).get('status') as Filter
@@ -162,11 +182,22 @@ export default function BenchPage() {
         ) : (
           <div className={styles.grid}>
             {filtered.map((p) => (
-              <ProjectCard key={p.id} project={p} />
+              <ProjectCard key={p.id} project={p} onRequestDelete={setPendingDelete} />
             ))}
           </div>
         )}
       </section>
+
+      <Modal
+        open={!!pendingDelete}
+        onClose={() => { if (!deleting) setPendingDelete(null) }}
+        title={lang === 'zh' ? '删除项目？' : 'Delete project?'}
+        footer={<Button variant="danger" loading={deleting} onClick={confirmDelete}>{lang === 'zh' ? '确认删除' : 'Delete'}</Button>}
+      >
+        <p>{lang === 'zh'
+          ? `将永久删除「${pendingDelete?.name ?? ''}」及其所有上传数据、运行记录与结果，此操作无法撤销。`
+          : `This permanently removes “${pendingDelete?.name ?? ''}” with all uploaded data, run history, and results. This cannot be undone.`}</p>
+      </Modal>
     </div>
   )
 }

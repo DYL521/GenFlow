@@ -1,7 +1,8 @@
 'use client'
 import Link from 'next/link'
-import { AlertTriangle, Clock, ArrowUpRight } from 'lucide-react'
+import { AlertTriangle, Clock, ArrowUpRight, MoreVertical, Trash2, Workflow } from 'lucide-react'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
+import { DropdownMenu } from '@/components/primitives/DropdownMenu'
 import { useLang, useT } from '@/lib/i18n'
 import type { Project } from '@/lib/api'
 import styles from './styles.module.css'
@@ -41,7 +42,7 @@ export function groupComparison(project: Project) {
   return { a, an: count(a), b, bn: count(b) }
 }
 
-export function ProjectCard({ project }: { project: Project }) {
+export function ProjectCard({ project, onRequestDelete }: { project: Project; onRequestDelete?: (project: Project) => void }) {
   const t = useT()
   const { lang } = useLang()
   const status = project.display_status
@@ -50,12 +51,27 @@ export function ProjectCard({ project }: { project: Project }) {
     : status === 'awaiting_review' ? `/projects/${project.id}/annotation`
     : status === 'idle' ? `/new?project=${project.id}`
     : `/projects/${project.id}/progress`
+  // Completed projects otherwise only reach /result, with no path back to the
+  // pipeline view where single-step re-runs live.
+  const showPipelineLink = status === 'completed' || status === 'failed' || status === 'partial' || status === 'stale'
 
   const updated = new Date(project.updated_at).toLocaleDateString()
   const sampleCount = project.grouping?.samples?.length ?? 0
   const cmp = groupComparison(project)
 
   return (
+    <div className={styles.wrap}>
+    {onRequestDelete && (
+      <div className={styles.menu}>
+        <DropdownMenu
+          trigger={<span className={styles.menuBtn} aria-label={lang === 'zh' ? '项目操作' : 'Project actions'}><MoreVertical size={16} /></span>}
+          items={[
+            ...(showPipelineLink ? [{ key: 'pipeline', label: (<span className={styles.menuItem}><Workflow size={14} /> {lang === 'zh' ? '流程 / 重新运行' : 'Pipeline / re-run'}</span>), onClick: () => { window.location.href = `/projects/${project.id}/progress` } }] : []),
+            { key: 'delete', danger: true, label: (<span className={styles.menuItem}><Trash2 size={14} /> {lang === 'zh' ? '删除项目' : 'Delete project'}</span>), onClick: () => onRequestDelete(project) },
+          ]}
+        />
+      </div>
+    )}
     <Link href={href} className={styles.card}>
       <div className={styles.preview}>
         {status === 'failed' ? (
@@ -105,5 +121,6 @@ export function ProjectCard({ project }: { project: Project }) {
         </div>
       </div>
     </Link>
+    </div>
   )
 }

@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { Activity, ClipboardCheck, FileText, FlaskConical, Menu, Plus } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { ThemeToggle } from '@/components/nav/ThemeToggle'
@@ -10,23 +10,50 @@ import { UserMenu } from '@/components/nav/UserMenu'
 import { useLang } from '@/lib/i18n'
 import styles from './styles.module.css'
 
+// `id` is the logical destination; `href` is where it actually links (Runs and
+// Review are filtered Bench views, not standalone pages — the same href is used
+// on desktop and mobile so the filter is never dropped).
 const ITEMS = [
-  { href: '/bench', key: '实验台', en: 'Bench', icon: FlaskConical },
-  { href: '/new', key: '新建分析', en: 'New analysis', icon: Plus },
-  { href: '/projects', key: '运行中', en: 'Runs', icon: Activity },
-  { href: '/annotation', key: '注释审核', en: 'Review', icon: ClipboardCheck },
-  { href: '/profile', key: '账号', en: 'Account', icon: FileText },
+  { id: 'bench', href: '/bench', key: '实验台', en: 'Bench', icon: FlaskConical },
+  { id: 'new', href: '/new', key: '新建分析', en: 'New analysis', icon: Plus },
+  { id: 'runs', href: '/bench?status=running', key: '运行中', en: 'Runs', icon: Activity },
+  { id: 'review', href: '/bench?status=awaiting_review', key: '注释审核', en: 'Review', icon: ClipboardCheck },
+  { id: 'profile', href: '/profile', key: '账号', en: 'Account', icon: FileText },
 ]
 
 export function TopNav() {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const status = searchParams.get('status')
   const { lang } = useLang()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const isActive = (href: string) => {
-    if (href === '/projects') return pathname.includes('/progress')
-    if (href === '/annotation') return pathname.includes('/annotation')
-    return pathname === href || pathname.startsWith(href + '/')
+  const onBench = pathname === '/bench'
+  const isActive = (id: string) => {
+    switch (id) {
+      case 'runs': return (onBench && status === 'running') || pathname.includes('/progress')
+      case 'review': return (onBench && status === 'awaiting_review') || pathname.includes('/annotation')
+      case 'bench': return onBench && !status
+      default: {
+        const href = ITEMS.find((i) => i.id === id)!.href
+        return pathname === href || pathname.startsWith(href + '/')
+      }
+    }
+  }
+
+  const renderLink = (it: (typeof ITEMS)[number], onClick?: () => void) => {
+    const Icon = it.icon
+    return (
+      <a
+        key={it.id}
+        href={it.href}
+        className={`${styles.link} ${isActive(it.id) ? styles.active : ''}`}
+        onClick={onClick}
+      >
+        <Icon size={14} />
+        <span>{lang === 'zh' ? it.key : it.en}</span>
+      </a>
+    )
   }
 
   return (
@@ -36,20 +63,7 @@ export function TopNav() {
           <Logo size={22} />
         </Link>
         <nav className={styles.links}>
-          {ITEMS.map((it) => {
-            const Icon = it.icon
-            const href = it.href === '/projects' ? '/bench?status=running' : it.href === '/annotation' ? '/bench?status=awaiting_review' : it.href
-            return (
-            <a
-              key={it.href}
-              href={href}
-              className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
-            >
-              <Icon size={14} />
-              <span>{lang === 'zh' ? it.key : it.en}</span>
-            </a>
-            )
-          })}
+          {ITEMS.map((it) => renderLink(it))}
         </nav>
       </div>
       <div className={styles.spacer} />
@@ -68,21 +82,7 @@ export function TopNav() {
         </button>
       </div>
       <div className={`${styles.mobileMenu} ${mobileOpen ? styles.open : ''}`}>
-        {ITEMS.map((it) => {
-          const Icon = it.icon
-          const href = it.href === '/projects' || it.href === '/annotation' ? '/bench' : it.href
-          return (
-          <a
-            key={it.href}
-            href={href}
-            className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
-            onClick={() => setMobileOpen(false)}
-          >
-            <Icon size={14} />
-            <span>{lang === 'zh' ? it.key : it.en}</span>
-          </a>
-          )
-        })}
+        {ITEMS.map((it) => renderLink(it, () => setMobileOpen(false)))}
       </div>
     </header>
   )

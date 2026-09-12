@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { draftKey } from '@/lib/project-draft'
 import { useParams, useRouter } from 'next/navigation'
 import {
@@ -13,7 +13,7 @@ import { useLang } from '@/lib/i18n'
 import { type Cluster } from '@/lib/mock/annotation'
 import { ResultImage } from '@/components/business/ResultImage'
 import { Modal } from '@/components/primitives/Modal'
-import { api, apiErrorMessage, assetUrl } from '@/lib/api'
+import { api, apiErrorMessage, assetUrl, getDraft, putDraft, deleteDraft } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -133,14 +133,29 @@ export default function AnnotationPage() {
           setClusters(mapped)
           const signature = JSON.stringify(mapped)
           setSource(signature)
+          let restored = false
           try {
             const raw = localStorage.getItem(draftKey('annotation.' + projectId))
             const draft = raw ? JSON.parse(raw) : null
             if (draft?.source === signature && Array.isArray(draft.clusters) && draft.mergeMap) {
               setClusters(draft.clusters)
               setMergeMap(draft.mergeMap)
+              restored = true
             }
           } catch { /* Use fresh server annotations if the local draft is unavailable. */ }
+          // No local draft on this device → pull the cloud draft so review can
+          // continue from another machine. Prefer local (written on every edit,
+          // reliable offline) over cloud (best-effort) when both exist.
+          if (!restored) {
+            getDraft<{ source: string; clusters: Cluster[]; mergeMap: Record<string, string> }>(projectId, 'annotation')
+              .then((cloud) => {
+                if (cloud?.source === signature && Array.isArray(cloud.clusters) && cloud.mergeMap) {
+                  setClusters(cloud.clusters)
+                  setMergeMap(cloud.mergeMap)
+                }
+              })
+              .catch(() => { /* Cloud draft is optional; fall back to server annotations. */ })
+          }
           setOriginalLabels(Object.fromEntries(mapped.map((c) => [c.id, c.suggestedType])))
           setSelectedId(mapped[0]?.id ?? '')
           setUnavailable(false)
@@ -164,6 +179,24 @@ export default function AnnotationPage() {
       localStorage.setItem(draftKey('annotation.' + projectId), JSON.stringify({ source, clusters, mergeMap }))
       setDraftStatus('saved')
     } catch { setDraftStatus('error') }
+  }, [source, submitted, projectId, clusters, mergeMap])
+
+  // Debounced cloud sync so review edits continue across devices. Only pushes
+  // once there are real edits (never the pristine server annotations), and skips
+  // redundant writes via the last-pushed ref.
+  const cloudSavedRef = useRef('')
+  useEffect(() => {
+    if (!source || submitted || !projectId) return
+    const dirty = JSON.stringify(clusters) !== source || Object.keys(mergeMap).length > 0
+    if (!dirty) return
+    const payload = JSON.stringify({ source, clusters, mergeMap })
+    if (payload === cloudSavedRef.current) return
+    const tid = window.setTimeout(() => {
+      putDraft(projectId, 'annotation', { source, clusters, mergeMap })
+        .then(() => { cloudSavedRef.current = payload })
+        .catch(() => { /* Local draft still holds the edits; retries on next change. */ })
+    }, 1000)
+    return () => window.clearTimeout(tid)
   }, [source, submitted, projectId, clusters, mergeMap])
 
   useEffect(() => {
@@ -283,6 +316,7 @@ export default function AnnotationPage() {
       await api.post(`/api/projects/${projectId}/annotation/confirm`, { overrides })
       setSubmitted(true)
       try { localStorage.removeItem(draftKey('annotation.' + projectId)) } catch { /* Confirmation already succeeded. */ }
+      void deleteDraft(projectId, 'annotation').catch(() => { /* Draft cleanup is best-effort. */ })
       try { await api.post(`/api/projects/${projectId}/runs`, { run_type: 'full' }) }
       catch (e) {
         toastBus.emit({ type: 'warning', message: (lang === 'zh' ? '注释已保存，下游启动失败。请在流程页继续运行。' : 'Annotations saved; downstream launch failed. Resume from the pipeline page.') + ' ' + apiErrorMessage(e, ''), duration: 10000 })
@@ -360,7 +394,7 @@ export default function AnnotationPage() {
       {/* ── Mock banner ──────────────────────────────────────────────── */}
       {!unavailable && <p role="status">{draftStatus === 'error'
         ? (lang === 'zh' ? '本机草稿保存失败，请确认提交后再离开。' : 'Local draft failed. Confirm before leaving.')
-        : (lang === 'zh' ? '修改已在本机暂存，确认后才会提交并更新分析。' : 'Edits are kept on this device. Confirm to submit and update the analysis.')}</p>}
+        : (lang === 'zh' ? '修改已在本机暂存并同步到云端（可换设备继续），确认后才会提交并更新分析。' : 'Edits are kept on this device and synced to the cloud (continue on any device); confirm to submit and update the analysis.')}</p>}
       {unavailable && (
         <div className={`${styles.banner} ${styles.bannerInfo}`}>
           <AlertTriangle size={16} color="var(--stain-amber)" />

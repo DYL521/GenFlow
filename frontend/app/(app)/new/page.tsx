@@ -12,10 +12,11 @@ import { useLang, useT } from '@/lib/i18n'
 import { toastBus } from '@/lib/toast-bus'
 import { PIPELINE, buildDefaults, diffCount, totalEta, type ParamValues } from '@/lib/mock/pipeline'
 import { guessGroup, type DraftSample, type GroupKind } from '@/lib/mock/samples'
-import { createProject, getProject, apiErrorMessage } from '@/lib/api'
+import { createProject, getProject, updateGrouping, updateStepParams, apiErrorMessage } from '@/lib/api'
 import { groupFiles, isCompleteSample, uploadSample, withConcurrency } from '@/lib/upload'
 import { loadDraft, saveDraft as storeDraft, type ProjectDraft } from '@/lib/project-draft'
 import { fromBackendStepParams } from '@/lib/pipeline-param-map'
+import { planDraftSync, serverBaseline, type SyncBaseline } from '@/lib/new-autosave'
 import styles from './styles.module.css'
 
 function humanSize(bytes: number): string {
@@ -48,6 +49,10 @@ export default function NewProjectPage() {
   const [loadError, setLoadError] = useState(false)
   const [saveState, setSaveState] = useState('')
   const [uploadError, setUploadError] = useState('')
+  const [cloudSync, setCloudSync] = useState<'' | 'saving' | 'saved' | 'error'>('')
+  // Server-truth baseline for cross-device draft sync; seeded at load so a
+  // reopen writes nothing and a locally-ahead draft syncs on first edit.
+  const syncBaseline = useRef<SyncBaseline | null>(null)
 
   useEffect(() => {
     const restore = (d: ProjectDraft) => {
@@ -61,6 +66,9 @@ export default function NewProjectPage() {
     if (pid) {
       getProject(pid).then(p => {
         if (p.display_status !== 'idle') { router.replace('/projects/' + p.id + '/progress'); return }
+        // Seed the cloud-sync baseline from server truth before applying any
+        // (possibly ahead) local draft, so local edits get pushed on load.
+        syncBaseline.current = serverBaseline(p.grouping?.samples ?? [], p.step_cache)
         if (draft && draft.projectId === p.id) restore({ ...draft, name: p.name, description: p.description })
         else {
           setName(p.name); setDescription(p.description); setProjectId(p.id)
@@ -89,6 +97,27 @@ export default function NewProjectPage() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [uploading])
+
+  // Debounced cloud sync: push changed grouping / params to the backend so the
+  // draft survives a device switch. Only fully-uploaded samples are pushed
+  // (errored/in-flight ones aren't registered server-side yet); writes are
+  // skipped entirely when nothing changed vs the baseline.
+  useEffect(() => {
+    if (!ready || !projectId || uploading || !syncBaseline.current) return
+    const doneSamples = samples.filter((s) => s.status === 'done')
+    const plan = planDraftSync(doneSamples, params, syncBaseline.current)
+    if (!plan.grouping && plan.steps.length === 0) return
+    const tid = window.setTimeout(async () => {
+      setCloudSync('saving')
+      try {
+        if (plan.grouping) await updateGrouping(projectId, plan.grouping)
+        await Promise.all(plan.steps.map((s) => updateStepParams(projectId, s.num, s.params)))
+        syncBaseline.current = plan.next
+        setCloudSync('saved')
+      } catch { setCloudSync('error') }
+    }, 1000)
+    return () => window.clearTimeout(tid)
+  }, [ready, projectId, uploading, samples, params])
 
   const dismissHint = () => {
     setShowFirstHint(false)
@@ -126,6 +155,7 @@ export default function NewProjectPage() {
         const proj = await createProject(name.trim(), description)
         pid = proj.id
         setProjectId(pid)
+        syncBaseline.current = serverBaseline(proj.grouping?.samples ?? [], proj.step_cache)
       }
       // Seed rows in "uploading" state (skip names already present).
       setSamples((prev) => {
@@ -169,6 +199,12 @@ export default function NewProjectPage() {
 
   const clearSamples = () => setSamples(prev => prev.map(s => ({ ...s, group: 'exclude' })))
   const setGroup = (id: string, group: GroupKind) => setSamples(prev => prev.map(s => s.id === id ? { ...s, group } : s))
+  // Block 03 chips cycle control → disease → exclude, mirroring Block 02's select.
+  const cycleGroup = (id: string) => setSamples(prev => prev.map(s => {
+    if (s.id !== id) return s
+    const cur = (s.group ?? 'control') as GroupKind
+    return { ...s, group: GROUP_ORDER[(GROUP_ORDER.indexOf(cur) + 1) % GROUP_ORDER.length] }
+  }))
 
   const activeSamples = useMemo(() => samples.filter((s) => s.group && s.group !== 'exclude'), [samples])
   const totalCells = useMemo(() => activeSamples.reduce((sum, s) => sum + (s.estCells || 0), 0), [activeSamples])
@@ -211,11 +247,17 @@ export default function NewProjectPage() {
               <p role={saveState === 'error' ? 'alert' : 'status'}>{saveState === 'error'
                 ? (lang === 'zh' ? '草稿保存失败，请检查浏览器存储后点击保存；当前修改仍在页面中。' : 'Draft could not be saved. Check browser storage and save again; edits remain on this page.')
                 : (lang === 'zh' ? '配置已自动保存到此浏览器（当前账号），可关闭后继续。上传中的文件仍需保持页面打开。' : 'Configuration saved in this browser for this account. Keep this page open while files upload.')}</p>
+              {projectId && cloudSync && <p role={cloudSync === 'error' ? 'alert' : 'status'} style={{ fontSize: 12, color: cloudSync === 'error' ? 'var(--stain-rose-2, #e06)' : 'var(--ink-dim)' }}>{
+                cloudSync === 'saving' ? (lang === 'zh' ? '正在同步到云端…' : 'Syncing to cloud…')
+                : cloudSync === 'saved' ? (lang === 'zh' ? '✓ 已同步到云端，可在其他设备继续编辑' : '✓ Synced — continue on any device')
+                : (lang === 'zh' ? '云端同步失败（本地已保存），下次修改时会重试' : 'Cloud sync failed (saved locally); will retry on next edit')
+              }</p>}
             </div>
             <LearnModeToggle on={learnMode} setOn={setLearnMode} lang={lang} t={t} />
             {projectId && <Button variant="outline" disabled={uploading} onClick={() => {
               if (!persistDraft()) return
               setName(''); setDescription(''); setSamples([]); setProjectId(null); setParams(buildDefaults()); setUploadError('')
+              syncBaseline.current = null; setCloudSync('')
               window.history.replaceState(null, '', '/new')
             }}>{lang === 'zh' ? '新建另一个分析' : 'Start another analysis'}</Button>}
           </div>
@@ -286,11 +328,11 @@ export default function NewProjectPage() {
                 <h3 className={styles.uploadTitle}>{t('new.upload.title')}</h3>
                 <p className={styles.uploadSub}>{t('new.upload.sub')}</p>
                 <div className={styles.uploadActions}>
-                  <Button leading={uploading ? <Loader2 size={14} className={styles.spin} /> : <Upload size={14} />} onClick={openFilePicker} disabled={uploading}>
+                  <Button leading={uploading ? <Loader2 size={14} className={styles.spin} /> : <Upload size={14} />} onClick={openFilePicker} disabled={uploading || !name.trim()}>
                     {t('new.upload.browse')}
                   </Button>
-
                 </div>
+                {!name.trim() && <p className={styles.uploadSub}>{lang === 'zh' ? '请先在上方填写项目名称，再上传数据。' : 'Enter a project name above before uploading.'}</p>}
               </div>
             </div>
           ) : (
@@ -367,9 +409,16 @@ export default function NewProjectPage() {
                           <span className={styles.groupEmpty}>—</span>
                         ) : (
                           inGroup.map((s) => (
-                            <span key={s.id} className={styles.groupChip}>
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={styles.groupChip}
+                              onClick={() => cycleGroup(s.id)}
+                              disabled={uploading}
+                              title={lang === 'zh' ? '点击切换分组（对照 → 疾病 → 排除）' : 'Click to cycle group (control → disease → exclude)'}
+                            >
                               {s.name}
-                            </span>
+                            </button>
                           ))
                         )}
                       </div>
@@ -377,7 +426,7 @@ export default function NewProjectPage() {
                   )
                 })}
               </div>
-              <p className={styles.groupHint}>{t('new.groups.hint')}</p>
+              <p className={styles.groupHint}>{t('new.groups.hint')} {lang === 'zh' ? '· 点击样本可切换其分组。' : '· Click a sample to cycle its group.'}</p>
             </>
           )}
         </section>

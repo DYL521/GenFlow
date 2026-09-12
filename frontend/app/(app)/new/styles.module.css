@@ -135,8 +135,10 @@
   font-family: var(--ff-mono); font-size: var(--t-11); padding: 3px 8px;
   background: var(--surface); border: 1px solid var(--hairline);
   border-radius: var(--r-pill); cursor: pointer; color: var(--ink-mid);
+  appearance: none; line-height: 1.4;
 }
-.groupChip:hover { border-color: var(--border-strong); color: var(--ink); }
+.groupChip:hover:not(:disabled) { border-color: var(--border-strong); color: var(--ink); }
+.groupChip:disabled { cursor: default; opacity: 0.6; }
 .groupHint { font-family: var(--ff-mono); font-size: var(--t-11); color: var(--ink-dim); margin: 0; }
 
 .qcPrompt {

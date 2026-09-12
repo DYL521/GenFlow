@@ -131,3 +131,49 @@ test('launch validates numeric bounds and QC ordering while ignoring unsupported
   params.step5.umap_min_dist = -999
   assert.equal(validatePipelineParams(params).length, 0)
 })
+
+test('completion notice fires only on a real running to terminal transition', () => {
+  const load = loader()
+  const { terminalNotice } = load('lib/run-notify.ts')
+  // Landing on an already-finished run (no prior running state) never pings.
+  assert.equal(terminalNotice(null, 'completed', 'en'), null)
+  assert.equal(terminalNotice('idle', 'completed', 'zh'), null)
+  // Genuine transitions produce a localized title.
+  assert.match(terminalNotice('running', 'completed', 'en'), /complete/i)
+  assert.match(terminalNotice('running', 'failed', 'zh'), /失败/)
+  assert.match(terminalNotice('running', 'awaiting_review', 'en'), /review/i)
+  // Non-terminal next states stay silent.
+  assert.equal(terminalNotice('running', 'running', 'en'), null)
+  assert.equal(terminalNotice('running', 'stale', 'en'), null)
+})
+
+test('draft auto-save only writes real changes and preserves excluded samples', () => {
+  const load = loader()
+  const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
+  const { buildDefaults } = load('lib/mock/pipeline.ts')
+
+  // Reopening an unchanged project writes nothing.
+  const base0 = serverBaseline([], [])
+  const noop = planDraftSync([], buildDefaults(), base0)
+  assert.equal(noop.grouping, undefined)
+  assert.equal(noop.steps.length, 0)
+
+  // Local group assignments differ from the server's ungrouped ("") samples →
+  // grouping is pushed, keeping ALL samples including the excluded one.
+  const baseUngrouped = serverBaseline(
+    [{ sample_id: 'A', group: '' }, { sample_id: 'B', group: '' }], [])
+  const plan = planDraftSync(
+    [{ id: 'A', name: 'A', group: 'disease' }, { id: 'B', name: 'B', group: 'exclude' }],
+    buildDefaults(), baseUngrouped)
+  assert.ok(plan.grouping, 'grouping change should be written')
+  assert.equal(plan.grouping.samples.length, 2)
+  assert.equal(plan.grouping.samples.find(s => s.sample_id === 'B').group, 'exclude')
+  assert.equal(plan.steps.length, 0, 'params unchanged → no step writes')
+
+  // A single param edit writes only that step.
+  const params = buildDefaults()
+  params.step2 = { ...params.step2, min_features: 999 }
+  const pPlan = planDraftSync([], params, serverBaseline([], []))
+  assert.equal(pPlan.steps.length, 1)
+  assert.equal(pPlan.steps[0].num, 2)
+})

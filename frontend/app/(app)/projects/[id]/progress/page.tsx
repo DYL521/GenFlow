@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import useSWR from 'swr'
 import { ArrowLeft, X, ChevronDown, Check, RotateCcw, Dna } from 'lucide-react'
@@ -19,6 +19,7 @@ import {
 } from '@/lib/mock/pipeline'
 import { REPORT_STEPS } from '@/lib/mock/results'
 import { toastBus } from '@/lib/toast-bus'
+import { terminalNotice } from '@/lib/run-notify'
 import styles from './styles.module.css'
 
 const STATUS_TONE: Record<string, PillTone> = {
@@ -66,6 +67,29 @@ export default function ProgressPage() {
     const tid = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(tid)
   }, [])
+
+  // Desktop notification when this run reaches a terminal state. The page keeps
+  // polling while backgrounded, so a user who switched tabs gets pinged instead
+  // of having to come back and refresh. Fires only when the tab isn't focused
+  // (they'd see the live update otherwise) and only on a real running→terminal
+  // transition observed by this mount.
+  const prevStatusRef = useRef<string | null>(null)
+  useEffect(() => {
+    const status = project?.display_status
+    if (!status || typeof Notification === 'undefined') return
+    if (Notification.permission === 'default' && status === 'running') {
+      Notification.requestPermission().catch(() => {})
+    }
+    const prev = prevStatusRef.current
+    prevStatusRef.current = status
+    const title = terminalNotice(prev as never, status as never, lang)
+    if (title && Notification.permission === 'granted' && document.hidden) {
+      try {
+        const n = new Notification(title, { body: project?.name, tag: `gf-${id}` })
+        n.onclick = () => { window.focus(); n.close() }
+      } catch { /* Notification construction can throw on some mobile browsers. */ }
+    }
+  }, [project?.display_status, project?.name, id, lang])
 
   const { data: summary } = useSWR<{ duration_sec?: number | null; duration_human?: string | null }>(
     id ? ['/project-summary', id] : null,
@@ -529,7 +553,7 @@ export default function ProgressPage() {
         )}
       </section>
 
-      <p>{lang === 'zh' ? '分析在服务器继续运行，可离开此页。完成后通知暂未开放，请在工作台查看状态。' : 'Analysis continues on the server after you leave. Completion notifications are not available yet; check the workbench for updates.'}</p>
+      <p>{lang === 'zh' ? '分析在服务器继续运行。保持此页打开（可切到其他标签页），完成时会发送桌面通知；完全关闭页面则需回工作台查看状态。' : 'Analysis continues on the server. Keep this page open (you can switch tabs) to get a desktop notification when it finishes; if you close the page entirely, check the workbench for status.'}</p>
       <Modal open={stopOpen} onClose={() => { if (!stopping) setStopOpen(false) }} title={lang === 'zh' ? '终止本次运行？' : 'Cancel this run?'} footer={<Button variant="danger" loading={stopping} onClick={stop}>{lang === 'zh' ? '确认终止' : 'Cancel run'}</Button>}>
         <p>{lang === 'zh' ? '当前计算将被终止，已完成步骤的结果保留。之后可重新运行未完成步骤；这不是暂停。' : 'Current computation will stop. Completed step results are retained. Unfinished steps can be rerun later; this is not a pause.'}</p>
       </Modal>
