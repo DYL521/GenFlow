@@ -35,3 +35,13 @@ class UserOut(BaseModel):
     name: str = Field(description="用户昵称")
     email: Optional[str] = Field(default=None, description="邮箱地址")
     phone: Optional[str] = Field(default=None, description="手机号")
+    has_password: bool = Field(default=False, description="账号是否已设置登录密码")
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: Optional[str] = Field(default=None, description="当前密码；已设置密码的账号必填")
+    new_password: str = Field(description="新密码，至少 6 位", examples=["NewSecurePass123"])
+
+
+class ChangePasswordOut(BaseModel):
+    status: str = Field(description="修改状态")

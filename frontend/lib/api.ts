@@ -65,6 +65,8 @@ export const authLoginOtp = (phone: string, otp: string, name?: string) =>
     localStorage.setItem('token', r.data.access_token); return r.data
   })
 export const authMe = () => api.get('/api/auth/me').then(r => r.data)
+export const changePassword = (newPassword: string, currentPassword?: string) =>
+  api.post('/api/auth/change-password', { new_password: newPassword, current_password: currentPassword }).then(r => r.data)
 export const authLogout = () => { localStorage.removeItem('token'); window.location.href = '/login' }
 
 // ── Shared types ──────────────────────────────────────────────────────────────

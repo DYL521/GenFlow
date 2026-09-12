@@ -111,6 +111,14 @@ async def _set_project_result(project_id: str):
 async def _get_merged_params(project_id: str, step_num: int) -> dict:
     proj = await Project.get(PydanticObjectId(project_id))
     defaults = proj.get_step_params(step_num)
+    # Single project-level organism (chosen on step 1) propagated to every step,
+    # so species-dependent logic stays consistent: QC mito/hb patterns (step 2),
+    # cell-cycle genes (step 3), CellChat DB (step 7), GO/KEGG orgdb (step 8/12).
+    organism = (proj.get_step_params(1).get("organism") or "human")
+    defaults["organism"] = organism
+    defaults["species"] = organism
+    if step_num == 7:
+        defaults["database"] = organism
     if proj.grouping:
         g = proj.grouping.model_dump()
         all_s = g.get("samples", [])

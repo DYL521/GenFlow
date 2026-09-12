@@ -9,6 +9,8 @@ from schemas.auth import (
     LoginPasswordIn,
     LoginOtpIn,
     UserOut,
+    ChangePasswordIn,
+    ChangePasswordOut,
 )
 from schemas.common import TokenOut
 from services.jwt_service import create_token, get_current_user
@@ -85,7 +87,7 @@ async def register(body: RegisterIn):
         password_hash=pwd.hash(body.password),
     )
     await user.insert()
-    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
+    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone, has_password=True)
 
 
 @router.post(
@@ -145,4 +147,27 @@ async def login_otp(body: LoginOtpIn):
     response_model=UserOut,
 )
 async def me(user: User = Depends(get_current_user)):
-    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone)
+    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone,
+                   has_password=bool(user.password_hash))
+
+
+@router.post(
+    "/change-password",
+    summary="修改或设置登录密码",
+    response_description="修改结果",
+    response_model=ChangePasswordOut,
+)
+async def change_password(body: ChangePasswordIn, user: User = Depends(get_current_user)):
+    """Change the password (or set one for an OTP-only account).
+
+    Requires the current password when the account already has one; an account
+    created via OTP login has no password yet and may set one without it.
+    """
+    if len(body.new_password) < 6:
+        raise HTTPException(status_code=400, detail="密码至少 6 位")
+    if user.password_hash:
+        if not body.current_password or not pwd.verify(body.current_password, user.password_hash):
+            raise HTTPException(status_code=401, detail="当前密码错误")
+    user.password_hash = pwd.hash(body.new_password)
+    await user.save()
+    return ChangePasswordOut(status="ok")

@@ -85,8 +85,14 @@ tryCatch({
   # downstream normalization checks the matrix, not the metadata.
   seurat[["nCount_RNA"]]   <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts")))
   seurat[["nFeature_RNA"]] <- as.numeric(colSums(GetAssayData(seurat, assay = "RNA", layer = "counts") > 0))
-  seurat[["percent.mt"]]   <- PercentageFeatureSet(seurat, pattern = "^MT-")
-  seurat[["percent.hb"]]   <- PercentageFeatureSet(seurat, pattern = "^HB[AB]")
+  # Mito/hemoglobin gene symbols differ by species: human is upper-case
+  # (MT-/HBA/HBB), mouse is title-case (mt-/Hba/Hbb). Using the human pattern on
+  # mouse data returns 0% and silently disables mito filtering.
+  org <- params$organism %||% params$species %||% "human"
+  mt_pattern <- if (org == "mouse") "^mt-" else "^MT-"
+  hb_pattern <- if (org == "mouse") "^Hb[ab]" else "^HB[AB]"
+  seurat[["percent.mt"]]   <- PercentageFeatureSet(seurat, pattern = mt_pattern)
+  seurat[["percent.hb"]]   <- PercentageFeatureSet(seurat, pattern = hb_pattern)
 
   # Pre-filter violin plots
   p_pre <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),

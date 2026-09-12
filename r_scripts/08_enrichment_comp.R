@@ -29,6 +29,7 @@ tryCatch({
   orgdb <- if (org_species == "human") org.Hs.eg.db else org.Mm.eg.db
   kegg_species <- if (org_species == "human") "hsa" else "mmu"
   pcut  <- params$pvalue_cutoff %||% 0.05
+  lfc   <- params$log2fc_cutoff %||% 0.585   # |log2FC| cutoff for the significant-DEG set
   padj_method <- params$p_adj_method %||% "BH"
   top_n <- params$top_terms %||% 20
 
@@ -166,12 +167,12 @@ tryCatch({
       # unequal library sizes"; prep_markers() already ran PrepSCTFindMarkers().
       deg_all <- FindMarkers(sub, ident.1 = group2, ident.2 = group1,
                          test.use = deg_test, min.pct = 0.1,
-                         logfc.threshold = 0.25, verbose = FALSE,
+                         logfc.threshold = min(0.25, lfc), verbose = FALSE,
                          recorrect_umi = FALSE)
     }
     log_step(STEP, STEP_NAME, 33, sprintf("%s %s vs %s: DEG method = %s.",
              cell_type_label, group2, group1, deg_method_used))
-    deg <- deg_all[deg_all$p_val_adj < pcut, ]
+    deg <- deg_all[deg_all$p_val_adj < pcut & abs(deg_all$avg_log2FC) >= lfc, ]
     # Sanitize filenames: cell types may contain spaces; group names are user-provided.
     safe_ct <- gsub(" ", "_", cell_type_label)
     safe_g1 <- gsub("[^A-Za-z0-9_-]", "_", group1)
@@ -183,7 +184,7 @@ tryCatch({
     tryCatch({
       vdf <- deg_all
       vdf$gene <- rownames(vdf)
-      vdf$sig <- ifelse(vdf$p_val_adj < pcut & abs(vdf$avg_log2FC) > 0.25,
+      vdf$sig <- ifelse(vdf$p_val_adj < pcut & abs(vdf$avg_log2FC) >= lfc,
                         ifelse(vdf$avg_log2FC > 0, "Up", "Down"), "NS")
       vdf$neglog10p <- -log10(pmax(vdf$p_val_adj, .Machine$double.xmin))
       lab <- head(vdf[order(vdf$p_val_adj), ][vdf$sig[order(vdf$p_val_adj)] != "NS", , drop = FALSE], 15)

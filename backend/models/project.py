@@ -131,7 +131,7 @@ class Project(Document):
 # ── Pipeline step catalogue ──────────────────────────────────────────────────
 
 STEP_DEFAULT_PARAMS: dict = {
-    1:  {"min_cells": 3, "min_features": 200, "genome": "GRCh38"},
+    1:  {"min_cells": 3, "min_features": 200, "organism": "human"},
     2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100,
         "decontx_enable": True, "doublet_enable": True},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
@@ -144,7 +144,7 @@ STEP_DEFAULT_PARAMS: dict = {
     7:  {"database": "human", "min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"organism": "human", "deg_method": "pseudobulk", "deg_test": "wilcox",
-        "pvalue_cutoff": 0.05, "qvalue_cutoff": 0.2,
+        "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True},
     9:  {"subtype_resolution": 0.3, "enabled": True},
     10: {"subtype_resolution": 0.3, "enabled": True},

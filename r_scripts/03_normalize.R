@@ -130,10 +130,18 @@ tryCatch({
   # (used by the annotation section's phase UMAP). Needs a normalized data layer.
   if (isTRUE(params$cellcycle_score %||% TRUE)) {
     log_step(STEP, STEP_NAME, 88, "Scoring cell cycle...")
+    # Seurat ships human cell-cycle genes (upper-case). For mouse, convert to
+    # title-case orthologs (MCM5 -> Mcm5), which matches most mouse symbols;
+    # unmatched genes are ignored by CellCycleScoring.
+    org <- params$organism %||% params$species %||% "human"
+    to_title <- function(x) paste0(toupper(substring(x, 1, 1)), tolower(substring(x, 2)))
+    s_genes   <- Seurat::cc.genes.updated.2019$s.genes
+    g2m_genes <- Seurat::cc.genes.updated.2019$g2m.genes
+    if (org == "mouse") { s_genes <- to_title(s_genes); g2m_genes <- to_title(g2m_genes) }
     tryCatch({
       seurat <- CellCycleScoring(seurat,
-        s.features   = Seurat::cc.genes.updated.2019$s.genes,
-        g2m.features = Seurat::cc.genes.updated.2019$g2m.genes,
+        s.features   = s_genes,
+        g2m.features = g2m_genes,
         set.ident    = FALSE)
     }, error = function(e) message("cell cycle scoring skipped: ", conditionMessage(e)))
   }

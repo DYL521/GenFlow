@@ -41,6 +41,48 @@ async def test_login_and_me(client):
     assert me.json()["email"] == "login@example.com"
 
 @pytest.mark.asyncio
+async def test_change_password(client):
+    await client.post("/api/auth/register", json={
+        "email": "cp@example.com", "password": "oldpass1", "name": "CP"})
+    token = (await client.post("/api/auth/login", json={
+        "identifier": "cp@example.com", "password": "oldpass1"})).json()["access_token"]
+    h = {"Authorization": f"Bearer {token}"}
+    assert (await client.get("/api/auth/me", headers=h)).json()["has_password"] is True
+    r = await client.post("/api/auth/change-password", json={
+        "current_password": "oldpass1", "new_password": "newpass2"}, headers=h)
+    assert r.status_code == 200
+    # New password works, old one no longer does.
+    assert (await client.post("/api/auth/login", json={
+        "identifier": "cp@example.com", "password": "newpass2"})).status_code == 200
+    assert (await client.post("/api/auth/login", json={
+        "identifier": "cp@example.com", "password": "oldpass1"})).status_code == 401
+
+@pytest.mark.asyncio
+async def test_change_password_wrong_current(client):
+    await client.post("/api/auth/register", json={
+        "email": "cp2@example.com", "password": "oldpass1", "name": "CP2"})
+    token = (await client.post("/api/auth/login", json={
+        "identifier": "cp2@example.com", "password": "oldpass1"})).json()["access_token"]
+    r = await client.post("/api/auth/change-password", json={
+        "current_password": "wrongpw", "new_password": "newpass2"},
+        headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401
+
+@pytest.mark.asyncio
+async def test_set_password_for_otp_only_account(client):
+    # OTP-only accounts have no password; they may set one without a current.
+    from models.user import User
+    from services.jwt_service import create_token
+    user = User(name="OtpUser", phone="13900000000", phone_verified=True)
+    await user.insert()
+    h = {"Authorization": f"Bearer {create_token(str(user.id))}"}
+    assert (await client.get("/api/auth/me", headers=h)).json()["has_password"] is False
+    r = await client.post("/api/auth/change-password", json={"new_password": "brandnew1"}, headers=h)
+    assert r.status_code == 200
+    assert (await client.post("/api/auth/login", json={
+        "identifier": "13900000000", "password": "brandnew1"})).status_code == 200
+
+@pytest.mark.asyncio
 async def test_login_rate_limited(client, monkeypatch):
     # When the limiter reports the identifier is over its failure budget, the
     # endpoint must refuse with 429 (fail-open path is covered by the other

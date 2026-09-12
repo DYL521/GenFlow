@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowLeft, X, ChevronDown, Check, RotateCcw, Dna } from 'lucide-react'
+import { ArrowLeft, X, ChevronDown, RotateCcw, Dna } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Modal } from '@/components/primitives/Modal'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
@@ -13,10 +13,12 @@ import { LogDrawer } from '@/components/business/LogDrawer'
 import { FailureCard } from '@/components/business/FailureCard'
 import { useLang, useT } from '@/lib/i18n'
 import { useProgress, type StepEvent } from '@/lib/useProgress'
-import { api, assetUrl, getProject, runStep, runProject, cancelRun, apiErrorMessage, type Project } from '@/lib/api'
+import { api, assetUrl, getProject, runStep, runProject, cancelRun, updateStepParams, apiErrorMessage, type Project } from '@/lib/api'
 import {
   PIPELINE, PHASES, VISIBLE_STEPS, backendToVisible, visibleStepProgress,
 } from '@/lib/mock/pipeline'
+import { fromBackendStepParams, toBackendStepParams } from '@/lib/pipeline-param-map'
+import { StepCard } from '@/components/business/StepCard'
 import { REPORT_STEPS } from '@/lib/mock/results'
 import { toastBus } from '@/lib/toast-bus'
 import { terminalNotice } from '@/lib/run-notify'
@@ -172,20 +174,6 @@ export default function ProgressPage() {
     }, 0)
     return Math.round(total * 10) / 10
   }, [stepEvents])
-
-  const restartFrom = async (stepNum: number) => {
-    setRetrying(true)
-    try {
-      await runStep(id, stepNum, true)
-      await mutate()
-      await refresh()
-      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已重启' : 'Restarted' })
-    } catch (e) {
-      toastBus.emit({ type: 'error', message: apiErrorMessage(e, 'Restart failed') })
-    } finally {
-      setRetrying(false)
-    }
-  }
 
   const retryFromFailed = async () => {
     setRetrying(true)
@@ -559,11 +547,12 @@ export default function ProgressPage() {
       </Modal>
 
       {editOpen && selectedDef && (
-        <EditStepRetryModal
-          values={project.step_cache.find(s => s.step === (failedEvent?.step ?? effectiveBackendStep))?.params ?? {}}
+        <EditStepParamsModal
+          projectId={id}
           step={failedEvent?.step ?? effectiveBackendStep}
+          stepCache={project.step_cache}
           onClose={() => setEditOpen(false)}
-          onRetry={() => { setEditOpen(false); void restartFrom(failedEvent?.step ?? effectiveBackendStep) }}
+          onDone={async () => { setEditOpen(false); await mutate(); await refresh() }}
           lang={lang}
         />
       )}
@@ -580,54 +569,62 @@ function BigMetric({ value, label, accent, last }: { value: string; label: strin
   )
 }
 
-function EditStepRetryModal({
-  step, onClose, onRetry, lang, values,
-}: { step: number; onClose: () => void; onRetry: () => void; lang: 'zh' | 'en'; values: Record<string, unknown> }) {
+// Edit this step's parameters, then re-run from it. Params are saved to the
+// project (DB) via updateStepParams before runStep, so the re-run uses — and the
+// report later reflects — the adjusted values. Reuses the same StepCard schema
+// as the /new page, so every param exposed there is editable on re-run too.
+function EditStepParamsModal({
+  projectId, step, stepCache, onClose, onDone, lang,
+}: {
+  projectId: string
+  step: number
+  stepCache: Project['step_cache']
+  onClose: () => void
+  onDone: () => void
+  lang: 'zh' | 'en'
+}) {
   const stepDef = PIPELINE.find((s) => s.num === step)
-  return (
-    <div className={styles.modalOverlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.modalHead}>
-          <div className={styles.eyebrow}>
-            {lang === 'zh' ? `从 Step ${step} 重新运行` : `Retry from Step ${step}`}
-          </div>
-          <h3 className={styles.modalTitle}>{stepDef?.name[lang]}</h3>
-        </div>
-        <div className={styles.modalBody}>
-          <div className={styles.modalNotice}>
-            <div className={styles.modalNoticeRow}>
-              <Check size={13} color="var(--stain-jade-2)" />
-              <span>
-                {lang === 'zh'
-                  ? `前 ${step - 1} 步成功，不会重跑`
-                  : `Previous ${step - 1} step(s) succeeded — will be skipped`}
-              </span>
-            </div>
-            <div className={styles.modalNoticeMeta}>
-              {lang === 'zh' ? '预计耗时 ' : 'Estimated time '}
-              <span className={styles.mono}>~{stepDef?.eta_min} {lang === 'zh' ? '分钟' : 'min'}</span>
-            </div>
-          </div>
+  const stepId = `step${step}`
+  const [values, setValues] = useState<Record<string, unknown>>(
+    () => fromBackendStepParams(stepCache)[stepId] ?? {}
+  )
+  const [busy, setBusy] = useState(false)
+  if (!stepDef) return null
 
-          <div className={styles.eyebrow} style={{ marginBottom: 10 }}>
-            {lang === 'zh' ? '当前参数' : 'Current parameters'}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {Object.entries(values).map(([key, value]) => (
-              <div key={key} className={styles.modalParam}>
-                <span style={{ fontSize: 12, color: 'var(--ink-mid)' }}>{key}</span>
-                <span className={styles.mono} style={{ fontWeight: 600 }}>{Array.isArray(value) ? value.join(', ') : String(value)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className={styles.modalFooter}>
-          <Button variant="ghost" onClick={onClose}>{lang === 'zh' ? '取消' : 'Cancel'}</Button>
-          <Button leading={<RotateCcw size={13} />} onClick={onRetry}>
-            {lang === 'zh' ? '从此步重新运行' : 'Retry from this step'}
-          </Button>
-        </div>
-      </div>
-    </div>
+  const submit = async () => {
+    setBusy(true)
+    try {
+      const backend = toBackendStepParams({ [stepId]: values })
+      if (backend[String(step)]) await updateStepParams(projectId, step, backend[String(step)])
+      await runStep(projectId, step, true)
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已保存参数并从此步重跑' : 'Saved params and re-running from this step' })
+      onDone()
+    } catch (e) {
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '重跑失败' : 'Re-run failed') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={`${lang === 'zh' ? '重新运行' : 'Re-run'} · ${String(step).padStart(2, '0')} ${stepDef.name[lang]}`}
+      footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>{lang === 'zh' ? '取消' : 'Cancel'}</Button>
+        <Button leading={<RotateCcw size={13} />} loading={busy} onClick={submit}>
+          {lang === 'zh' ? '保存参数并重跑' : 'Save & re-run'}
+        </Button>
+      </>}
+    >
+      <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--ink-dim)' }}>
+        {lang === 'zh'
+          ? '修改会保存到项目并从此步重跑；下游步骤将标记为 stale，可随后「继续运行剩余步」。'
+          : 'Changes are saved to the project and this step re-runs; downstream steps get marked stale to resume afterwards.'}
+      </p>
+      <StepCard step={stepDef} values={values} onChange={setValues} learn={false} initialOpen />
+    </Modal>
   )
 }

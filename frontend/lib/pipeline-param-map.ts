@@ -10,14 +10,14 @@ import { buildDefaults, PIPELINE } from './mock/pipeline'
 // R pipeline cannot consume them yet. See PARAM_MAP_UNSUPPORTED for that list so
 // the UI can flag them instead of silently pretending they take effect.
 const PARAM_MAP: Record<string, Record<string, string>> = {
-  step1: { min_cells_per_gene: 'min_cells', min_features_pre: 'min_features' },
-  step2: { min_features: 'min_genes', max_features: 'max_genes', max_percent_mt: 'max_mt_pct', max_percent_hb: 'max_percent_hb' },
-  step3: { method: 'method', n_variable_features: 'n_variable_features', scale_factor: 'scale_factor', regress_vars: 'regress_vars' },
-  step4: { batch_var: 'batch_key', theta: 'theta', max_iter: 'max_iter' },
+  step1: { organism: 'organism', min_cells_per_gene: 'min_cells', min_features_pre: 'min_features' },
+  step2: { min_features: 'min_genes', max_features: 'max_genes', max_percent_mt: 'max_mt_pct', max_percent_hb: 'max_percent_hb', doublet_enable: 'doublet_enable', decontx_enable: 'decontx_enable' },
+  step3: { method: 'method', n_variable_features: 'n_variable_features', scale_factor: 'scale_factor', regress_vars: 'regress_vars', cellcycle_score: 'cellcycle_score' },
+  step4: { enable_harmony: 'enable_harmony', batch_var: 'batch_key', theta: 'theta', max_iter: 'max_iter' },
   step5: { n_pcs: 'n_pcs', cluster_resolution: 'resolution', umap_n_neighbors: 'n_neighbors', cluster_algo: 'cluster_algo' },
-  step6: { min_pct: 'min_pct', min_logfc: 'min_logfc', top_markers_per_cluster: 'top_markers_per_cluster' },
-  step7: { species: 'database', min_cells_per_group: 'min_cells', db_subset: 'db_subset', compute_centrality: 'compute_centrality' },
-  step8: { deg_test: 'deg_test', p_adj_cutoff: 'pvalue_cutoff', p_adj_method: 'p_adj_method', top_terms: 'top_terms' },
+  step6: { min_pct: 'min_pct', min_logfc: 'min_logfc', top_markers_per_cluster: 'top_markers_per_cluster', confidence_min: 'confidence_min' },
+  step7: { min_cells_per_group: 'min_cells', db_subset: 'db_subset', compute_centrality: 'compute_centrality' },
+  step8: { deg_test: 'deg_test', p_adj_cutoff: 'pvalue_cutoff', log2fc_cutoff: 'log2fc_cutoff', qvalue_cutoff: 'qvalue_cutoff', p_adj_method: 'p_adj_method', top_terms: 'top_terms', gsea_enable: 'gsea_enable' },
   step9: { sub_resolution: 'subtype_resolution', enabled: 'enabled' },
   step10: { sub_resolution: 'subtype_resolution', enabled: 'enabled' },
   step11: { sub_resolution: 'subtype_resolution', enabled: 'enabled', polarization_score: 'polarization_score' },
@@ -27,9 +27,9 @@ const PARAM_MAP: Record<string, Record<string, string>> = {
 // Surfaced so the UI / reviewers know these selections won't reach the pipeline.
 export const PARAM_MAP_UNSUPPORTED: Record<number, string[]> = {
   1: ['input_format'],
-  2: ['doublet_detection'],
+  2: [],
   3: [],
-  4: ['method'],
+  4: [],
   5: ['umap_min_dist'],
   6: ['method', 'reference'],
   7: [],
