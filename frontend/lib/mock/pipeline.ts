@@ -98,6 +98,16 @@ export const PIPELINE: Step[] = [
       tips: { zh: '冷冻组织 mt% 可放宽到 25%；PBMC 10-15% 即可。', en: 'Frozen tissue: relax mt% to 25%. PBMC: 10-15% is plenty.' },
     },
     params: [
+      { id: 'qc_method', type: 'select', label: { zh: '过滤方式', en: 'Filtering mode' }, default: 'fixed',
+        hint: { zh: '固定阈值用下方数值；自适应按每样本 MAD(中位数绝对偏差)自动定界，跨样本更稳健。', en: 'Fixed uses the thresholds below; Adaptive sets per-sample bounds by MAD (median absolute deviation), more robust across samples.' },
+        options: [
+          { value: 'fixed', label: { zh: '固定阈值', en: 'Fixed thresholds' } },
+          { value: 'adaptive', label: { zh: '自适应 (MAD)', en: 'Adaptive (MAD)' } },
+        ] },
+      { id: 'qc_nmads', type: 'number', advanced: true,
+        label: { zh: 'MAD 倍数 (自适应)', en: 'MAD multiplier (adaptive)' },
+        hint: { zh: '自适应模式下超过 中位数 ± N×MAD 的细胞被剔除；越小越严，常用 3。', en: 'In adaptive mode, cells beyond median ± N×MAD are removed; lower = stricter, 3 is typical.' },
+        default: 3, min: 1, max: 6, step: 0.5 },
       { id: 'min_features', type: 'number', label: { zh: 'nFeature 下限', en: 'nFeature lower' },
         hint: { zh: '低于此值认为破裂或空滴。', en: 'Below this = likely lysed cell or empty droplet.' },
         default: 200, min: 0, max: 2000, step: 50,

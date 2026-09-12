@@ -104,18 +104,47 @@ tryCatch({
   mt_thr <- params$max_mt_pct %||% params$mt_pct %||% 25
   # Hemoglobin% upper bound; default 100 = off (filter only when user lowers it).
   hb_thr <- params$max_percent_hb %||% 100
-  log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%% hb_pct=%.1f%%...",
-           params$min_genes, params$max_genes, mt_thr, hb_thr))
+  qc_method <- tolower(params$qc_method %||% "fixed")
+  nmads     <- params$qc_nmads %||% 3
   n_before <- ncol(seurat)
   # Snapshot pre-filter per-cell QC metrics so the summary table below can
   # report before/after medians per sample (backs the 02_qc_* figures).
   qc_pre_md <- seurat@meta.data[, c("sample", "nFeature_RNA", "nCount_RNA", "percent.mt")]
-  seurat <- subset(seurat,
-    subset = nFeature_RNA >= params$min_genes &
-             nFeature_RNA <= params$max_genes &
-             nCount_RNA   >  0 &
-             percent.mt   <= mt_thr &
-             percent.hb   <= hb_thr)
+
+  # Per-sample MAD outlier flag (OSCA-style isOutlier): median ± nmads*MAD within
+  # each sample, so batch depth differences don't dominate. Counts/features use a
+  # log scale; percent.mt is upper-tail only. Degenerate (MAD=0) samples keep all.
+  mad_out <- function(x, type, use_log) {
+    v <- if (use_log) log1p(x) else x
+    med <- median(v, na.rm = TRUE); m <- mad(v, center = med, na.rm = TRUE)
+    if (!is.finite(m) || m == 0) return(rep(FALSE, length(v)))
+    lo <- med - nmads * m; hi <- med + nmads * m
+    (type != "higher" & v < lo) | (type != "lower" & v > hi)
+  }
+  per_sample_out <- function(metric, type, use_log) {
+    md <- seurat@meta.data; flag <- logical(nrow(md))
+    for (idx in split(seq_len(nrow(md)), md$sample)) flag[idx] <- mad_out(md[[metric]][idx], type, use_log)
+    flag
+  }
+
+  if (qc_method == "adaptive") {
+    log_step(STEP, STEP_NAME, 60, sprintf("Adaptive QC (per-sample MAD, nmads=%.1f); hb_pct=%.1f%%...", nmads, hb_thr))
+    bad <- per_sample_out("nFeature_RNA", "lower",  TRUE) |
+           per_sample_out("nCount_RNA",   "lower",  TRUE) |
+           per_sample_out("percent.mt",   "higher", FALSE) |
+           (seurat$nCount_RNA <= 0) |
+           (seurat$percent.hb  > hb_thr)
+    seurat <- seurat[, !bad]
+  } else {
+    log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%% hb_pct=%.1f%%...",
+             params$min_genes, params$max_genes, mt_thr, hb_thr))
+    seurat <- subset(seurat,
+      subset = nFeature_RNA >= params$min_genes &
+               nFeature_RNA <= params$max_genes &
+               nCount_RNA   >  0 &
+               percent.mt   <= mt_thr &
+               percent.hb   <= hb_thr)
+  }
   n_after <- ncol(seurat)
 
   p_post <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),

@@ -133,7 +133,7 @@ class Project(Document):
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "organism": "human"},
     2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100,
-        "decontx_enable": True, "doublet_enable": True},
+        "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"],
         "cellcycle_score": True},  # LogNormalize is more memory-efficient for large cohorts
