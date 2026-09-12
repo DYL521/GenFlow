@@ -112,3 +112,15 @@
   font-size: var(--t-11);
   color: var(--ink-dim);
 }
+
+/* Compact study cards show metadata, not placeholder scientific plots. */
+.card { border-color: var(--border); border-radius: 9px; height: 100%; }
+.preview { height: 58px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.pillOverlay { top: 17px; left: 16px; }
+.codeOverlay { right: 45px; top: 18px; bottom: auto; font-size: 9px; background: none; padding: 2px; }
+.menu { top: 13px; }
+.menuBtn { background: none; }
+.title { font-family: var(--ff-sans); font-size: 14px; }
+.body { padding: 17px; }
+.metricVal { font-size: 17px; }
+.groups { font-size: 11px; }

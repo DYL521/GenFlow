@@ -228,3 +228,37 @@ button { font: inherit; cursor: pointer; }
 }
 
 /* Petri-dish blobs live in components/brand/SpecimenBg/styles.module.css */
+
+/* Research workspace: neutral surfaces keep scientific figures legible. */
+.workspace {
+  --workspace-sidebar: 228px;
+  --ff-display: var(--ff-sans);
+  --ff-accent: var(--ff-sans);
+  padding-left: var(--workspace-sidebar);
+  background: var(--bg);
+}
+:root, [data-theme="light"] {
+  --bg: #f5f7fa;
+  --bg-warm: #eef2f5;
+  --surface-2: #f8fafb;
+  --surface-3: #eef2f5;
+  --ink: #182b3c;
+  --ink-mid: #526575;
+  --ink-dim: #6d7e8b;
+  --ink-faint: #a5b1bd;
+  --border: #e2e8ed;
+  --border-strong: #cbd5df;
+  --hairline: #eaf0f4;
+  --stain-jade: #127d80;
+  --stain-jade-2: #096569;
+  --stain-jade-soft: #127d8010;
+  --shadow-1: 0 1px 2px #182b3c06;
+  --shadow-2: 0 3px 14px #182b3c08;
+}
+.workspace-main { padding: 32px clamp(16px, 2.6vw, 40px) 60px; width: 100%; max-width: 1640px; margin: 0 auto; min-width: 0; }
+.workspace .t-display { font-weight: 650; letter-spacing: -.03em; line-height: 1.2; }
+.workspace :is(input, select, textarea) { font-family: var(--ff-sans); }
+:where(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+@media(max-width: 900px) { .workspace { padding-left: 0; } .workspace-main { padding-top: 24px; } }
+@media(prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+@media print { .workspace { padding-left: 0; } .workspace-main { max-width: none; padding: 0; } }

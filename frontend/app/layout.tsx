@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { Providers } from './providers'
-import { SpecimenBg } from '@/components/brand/SpecimenBg'
 import './globals.css'
 
 export const metadata: Metadata = { title: 'GenFlow — 单细胞分析平台' }
@@ -28,7 +27,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Providers>
-          <SpecimenBg />
           {children}
         </Providers>
       </body>

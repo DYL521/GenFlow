@@ -177,3 +177,31 @@ test('draft auto-save only writes real changes and preserves excluded samples', 
   assert.equal(pPlan.steps.length, 1)
   assert.equal(pPlan.steps[0].num, 2)
 })
+
+test('workspace routes every project state to its actionable destination', () => {
+  const { projectDestination, projectStatus } = loader()('lib/project-workspace.ts')
+  const base = { id: 'study', display_status: 'idle' }
+  assert.equal(projectDestination(base), '/new?project=study')
+  assert.equal(projectDestination({ ...base, display_status: 'completed' }), '/projects/study/result')
+  for (const display_status of ['failed', 'running', 'partial', 'stale']) {
+    assert.equal(projectDestination({ ...base, display_status }), '/projects/study/progress')
+  }
+  assert.equal(projectDestination({ ...base, display_status: 'partial', awaiting_annotation_review: true }), '/projects/study/annotation')
+  assert.equal(projectStatus({ ...base, display_status: 'running', awaiting_annotation_review: true }), 'running')
+})
+
+test('workspace filters all states, trims search, sorts without changing server order', () => {
+  const { selectProjects, PROJECT_FILTERS } = loader()('lib/project-workspace.ts')
+  const projects = [
+    { id: 'a', name: 'Alpha', description: 'Liver', display_status: 'partial', updated_at: '2026-09-10' },
+    { id: 'b', name: 'Beta', description: '', display_status: 'stale', updated_at: '2026-09-12' },
+    { id: 'c', name: 'Gamma', description: '', display_status: 'partial', awaiting_annotation_review: true, updated_at: '2026-09-11' },
+  ]
+  assert.ok(PROJECT_FILTERS.includes('partial') && PROJECT_FILTERS.includes('stale'))
+  assert.equal(selectProjects(projects, 'partial', '', 'updated').length, 1)
+  assert.equal(selectProjects(projects, 'awaiting_review', '', 'updated')[0].id, 'c')
+  assert.equal(selectProjects(projects, 'all', '  LIVER  ', 'updated')[0].id, 'a')
+  assert.equal(selectProjects(projects, 'all', '', 'updated')[0].id, 'b')
+  assert.equal(selectProjects(projects, 'all', '', 'name')[0].id, 'a')
+  assert.equal(projects[0].id, 'a')
+})

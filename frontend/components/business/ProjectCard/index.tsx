@@ -1,10 +1,11 @@
 'use client'
 import Link from 'next/link'
-import { AlertTriangle, Clock, ArrowUpRight, MoreVertical, Trash2, Workflow } from 'lucide-react'
+import { ArrowUpRight, MoreVertical, Trash2, Workflow } from 'lucide-react'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
 import { DropdownMenu } from '@/components/primitives/DropdownMenu'
 import { useLang, useT } from '@/lib/i18n'
 import type { Project } from '@/lib/api'
+import { projectDestination, projectStatus } from '@/lib/project-workspace'
 import styles from './styles.module.css'
 
 const STATUS_TONE: Record<Project['display_status'], PillTone> = {
@@ -45,18 +46,14 @@ export function groupComparison(project: Project) {
 export function ProjectCard({ project, onRequestDelete }: { project: Project; onRequestDelete?: (project: Project) => void }) {
   const t = useT()
   const { lang } = useLang()
-  const status = project.display_status
-  const href =
-    status === 'completed' ? `/projects/${project.id}/result`
-    : status === 'awaiting_review' ? `/projects/${project.id}/annotation`
-    : status === 'idle' ? `/new?project=${project.id}`
-    : `/projects/${project.id}/progress`
+  const status = projectStatus(project)
+  const href = projectDestination(project)
   // Completed projects otherwise only reach /result, with no path back to the
   // pipeline view where single-step re-runs live.
   const showPipelineLink = status === 'completed' || status === 'failed' || status === 'partial' || status === 'stale'
 
   const updated = new Date(project.updated_at).toLocaleDateString()
-  const sampleCount = project.grouping?.samples?.length ?? 0
+  const sampleCount = project.grouping?.samples?.filter(sample => sample.group !== 'exclude').length ?? 0
   const cmp = groupComparison(project)
 
   return (
@@ -74,16 +71,6 @@ export function ProjectCard({ project, onRequestDelete }: { project: Project; on
     )}
     <Link href={href} className={styles.card}>
       <div className={styles.preview}>
-        {status === 'failed' ? (
-          <div className={styles.previewEmpty} style={{ color: 'var(--error)' }}>
-            <AlertTriangle size={26} />
-          </div>
-        ) : (
-          <div className={styles.previewEmpty}>
-            <Clock size={20} />
-            <span>{t(STATUS_KEY[status])}</span>
-          </div>
-        )}
         <div className={styles.pillOverlay}>
           <Pill tone={STATUS_TONE[status]} dot>
             {t(STATUS_KEY[status])}
