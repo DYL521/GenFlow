@@ -3,50 +3,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { ChevronRight, Download, FileText, Microscope, Printer, Search, Sliders, Workflow } from 'lucide-react'
+import { ResultImage as FigureImg } from '@/components/business/ResultImage'
 import { Button } from '@/components/primitives/Button'
 import { Modal } from '@/components/primitives/Modal'
-import { UMAP } from '@/components/business/figures/UMAP'
-import { Volcano } from '@/components/business/figures/Volcano'
-import { PathwayBars } from '@/components/business/figures/PathwayBars'
-import { Chord } from '@/components/business/figures/Chord'
-import { CoverFigure } from '@/components/business/figures/CoverFigure'
-import { MarkerDotPlot } from '@/components/business/figures/MarkerDotPlot'
-import { SubUmap } from '@/components/business/figures/SubUmap'
 import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type ReportConfig, type AccentName } from '@/components/business/CustomizePanel'
 
-// Render an R-pipeline output PNG. If the file doesn't exist (yet) or fails
-// to load, fall back to the SVG mock child component so the section still
-// shows something.
-function FigureImg({ src, alt, fallback, height = 420 }: {
-  src: string; alt: string; fallback: React.ReactNode; height?: number
-}) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <>{fallback}</>
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      style={{
-        width: '100%',
-        height,
-        ['--figure-height' as never]: `${height}px`,
-        objectFit: 'contain',
-        display: 'block',
-        background: 'var(--surface)',
-        borderRadius: 8,
-      }}
-    />
-  )
-}
 import { useLang, useT } from '@/lib/i18n'
 import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
-import { MOCK_SUMMARY, REPORT_STEPS } from '@/lib/mock/results'
+import { toastBus } from '@/lib/toast-bus'
+import { REPORT_STEPS } from '@/lib/mock/results'
 
-// Real numbers fetched from /api/projects/{id}/summary; we overlay them on
-// the existing MOCK_SUMMARY shape so the rest of the file keeps working —
-// only KPI strings / cover deck pull from real data when present.
+// Summary fields remain unavailable until returned by the pipeline.
 type RealSummary = {
   project_name?: string
   updated_at?: string
@@ -87,12 +54,6 @@ const ACCENT_SOFT_MAP: Record<AccentName, string> = {
   indigo: 'var(--stain-indigo-soft)',
 }
 
-const FALLBACK_TIMINGS: StepTiming[] = [
-  { step: 2, name: '质量控制', duration_human: '17s', duration_sec: 17 },
-  { step: 4, name: '批次矫正 (Harmony)', duration_human: '38s', duration_sec: 38 },
-  { step: 6, name: '细胞类型注释', duration_human: '1min', duration_sec: 87 },
-  { step: 8, name: '差异表达与富集分析', duration_human: '2min', duration_sec: 126 },
-]
 
 const RUN_SECTION = { id: 'run-summary', titleKey: 'run-summary' }
 
@@ -102,34 +63,28 @@ export default function ResultPage() {
   const params = useParams<{ id: string }>()
   const id = params.id
 
-  const { data: project } = useSWR<Project>(['/project', id], () => getProject(id))
-  const { data: realSummary } = useSWR<RealSummary>(
+  const { data: project, error: projectError, isLoading: projectLoading } = useSWR<Project>(['/project', id], () => getProject(id))
+  const { data: realSummary, error: summaryError, mutate: reloadSummary } = useSWR<RealSummary>(
     id ? ['/project-summary', id] : null,
-    () => api.get<RealSummary>(`/api/projects/${id}/summary`).then(r => r.data).catch(() => ({}))
+    () => api.get<RealSummary>(`/api/projects/${id}/summary`).then(r => r.data)
   )
-  const { data: assets } = useSWR<ProjectAssets>(
+  const { data: assets, error: assetsError } = useSWR<ProjectAssets>(
     id ? ['/project-assets', id] : null,
-    () => getProjectAssets(id).catch(() => ({ figures: [], tables: [] }))
+    () => getProjectAssets(id)
   )
-  // Real-or-mock helpers — render real numbers when the summary endpoint
-  // gives us one, fall back to the demo values otherwise.
-  const v = <T,>(real: T | null | undefined, mock: T): T => (real == null ? mock : real)
   const SUM = {
-    total_cells: v(realSummary?.total_cells, MOCK_SUMMARY.total_cells),
-    samples:     v(realSummary?.samples, MOCK_SUMMARY.samples),
-    retained_pct: v(realSummary?.retained_pct, MOCK_SUMMARY.retained_pct),
-    clusters:    v(realSummary?.clusters, MOCK_SUMMARY.clusters),
-    cell_types:  v(realSummary?.cell_types, MOCK_SUMMARY.cell_types),
-    duration:    realSummary?.duration_human || MOCK_SUMMARY.duration,
-    total_degs:  v(realSummary?.total_degs, MOCK_SUMMARY.total_degs),
-    significant_pathways: v(realSummary?.significant_pathways, MOCK_SUMMARY.significant_pathways),
-    lr_pairs:    v(realSummary?.lr_pairs, MOCK_SUMMARY.lr_pairs),
+    total_cells: realSummary?.total_cells ?? '—',
+    samples:     realSummary?.samples ?? '—',
+    retained_pct: realSummary?.retained_pct ?? '—',
+    clusters:    realSummary?.clusters ?? '—',
+    cell_types:  realSummary?.cell_types ?? '—',
+    duration:    realSummary?.duration_human || '—',
+    total_degs:  realSummary?.total_degs ?? '—',
+    significant_pathways: realSummary?.significant_pathways ?? '—',
+    lr_pairs:    realSummary?.lr_pairs ?? '—',
     cellchat_skipped: realSummary?.cellchat_skipped ?? false,
     top_types: realSummary?.top_types ?? [],
   }
-  // Real figure paths served by `/api/projects/{id}/figures/{filename}` after
-  // step 5/6/8 ran. Frontend `<FigureImg>` wraps them with a graceful
-  // fallback to the SVG mock components when the file 404s (pre-step state).
   const fig = (name: string) => assetUrl(`/api/projects/${id}/figures/${name}`)
   const FIGS = {
     umap: fig('06_umap_annotated.png'),
@@ -238,7 +193,7 @@ export default function ResultPage() {
     }
   }, [tocItems])
 
-  const reportName = config.reportTitle.trim() || project?.name || (lang === 'zh' ? '示例分析报告' : 'Demo Analysis Report')
+  const reportName = config.reportTitle.trim() || project?.name || (lang === 'zh' ? '分析报告' : 'Analysis report')
   const publishedAt = project?.updated_at ? new Date(project.updated_at) : new Date()
   const groupNames = project?.grouping?.groups?.map((g) => g.name).filter(Boolean) ?? []
   const controlGroup = project?.grouping?.control_group || groupNames[0]
@@ -266,8 +221,8 @@ export default function ResultPage() {
 
   const accentColor = ACCENT_MAP[config.accent]
   const themeStyle = { ['--primary' as never]: accentColor, ['--primary-soft' as never]: ACCENT_SOFT_MAP[config.accent] }
-  const timings = realSummary?.step_timings?.length ? realSummary.step_timings : FALLBACK_TIMINGS
-  const maxTimingSec = Math.max(...timings.map((ti) => ti.duration_sec ?? 20), 1)
+  const timings = realSummary?.step_timings ?? []
+  const maxTimingSec = Math.max(...timings.map((ti) => ti.duration_sec ?? 0), 1)
   const artifacts = realSummary?.artifacts?.length ? realSummary.artifacts : []
   const figureNames = assets?.figures ?? []
   const tableNames = assets?.tables ?? []
@@ -311,7 +266,13 @@ export default function ResultPage() {
   const buildReportHtml = async () => {
     const toc = document.querySelector(`.${styles.toc}`)?.cloneNode(true) as HTMLElement | null
     const report = document.querySelector(`.${styles.report}`)?.cloneNode(true) as HTMLElement | null
-    if (!report) return ''
+    if (!report) throw new Error('Report is not ready')
+    report.querySelectorAll<HTMLElement>('[data-export-table]').forEach(section => {
+      const slot = document.createElement('div')
+      slot.dataset.exportTable = section.dataset.exportTable
+      section.replaceWith(slot)
+    })
+    report.querySelectorAll('input, select').forEach(el => el.remove())
     report.querySelectorAll(`.${styles.actions}`).forEach((el) => el.remove())
     const normalizeSrc = (src: string) => {
       const match = src.match(/\/api\/projects\/[^/]+\/figures\/([^?#]+)/)
@@ -327,6 +288,7 @@ export default function ResultPage() {
       Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(async (link) => {
         try {
           const res = await fetch(link.href)
+          if (!res.ok) throw new Error('Stylesheet unavailable')
           const css = await res.text()
           return `<style>/* ${escapeHtml(link.href)} */\n${css}</style>`
         } catch {
@@ -376,12 +338,14 @@ export default function ResultPage() {
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000)
     } catch (e) {
-      window.alert(apiErrorMessage(e, lang === 'zh' ? '打包下载失败' : 'Failed to download bundle'))
+      toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '打包下载失败' : 'Failed to download bundle') })
     } finally {
       setDownloadingBundle(false)
     }
   }
 
+  if (projectError) return <div role="alert">{lang === 'zh' ? '无法加载项目，请返回工作台重试。' : 'Unable to load project. Return to the workbench to retry.'}<Button href="/bench">{lang === 'zh' ? '返回工作台' : 'Back to workbench'}</Button></div>
+  if (projectLoading || !project) return <p role="status">{lang === 'zh' ? '正在加载项目…' : 'Loading project…'}</p>
   return (
     <div className={styles.page} style={themeStyle}>
       <aside className={styles.toc}>
@@ -409,6 +373,9 @@ export default function ResultPage() {
         style={themeStyle}
       >
         <header className={styles.cover}>
+          <p role="status">{lang === 'zh' ? '仅展示已生成结果；— 表示数据暂不可用。表格为分页预览，完整数据请查看下载包内 CSV。' : 'Only generated results are shown; — means unavailable. Tables are paginated previews; full data is in the downloaded CSV files.'}</p>
+          {(summaryError || assetsError) && <div role="alert">{lang === 'zh' ? '部分结果加载失败。' : 'Some results failed to load.'}<Button variant="outline" onClick={() => { void reloadSummary(); window.location.reload() }}>{lang === 'zh' ? '重新加载' : 'Reload'}</Button></div>}
+          {project?.display_status !== 'completed' && <p role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
           <div className={styles.coverEyebrow}>
             <span>GenFlow report</span>
             <span className={styles.coverSep}>—</span>
@@ -457,19 +424,19 @@ export default function ResultPage() {
               onClick={downloadResultBundle}
               loading={downloadingBundle}
             >
-              {lang === 'zh' ? '打包下载' : 'Download bundle'}
+              {lang === 'zh' ? '下载离线报告与完整表格' : 'Download offline report & full tables'}
             </Button>
             <Button
               variant="outline"
               leading={<Printer size={14} />}
               onClick={() => window.print()}
             >
-              {lang === 'zh' ? '下载 PDF' : 'Download PDF'}
+              {lang === 'zh' ? '打印 / 另存为 PDF' : 'Print / save as PDF'}
             </Button>
           </div>
           {config.showCoverFigure && (
             <div className={styles.coverViz}>
-              <CoverFigure />
+              <FigureImg src={FIGS.umap} alt="Cell type UMAP" />
             </div>
           )}
         </header>
@@ -493,7 +460,7 @@ export default function ResultPage() {
                   <tr key={row.step}>
                     <td className={styles.timingNum}>{String(row.step).padStart(2, '0')}</td>
                     <td>{row.name}</td>
-                    <td className={styles.timingBar}><i style={{ width: `${Math.max(12, Math.min(100, ((row.duration_sec ?? 20) / maxTimingSec) * 100))}%` }} /></td>
+                    <td className={styles.timingBar}><i style={{ width: `${Math.max(12, Math.min(100, ((row.duration_sec ?? 0) / maxTimingSec) * 100))}%` }} /></td>
                     <td className={styles.timingDur}>{row.duration_human || `${Math.round(row.duration_sec ?? 0)}s`}</td>
                   </tr>
                 ))}
@@ -530,9 +497,13 @@ export default function ResultPage() {
               meta="Seurat · DoubletFinder / Scrublet · mt% filter"
             />
             <div id="step2-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.qcPre} alt="QC before filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
-              <ReportFigure src={FIGS.qcPost} alt="QC after filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
-              <ReportFigure src={FIGS.qcScatter} alt="QC scatter" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '质控指标散点关系。' : 'QC metric scatter relationships.'} height={280} />
+              <ReportFigure src={FIGS.qcPre} alt="QC before filtering" caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
+              <ReportFigure src={FIGS.qcPost} alt="QC after filtering" caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
+              <ReportFigure src={FIGS.qcScatter} alt="QC scatter" caption={lang === 'zh' ? '质控指标散点关系。' : 'QC metric scatter relationships.'} height={280} />
+            </div>
+            <div id="step2-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="02_qc_summary.csv" title={lang === 'zh' ? '各样本质控汇总' : 'Per-sample QC summary'} description={lang === 'zh' ? '每个样本过滤前后的细胞数、保留率与 nFeature / 线粒体比例中位数。' : 'Cells before/after filtering, retention, and median nFeature / mt% per sample.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="02_doublet_rate.csv" title={lang === 'zh' ? '双细胞比例' : 'Doublet rate'} description={lang === 'zh' ? '各样本 scDblFinder 双细胞检出比例。' : 'Per-sample scDblFinder doublet fraction.'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -547,7 +518,10 @@ export default function ResultPage() {
               meta="SCTransform / LogNormalize · ScaleFactor 10000"
             />
             <div id="step3-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.variable} alt="Variable features" fallback={<UMAP height={360} />} caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={360} />
+              <ReportFigure src={FIGS.variable} alt="Variable features" caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={360} />
+            </div>
+            <div id="step3-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="03_variable_features.csv" title={lang === 'zh' ? '高变基因表' : 'Highly variable genes'} description={lang === 'zh' ? '按方差排序的高变基因及其均值 / 标准化方差。' : 'Variance-ranked variable genes with mean / standardized variance.'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -562,7 +536,10 @@ export default function ResultPage() {
               meta="Harmony · PCA integration"
             />
             <div id="step4-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" fallback={<UMAP height={360} />} caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
+              <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
+            </div>
+            <div id="step4-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="04_pca_variance.csv" title={lang === 'zh' ? 'PCA 各主成分方差' : 'PCA variance per PC'} description={lang === 'zh' ? '每个主成分解释的方差比例与累计比例（对应 elbow plot 选维）。' : 'Variance explained and cumulative fraction per PC (matches the elbow plot).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -577,9 +554,13 @@ export default function ResultPage() {
               meta="PCA · UMAP · Louvain / Leiden"
             />
             <div id="step5-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.elbow} alt="Elbow plot" fallback={<UMAP height={280} />} caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
-              <ReportFigure src={FIGS.clustree} alt="Clustree" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
-              <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" fallback={<UMAP height={300} />} caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+              <ReportFigure src={FIGS.elbow} alt="Elbow plot" caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
+              <ReportFigure src={FIGS.clustree} alt="Clustree" caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
+              <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+            </div>
+            <div id="step5-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="05_cluster_composition.csv" title={lang === 'zh' ? '各聚类细胞组成' : 'Cluster composition'} description={lang === 'zh' ? '每个聚类的细胞总数，及按样本 / 分组的细胞数分布。' : 'Cell count per cluster, broken down by sample and group.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="05_cell_cluster_assignment.csv" title={lang === 'zh' ? '细胞-聚类归属表' : 'Cell → cluster assignment'} description={lang === 'zh' ? '每个细胞属于哪个聚类（可搜索 barcode / 样本 / 聚类编号）。' : 'Which cluster each cell belongs to (search by barcode / sample / cluster).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -601,13 +582,13 @@ export default function ResultPage() {
                 : 'FindAllMarkers (Wilcoxon, log2FC > 0.25, min.pct > 0.25) was used to identify cluster marker genes. Marker dot plots show expression evidence for candidate cell-type labels; final annotation should consider known markers, tissue context, and manual review.'}</p>
             </div>
             <div id="step6-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.proportion} alt="Cell-type proportions" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '各组细胞类型比例。' : 'Cell-type proportions by group.'} height={300} />
-              <ReportFigure src={FIGS.proportionSample} alt="Cell-type proportions by sample" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '各样本细胞类型比例。' : 'Cell-type proportions by sample.'} height={300} />
-              <ReportFigure src={FIGS.proportionBox} alt="Cell-type proportion boxplot" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '细胞比例组间分布。' : 'Between-group cell proportion distribution.'} height={300} />
+              <ReportFigure src={FIGS.proportion} alt="Cell-type proportions" caption={lang === 'zh' ? '各组细胞类型比例。' : 'Cell-type proportions by group.'} height={300} />
+              <ReportFigure src={FIGS.proportionSample} alt="Cell-type proportions by sample" caption={lang === 'zh' ? '各样本细胞类型比例。' : 'Cell-type proportions by sample.'} height={300} />
+              <ReportFigure src={FIGS.proportionBox} alt="Cell-type proportion boxplot" caption={lang === 'zh' ? '细胞比例组间分布。' : 'Between-group cell proportion distribution.'} height={300} />
             </div>
-            <ReportFigure src={FIGS.featureMarkers} alt="Feature marker plots" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'} height={360} />
+            <ReportFigure src={FIGS.featureMarkers} alt="Feature marker plots" caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'} height={360} />
             <div className={styles.figure}>
-              <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360} fallback={<MarkerDotPlot />} />
+              <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360} />
               <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.dotMarkers))}</div>
               <div className={styles.caption}>
                 <strong>Figure 1.</strong>{' '}
@@ -616,9 +597,9 @@ export default function ResultPage() {
                   : 'Top-marker expression dot plot per cell type. Size = fraction of cells; colour = mean expression.'}
               </div>
             </div>
-            <ReportFigure src={FIGS.markerHeatmap} alt="Marker heatmap" fallback={<MarkerDotPlot />} caption={lang === 'zh' ? '细胞类型 marker 热图。' : 'Cell-type marker heatmap.'} height={420} />
+            <ReportFigure src={FIGS.markerHeatmap} alt="Marker heatmap" caption={lang === 'zh' ? '细胞类型 marker 热图。' : 'Cell-type marker heatmap.'} height={420} />
             <div className={styles.figure}>
-              <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420} fallback={<UMAP height={420} />} />
+              <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420} />
               <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.umap))}</div>
               <div className={styles.caption}>
                 <strong>Figure 2.</strong>{' '}
@@ -630,6 +611,7 @@ export default function ResultPage() {
             <div id="step6-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="06_celltype_proportion.csv" title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'} description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -654,7 +636,7 @@ export default function ResultPage() {
                 <SubSection stepId="step7" subId="compare" labelKey="res.sub.cellchat_compare">
                   <div className={styles.figureGrid2}>
                     {cellchatFigures.compare.map((name) => (
-                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                     ))}
                   </div>
                 </SubSection>
@@ -662,7 +644,7 @@ export default function ResultPage() {
                 <SubSection stepId="step7" subId="diff" labelKey="res.sub.cellchat_diff">
                   <div className={styles.figureGrid2}>
                     {cellchatFigures.diff.map((name) => (
-                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                     ))}
                   </div>
                 </SubSection>
@@ -670,7 +652,7 @@ export default function ResultPage() {
                 <SubSection stepId="step7" subId="pathway" labelKey="res.sub.cellchat_pathway">
                   <div className={styles.figureGrid2}>
                     {cellchatFigures.pathway.map((name) => (
-                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={320} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
+                      <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                     ))}
                   </div>
                   <div className={styles.tableGrid}>
@@ -685,10 +667,10 @@ export default function ResultPage() {
 
                 <SubSection stepId="step7" subId="bubble" labelKey="res.sub.cellchat_bubble">
                   {cellchatFigures.bubble.map((name) => (
-                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={500} wide />
+                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={500} wide />
                   ))}
                   {cellchatFigures.bubbleFull.map((name) => (
-                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} fallback={<Chord height={360} />} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
+                    <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
                   ))}
                   <div className={styles.tableGrid}>
                     <DataTable
@@ -729,7 +711,6 @@ export default function ResultPage() {
                     key={name}
                     src={fig(name)}
                     alt={captionForFigure(name, lang)}
-                    fallback={<Volcano height={300} />}
                     caption={captionForFigure(name, lang)}
                     height={300}
                   />
@@ -761,7 +742,6 @@ export default function ResultPage() {
                       key={name}
                       src={fig(name)}
                       alt={captionForFigure(name, lang)}
-                      fallback={<PathwayBars />}
                       caption={captionForFigure(name, lang)}
                       height={320}
                     />
@@ -798,7 +778,6 @@ export default function ResultPage() {
                       key={name}
                       src={fig(name)}
                       alt={captionForFigure(name, lang)}
-                      fallback={<PathwayBars />}
                       caption={captionForFigure(name, lang)}
                       height={320}
                     />
@@ -835,7 +814,6 @@ export default function ResultPage() {
                       key={name}
                       src={fig(name)}
                       alt={captionForFigure(name, lang)}
-                      fallback={<PathwayBars />}
                       caption={captionForFigure(name, lang)}
                       height={360}
                     />
@@ -875,10 +853,10 @@ export default function ResultPage() {
             {config.subtypes.ec !== false && (
               <SubSection stepId="step9" subId="ec" labelKey="res.sub.ec">
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" fallback={<SubUmap seed={7} />} caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
+                  <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
                 </div>
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" fallback={<SubUmap seed={8} />} caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
+                  <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
@@ -890,10 +868,10 @@ export default function ResultPage() {
             {config.subtypes.lsec !== false && (
               <SubSection stepId="step9" subId="lsec" labelKey="res.sub.lsec">
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" fallback={<SubUmap seed={9} />} caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
+                  <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
                 </div>
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" fallback={<SubUmap seed={11} />} caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
+                  <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="10_lsec_proportion.csv" title={lang === 'zh' ? 'LSEC 亚群比例表' : 'LSEC subtype proportions'} limit={config.tablePageSize} />
@@ -905,10 +883,10 @@ export default function ResultPage() {
             {config.subtypes.macrophage !== false && (
               <SubSection stepId="step9" subId="mac" labelKey="res.sub.macrophage">
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" fallback={<SubUmap seed={10} />} caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
+                  <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
                 </div>
                 <div className={styles.figureGrid2}>
-                  <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" fallback={<SubUmap seed={12} />} caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
+                  <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="11_mac_proportion.csv" title={lang === 'zh' ? 'Macrophage 亚群比例表' : 'Mac subtype proportions'} limit={config.tablePageSize} />
@@ -1038,20 +1016,65 @@ function MethodBox({ title, desc, meta }: { title: string; desc: string; meta: s
   )
 }
 
-function ReportFigure({ src, alt, fallback, caption, height = 320, wide = false }: {
-  src: string; alt: string; fallback: React.ReactNode; caption: string; height?: number; wide?: boolean
+// Which data table(s) in the downloaded `tables/` folder back each figure.
+// Keyed by figure PNG basename. Lets the report state, under every figure,
+// exactly which CSV holds its underlying numbers — figures and tables don't
+// share a 1:1 filename (e.g. three marker figures all come from one table).
+const FIGURE_TABLES: Record<string, string[]> = {
+  '02_qc_prefilter.png': ['02_qc_summary.csv'],
+  '02_qc_postfilter.png': ['02_qc_summary.csv'],
+  '02_qc_scatter.png': ['02_qc_summary.csv'],
+  '02_decontx_contamination.png': ['02_doublet_rate.csv'],
+  '03_variable_features.png': ['03_variable_features.csv'],
+  '04_elbow_plot.png': ['04_pca_variance.csv'],
+  '05_umap_clusters.png': ['05_cluster_composition.csv', '05_cell_cluster_assignment.csv'],
+  '06_umap_annotated.png': ['06_cell_annotation.csv'],
+  '06_celltype_proportion.png': ['06_celltype_proportion.csv'],
+  '06_celltype_proportion_sample.png': ['06_celltype_proportion_sample.csv'],
+  '06_proportion_boxplot.png': ['06_proportion_test.csv'],
+  '06_dotplot_markers.png': ['06_all_markers_wilcox.csv'],
+  '06_marker_heatmap.png': ['06_all_markers_wilcox.csv'],
+  '06_feature_markers.png': ['06_all_markers_wilcox.csv'],
+  '07_cellchat_compare_count.png': ['07_cellchat_pathways.csv', '07_cellchat_lr_pairs.csv'],
+  '07_cellchat_diff_network.png': ['07_cellchat_lr_pairs.csv'],
+  '07_cellchat_diff_circle.png': ['07_cellchat_lr_pairs.csv'],
+  '07_cellchat_pathway_scatter.png': ['07_cellchat_pathways.csv'],
+  '08_volcano_EC_disease_vs_control.png': ['08_deg_EC_disease_vs_control.csv'],
+  '08_volcano_EC.png': ['08_deg_EC_disease_vs_control.csv'],
+  '08_volcano_Macrophage_disease_vs_control.png': ['08_deg_Macrophage_disease_vs_control.csv'],
+  '08_volcano_Macrophage.png': ['08_deg_Macrophage_disease_vs_control.csv'],
+  '08_gsea_go_EC.png': ['08_gsea_go_EC.csv'],
+  '08_gsea_go_EC_disease_vs_control.png': ['08_gsea_go_EC_disease_vs_control.csv'],
+  '09_ec_subtype_umap.png': ['09_ec_subtype_markers.csv'],
+  '09_ec_proportion.png': ['09_ec_proportion.csv'],
+  '10_lsec_subtype_umap.png': ['10_lsec_subtype_markers.csv'],
+  '10_lsec_proportion.png': ['10_lsec_proportion.csv'],
+  '11_mac_subtype_umap.png': ['11_mac_subtype_markers.csv', '11_mac_polarization.csv'],
+  '11_mac_proportion.png': ['11_mac_proportion.csv'],
+}
+
+function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
+  src: string; alt: string; caption: string; height?: number; wide?: boolean
 }) {
+  const { lang } = useLang()
   const [open, setOpen] = useState(false)
   const source = provenanceForFile(filenameFromSrc(src))
+  const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
   return (
     <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`}>
       <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label="Open full-size image">
         <Search size={14} />
       </button>
       <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(true) }}>
-        <FigureImg src={src} alt={alt} height={height} fallback={fallback} />
+        <FigureImg src={src} alt={alt} height={height} />
       </div>
       {source && <div className={styles.provenance}>{source}</div>}
+      {relatedTables.length > 0 && (
+        <div className={styles.provenance}>
+          {lang === 'zh' ? '对应数据表 · tables/ ：' : 'Data tables · tables/ : '}
+          {relatedTables.join(' , ')}
+        </div>
+      )}
       <figcaption className={styles.caption}>{caption}</figcaption>
       <Modal open={open} onClose={() => setOpen(false)} size="xl" title={alt}>
         <div className={styles.zoomBody}>
@@ -1088,7 +1111,7 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
   const canPrev = offset > 0
   const canNext = offset + limit < total
   return (
-    <section ref={ref} className={styles.tableBlock}>
+    <section ref={ref} className={styles.tableBlock} data-export-table={filename}>
       <div className={styles.tableHead}>
         <div>
           <h3>{title}</h3>
@@ -1100,7 +1123,7 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
         </span>
       </div>
       {error ? (
-        <div className={styles.emptyTable}>尚未生成该表格</div>
+        <div className={styles.emptyTable} role="alert">{error?.response?.status === 404 ? '该表格尚未生成或不可用。' : '表格加载失败，请刷新后重试。'}</div>
       ) : (
         <>
           <div className={styles.tableTools}>

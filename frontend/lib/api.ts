@@ -42,6 +42,16 @@ api.interceptors.request.use(config => {
   return config
 })
 
+api.interceptors.response.use(response => response, error => {
+  if (error.response?.status === 401 && typeof window !== 'undefined' &&
+    !['/login', '/register'].includes(window.location.pathname)) {
+    localStorage.removeItem('token')
+    const next = window.location.pathname + window.location.search
+    window.location.replace('/login?expired=1&next=' + encodeURIComponent(next))
+  }
+  return Promise.reject(error)
+})
+
 // ── Auth ─────────────────────────────────────────────────────────────────────
 export const authRegister = (p: { name: string; phone?: string; email?: string; password: string }) =>
   api.post('/api/auth/register', p).then(r => r.data)
@@ -124,6 +134,15 @@ export const listProjects  = () => api.get<Project[]>('/api/projects').then(r =>
 export const getProject    = (id: string) => api.get<Project>(`/api/projects/${id}`).then(r => r.data)
 export const createProject = (name: string, description = '') =>
   api.post<Project>('/api/projects', { name, description }).then(r => r.data)
+export const deleteProject = (id: string) =>
+  api.delete<{ status: string; id: string }>(`/api/projects/${id}`).then(r => r.data)
+// Per-page cross-device drafts (key: 'annotation' | 'markers').
+export const getDraft = <T = unknown>(id: string, key: string) =>
+  api.get<{ key: string; data: T | null }>(`/api/projects/${id}/drafts/${key}`).then(r => r.data.data)
+export const putDraft = (id: string, key: string, data: unknown) =>
+  api.put(`/api/projects/${id}/drafts/${key}`, { data }).then(r => r.data)
+export const deleteDraft = (id: string, key: string) =>
+  api.delete(`/api/projects/${id}/drafts/${key}`).then(r => r.data)
 export const updateGrouping = (id: string, grouping: Grouping) =>
   api.patch(`/api/projects/${id}/grouping`, grouping).then(r => r.data)
 export const deleteSample  = (projectId: string, sampleId: string, resetSteps = false) =>

@@ -44,6 +44,68 @@ async def test_get_project(client):
     assert r.json()["id"] == pid
 
 @pytest.mark.asyncio
+async def test_delete_project(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "DeleteMe"}, headers=headers)).json()["id"]
+    r = await client.delete(f"/api/projects/{pid}", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["status"] == "deleted"
+    # Gone from listing and 404 on direct fetch.
+    assert (await client.get("/api/projects", headers=headers)).json() == []
+    assert (await client.get(f"/api/projects/{pid}", headers=headers)).status_code == 404
+
+@pytest.mark.asyncio
+async def test_delete_project_rejects_other_user(client):
+    owner = await _register_and_login(client)
+    pid = (await client.post("/api/projects", json={"name": "Owned"},
+                             headers={"Authorization": f"Bearer {owner}"})).json()["id"]
+    await client.post("/api/auth/register", json={
+        "email": "other@example.com", "password": "pw12345", "name": "Other"})
+    other = (await client.post("/api/auth/login", json={
+        "identifier": "other@example.com", "password": "pw12345"})).json()["access_token"]
+    r = await client.delete(f"/api/projects/{pid}", headers={"Authorization": f"Bearer {other}"})
+    assert r.status_code == 404  # ownership scoped: not found for a non-owner
+
+@pytest.mark.asyncio
+async def test_get_project_step_cache_includes_params(client):
+    # Cross-device draft restore reads step_cache[*].params; regression guard so
+    # the backend keeps honoring that contract (was previously omitted → /new
+    # crashed when reopening a saved project with no local draft).
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "ParamsRoundTrip"}, headers=headers)).json()["id"]
+    await client.patch(f"/api/projects/{pid}/steps/2/params", json={"params": {"min_genes": 321}}, headers=headers)
+    cache = (await client.get(f"/api/projects/{pid}", headers=headers)).json()["step_cache"]
+    step2 = next(c for c in cache if c["step"] == 2)
+    assert "params" in step2 and step2["params"].get("min_genes") == 321
+
+@pytest.mark.asyncio
+async def test_page_draft_round_trip(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "Drafts"}, headers=headers)).json()["id"]
+    # Empty before any write.
+    assert (await client.get(f"/api/projects/{pid}/drafts/annotation", headers=headers)).json()["data"] is None
+    # Store and read back an opaque blob.
+    blob = {"source": "sig", "clusters": [{"id": "c0"}], "mergeMap": {"c1": "c0"}}
+    assert (await client.put(f"/api/projects/{pid}/drafts/annotation", json={"data": blob}, headers=headers)).status_code == 200
+    assert (await client.get(f"/api/projects/{pid}/drafts/annotation", headers=headers)).json()["data"] == blob
+    # Unrelated key is independent; delete clears only the target.
+    await client.put(f"/api/projects/{pid}/drafts/markers", json={"data": {"text": "x"}}, headers=headers)
+    await client.delete(f"/api/projects/{pid}/drafts/annotation", headers=headers)
+    assert (await client.get(f"/api/projects/{pid}/drafts/annotation", headers=headers)).json()["data"] is None
+    assert (await client.get(f"/api/projects/{pid}/drafts/markers", headers=headers)).json()["data"] == {"text": "x"}
+
+@pytest.mark.asyncio
+async def test_page_draft_rejects_unknown_key(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "Drafts2"}, headers=headers)).json()["id"]
+    assert (await client.get(f"/api/projects/{pid}/drafts/evil", headers=headers)).status_code == 404
+    assert (await client.put(f"/api/projects/{pid}/drafts/evil", json={"data": {}}, headers=headers)).status_code == 404
+
+@pytest.mark.asyncio
 async def test_update_grouping(client):
     token = await _register_and_login(client)
     headers = {"Authorization": f"Bearer {token}"}

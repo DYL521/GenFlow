@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { Pill } from '@/components/primitives/Pill'
-import { MiniUmap, hashSeed } from '@/components/business/figures/MiniUmap'
+import { Activity } from 'lucide-react'
 import { groupComparison } from '@/components/business/ProjectCard'
 import { useLang, useT } from '@/lib/i18n'
 import type { Project } from '@/lib/api'
@@ -12,13 +12,13 @@ export function RunningCard({ project }: { project: Project }) {
   const { lang } = useLang()
   const pct = project.steps_total ? Math.round((project.steps_done / project.steps_total) * 100) : 0
   const cmp = groupComparison(project)
-  const seed = hashSeed(project.id)
+  const activeStep = project.step_cache.find(step => step.status === 'running')
 
   return (
     <Link href={`/projects/${project.id}/progress`} className={styles.card}>
       <div className={styles.stripe} style={{ background: `linear-gradient(90deg, var(--running) 0%, var(--running) ${pct}%, transparent ${pct}%)` }} />
-      <div className={styles.thumb}>
-        <MiniUmap seed={seed} clusters={6} dotCount={50} />
+      <div className={styles.thumb} style={{ display: 'grid', placeItems: 'center', color: 'var(--primary)' }}>
+        <Activity size={26} />
       </div>
       <div className={styles.info}>
         <div className={styles.pillRow}>
@@ -27,7 +27,7 @@ export function RunningCard({ project }: { project: Project }) {
         </div>
         <div className={styles.name}>{project.name}</div>
         <div className={styles.meta}>
-          <span>{lang === 'zh' ? `第 ${project.steps_done + 1} 步` : `Step ${project.steps_done + 1}`}</span>
+          <span>{activeStep ? (lang === 'zh' ? `第 ${activeStep.step} 步 · ${activeStep.name}` : `Step ${activeStep.step}`) : (lang === 'zh' ? '等待步骤状态' : 'Waiting for step status')}</span>
           {cmp && (
             <>
               <span className={styles.dot}>·</span>

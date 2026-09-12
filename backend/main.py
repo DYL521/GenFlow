@@ -22,7 +22,22 @@ async def lifespan(app: FastAPI):
     yield
     client.close()
 
-app = FastAPI(title="GenFlow API", lifespan=lifespan)
+app = FastAPI(
+    title="GenFlow API",
+    version="0.1.0",
+    description="GenFlow scRNA-seq 分析平台后端 API，提供用户认证、项目管理、样本上传、流水线运行、结果查看等能力。",
+    contact={"name": "GenFlow Team"},
+    lifespan=lifespan,
+    openapi_tags=[
+        {"name": "auth", "description": "用户认证与个人信息"},
+        {"name": "projects", "description": "项目 CRUD、样本分组、报告与结果资源"},
+        {"name": "steps", "description": "步骤参数、日志与文件下载"},
+        {"name": "runs", "description": "流水线运行生命周期"},
+        {"name": "upload", "description": "预签名上传地址与完成回调"},
+        {"name": "ws", "description": "WebSocket 实时进度推送"},
+        {"name": "admin", "description": "系统配置与限制"},
+    ],
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,7 +47,12 @@ app.add_middleware(
     allow_credentials=True,
 )
 
-@app.get("/health")
+@app.get(
+    "/health",
+    summary="健康检查",
+    response_description="服务状态",
+    tags=["admin"],
+)
 async def health():
     return {"status": "ok"}
 

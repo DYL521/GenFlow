@@ -75,6 +75,36 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 70, sprintf("Resolution %.1f → %d clusters.", best_res, nlevels(Idents(seurat))))
 
+  # ── Cluster membership tables ───────────────────────────────────────────────
+  # Step 5 previously exported only the UMAP figure and had no data table behind
+  # it. Emit two CSVs into tables/ so "which cells are in each cluster" is
+  # answerable from the report and the downloaded bundle:
+  #   05_cluster_composition.csv     — one row per cluster: total cells plus a
+  #                                     per-sample and per-group breakdown.
+  #   05_cell_cluster_assignment.csv — one row per cell: barcode → cluster (+
+  #                                     sample/group), searchable/filterable.
+  md <- seurat@meta.data
+  clusters_chr <- as.character(seurat$seurat_clusters)
+
+  comp <- as.data.frame.matrix(table(cluster = clusters_chr, sample = md$sample))
+  grp  <- as.data.frame.matrix(table(cluster = clusters_chr, group = md$group))
+  colnames(grp) <- paste0("group_", colnames(grp))
+  comp <- cbind(cluster = rownames(comp), n_cells = rowSums(comp), comp, grp)
+  ord  <- suppressWarnings(order(as.integer(comp$cluster)))
+  if (!anyNA(ord)) comp <- comp[ord, , drop = FALSE]
+  save_csv(comp, pid, "05_cluster_composition.csv")
+
+  save_csv(
+    data.frame(
+      cell_barcode = rownames(md),
+      sample       = md$sample,
+      group        = md$group,
+      cluster      = clusters_chr,
+      stringsAsFactors = FALSE
+    ),
+    pid, "05_cell_cluster_assignment.csv"
+  )
+
   # Plotting 200k+ cells takes minutes and triggers rasterization. Downsample
   # to a max of 50k cells for the QC UMAPs — sufficient to see cluster/group
   # structure while keeping rendering fast.

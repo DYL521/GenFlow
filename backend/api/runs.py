@@ -12,13 +12,20 @@ from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
 from beanie import PydanticObjectId
-from pydantic import BaseModel
 
 from models.project import Project, StepCache, STEP_DEFINITIONS, STEP_DEFAULT_PARAMS
 from models.run import PipelineRun, StepState
 from models.user import User
+from schemas.runs import (
+    RunIn,
+    RunOut,
+    RunListOut,
+    CurrentRunOut,
+    RunCancelOut,
+    RunResetOut,
+)
 from services.jwt_service import get_current_user
 from config import settings
 
@@ -103,16 +110,15 @@ def _default_step_states(proj: Project) -> List[StepState]:
 
 # ── POST /runs — create a run ────────────────────────────────────────────────
 
-class RunIn(BaseModel):
-    run_type: str = "full"           # "full" | "step"
-    step: Optional[int] = None       # required when run_type == "step"
-    force: bool = False
-
-
-@router.post("/{project_id}/runs")
+@router.post(
+    "/{project_id}/runs",
+    summary="创建流水线运行",
+    response_description="运行已排队",
+    response_model=RunOut,
+)
 async def create_run(
-    project_id: str,
-    body: RunIn,
+    project_id: str = Path(description="项目 ID"),
+    body: RunIn = Body(description="运行配置"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -219,15 +225,20 @@ async def create_run(
         {"$set": {"prefect_flow_run_id": prefect_flow_run_id}},
     )
 
-    return {"run_id": str(run.id), "run_number": run.run_number, "status": "queued"}
+    return _run_out(run)
 
 
 # ── GET /runs — list runs ─────────────────────────────────────────────────────
 
-@router.get("/{project_id}/runs")
+@router.get(
+    "/{project_id}/runs",
+    summary="列出项目运行记录",
+    response_description="运行记录列表",
+    response_model=RunListOut,
+)
 async def list_runs(
-    project_id: str,
-    limit: int = 20,
+    project_id: str = Path(description="项目 ID"),
+    limit: int = Query(default=20, description="返回条数上限"),
     user: User = Depends(get_current_user),
 ):
     await _get_proj(project_id, user)
@@ -239,9 +250,14 @@ async def list_runs(
 
 # ── GET /runs/current — latest active run ────────────────────────────────────
 
-@router.get("/{project_id}/runs/current")
+@router.get(
+    "/{project_id}/runs/current",
+    summary="获取当前运行",
+    response_description="当前运行记录，可能为空",
+    response_model=CurrentRunOut,
+)
 async def get_current_run(
-    project_id: str,
+    project_id: str = Path(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -255,10 +271,15 @@ async def get_current_run(
 
 # ── DELETE /runs/{run_id} — cancel ───────────────────────────────────────────
 
-@router.delete("/{project_id}/runs/{run_id}")
+@router.delete(
+    "/{project_id}/runs/{run_id}",
+    summary="取消运行中的任务",
+    response_description="取消结果",
+    response_model=RunCancelOut,
+)
 async def cancel_run(
-    project_id: str,
-    run_id: str,
+    project_id: str = Path(description="项目 ID"),
+    run_id: str = Path(description="运行 ID"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -300,10 +321,15 @@ async def cancel_run(
 
 # ── POST /runs/{run_id}/reset — zombie reset ──────────────────────────────────
 
-@router.post("/{project_id}/runs/{run_id}/reset")
+@router.post(
+    "/{project_id}/runs/{run_id}/reset",
+    summary="强制重置僵尸任务",
+    response_description="重置结果",
+    response_model=RunResetOut,
+)
 async def reset_zombie_run(
-    project_id: str,
-    run_id: str,
+    project_id: str = Path(description="项目 ID"),
+    run_id: str = Path(description="运行 ID"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -313,7 +339,7 @@ async def reset_zombie_run(
     if run.status != "running":
         raise HTTPException(400, "只能重置运行中的任务")
 
-    age_s = (datetime.now(timezone.utc) - run.heartbeat_at).total_seconds()
+    age_s = (datetime.now(timezone.utc) - _aware(run.heartbeat_at)).total_seconds()
     if age_s < ZOMBIE_HEARTBEAT_THRESHOLD_S:
         raise HTTPException(400, f"任务心跳正常（{int(age_s)}s 前），不满足僵尸条件（需 >{ZOMBIE_HEARTBEAT_THRESHOLD_S}s）")
 

@@ -45,8 +45,9 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, Props>(f
       ref={ref as React.Ref<HTMLButtonElement>}
       className={cls}
       type={btnProps.type ?? 'button'}
-      disabled={btnProps.disabled || loading}
       {...btnProps}
+      disabled={btnProps.disabled || loading}
+      aria-busy={loading || undefined}
     >
       {leading}
       {loading ? <span aria-label="loading">…</span> : children}

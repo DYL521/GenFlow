@@ -46,6 +46,21 @@ tryCatch({
   p_elbow <- ElbowPlot(seurat, ndims = params$n_pcs)
   save_plot(p_elbow, pid, "04_elbow_plot", width = 8, height = 5)
 
+  # Per-PC variance table backing the elbow plot (how much each PC explains).
+  pca_sd <- tryCatch(Seurat::Stdev(seurat, reduction = "pca"), error = function(e) numeric(0))
+  if (length(pca_sd) > 0) {
+    pctvar <- pca_sd^2 / sum(pca_sd^2) * 100
+    save_csv(
+      data.frame(
+        PC             = seq_along(pca_sd),
+        stdev          = round(pca_sd, 4),
+        pct_variance   = round(pctvar, 3),
+        cumulative_pct = round(cumsum(pctvar), 3)
+      ),
+      pid, "04_pca_variance.csv"
+    )
+  }
+
   seurat@misc$reduction_use <- reduction_use
   save_seurat(seurat, pid, "04_corrected.rds")
 

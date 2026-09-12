@@ -1,6 +1,6 @@
 import asyncio
 import json
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Path
 from redis.asyncio import Redis as AsyncRedis
 from config import settings
 from services.jwt_service import decode_token
@@ -10,8 +10,8 @@ router = APIRouter()
 @router.websocket("/ws/projects/{project_id}/progress")
 async def ws_progress(
     websocket: WebSocket,
-    project_id: str,
-    token: str = Query(...),
+    project_id: str = Path(description="项目 ID"),
+    token: str = Query(description="JWT access token，用于鉴权"),
 ):
     """Stream pipeline progress to the client.
 

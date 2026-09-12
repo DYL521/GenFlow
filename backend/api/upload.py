@@ -4,29 +4,16 @@ import base64
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Depends, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from beanie import PydanticObjectId
 from models.project import Project, SampleMeta
 from models.user import User
+from schemas.upload import PresignIn, PresignOut, CompleteIn, CompleteOut, LocalUploadOut
 from services.jwt_service import get_current_user
 from services.oss_service import get_oss_client
 from config import settings
 
 router = APIRouter()
-
-class PresignIn(BaseModel):
-    project_id: str
-    sample_name: str
-    filename: str
-    content_type: str
-
-class CompleteIn(BaseModel):
-    project_id: str
-    sample_name: str
-    sample_id: str
-    oss_key: str
-    file_type: str   # barcodes | features | matrix | h5 | h5ad | rds
 
 
 def _sign_key(key: str) -> str:
@@ -34,8 +21,16 @@ def _sign_key(key: str) -> str:
     return base64.urlsafe_b64encode(sig).decode()
 
 
-@router.post("/presign")
-async def presign(body: PresignIn, user: User = Depends(get_current_user)):
+@router.post(
+    "/presign",
+    summary="获取上传预签名地址",
+    response_description="上传 URL 与最终 object key",
+    response_model=PresignOut,
+)
+async def presign(
+    body: PresignIn,
+    user: User = Depends(get_current_user),
+):
     proj = await Project.get(PydanticObjectId(body.project_id))
     if not proj or proj.user_id != user.id:
         raise HTTPException(404, "Project not found")
@@ -50,8 +45,17 @@ async def presign(body: PresignIn, user: User = Depends(get_current_user)):
     return {"upload_url": url, "oss_key": key}
 
 
-@router.put("/local")
-async def local_upload(request: Request, key: str, sig: str):
+@router.put(
+    "/local",
+    summary="本地存储直传接口",
+    response_description="上传结果",
+    response_model=LocalUploadOut,
+)
+async def local_upload(
+    request: Request,
+    key: str = Query(description="上传文件的目标 object key"),
+    sig: str = Query(description="key 的 HMAC 签名"),
+):
     expected = _sign_key(key)
     if sig != expected:
         raise HTTPException(403, "Invalid signature")
@@ -62,8 +66,16 @@ async def local_upload(request: Request, key: str, sig: str):
     return {"status": "ok", "size": len(body)}
 
 
-@router.post("/complete")
-async def upload_complete(body: CompleteIn, user: User = Depends(get_current_user)):
+@router.post(
+    "/complete",
+    summary="完成上传并注册样本",
+    response_description="注册结果",
+    response_model=CompleteOut,
+)
+async def upload_complete(
+    body: CompleteIn,
+    user: User = Depends(get_current_user),
+):
     """Register a freshly-uploaded sample on the project.
 
     Uses a server-side aggregation pipeline update so that N concurrent
@@ -98,7 +110,7 @@ async def upload_complete(body: CompleteIn, user: User = Depends(get_current_use
         }},
         # 2) ensure grouping.samples is an array
         {"$set": {
-            "grouping.samples": {"$ifNull": ["$grouping.samples", []]}
+            "grouping.samples": {"$ifNull": ["$grouping.samples", []]},
         }},
         # 3) upsert the sample by sample_id
         {"$set": {

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import {
   ArrowLeft, Plus, X, RotateCcw, Save, Dna, FileText, LayoutGrid, AlertTriangle,
@@ -8,9 +8,10 @@ import { Button } from '@/components/primitives/Button'
 import { Input, Textarea } from '@/components/primitives/Input'
 import { Pill } from '@/components/primitives/Pill'
 import { useLang } from '@/lib/i18n'
-import { getMarkers, saveMarkers, resetMarkers, type MarkerLibrary } from '@/lib/api'
+import { getMarkers, saveMarkers, resetMarkers, getDraft, putDraft, deleteDraft, type MarkerLibrary } from '@/lib/api'
 import { apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
+import { draftKey } from '@/lib/project-draft'
 import styles from './styles.module.css'
 
 // ── Internal editor model ────────────────────────────────────────────────────
@@ -74,6 +75,9 @@ export default function MarkersPage() {
   const [mode, setMode] = useState<'grid' | 'text'>('grid')
   const [bulkText, setBulkText] = useState('')
 
+  const [draftStatus, setDraftStatus] = useState('')
+  const [loaded, setLoaded] = useState(false)
+
   useEffect(() => {
     if (!projectId) return
     getMarkers(projectId)
@@ -82,15 +86,75 @@ export default function MarkersPage() {
         setSavedLib(r.markers)
         setDefaultLib(r.default)
         setIsCustom(r.is_custom)
+        const signature = JSON.stringify(r.markers)
+        let restored = false
+        try {
+          const raw = localStorage.getItem(draftKey('markers.' + projectId))
+          const draft = raw ? JSON.parse(raw) : null
+          if (draft?.source === signature && typeof draft.text === 'string') {
+            setBulkText(draft.text)
+            setRows(textToRows(draft.text))
+            setMode('text')
+            restored = true
+          }
+        } catch { /* A failed local read must not hide the server library. */ }
+        // No local draft on this device → pull the cloud draft (unsaved editor
+        // text) so editing can continue from another machine.
+        if (!restored) {
+          getDraft<{ source: string; text: string }>(projectId, 'markers')
+            .then((cloud) => {
+              if (cloud?.source === signature && typeof cloud.text === 'string') {
+                setBulkText(cloud.text)
+                setRows(textToRows(cloud.text))
+                setMode('text')
+              }
+            })
+            .catch(() => { /* Cloud draft is optional. */ })
+        }
+        setLoaded(true)
       })
-      .catch((e) => toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '加载失败' : 'Load failed') }))
+      .catch((e) => toastBus.emit({ type: 'error', message: apiErrorMessage(e, '加载失败 / Load failed') }))
       .finally(() => setLoading(false))
-  }, [projectId, zh])
+  }, [projectId])
 
-  const currentLib = useMemo(() => rowsToLib(rows), [rows])
+  const currentLib = useMemo(() => rowsToLib(mode === 'text' ? textToRows(bulkText) : rows), [rows, mode, bulkText])
   const dirty = useMemo(() => !libEqual(currentLib, savedLib), [currentLib, savedLib])
   const totalGenes = useMemo(() => rows.reduce((s, r) => s + r.genes.length, 0), [rows])
   const isDefault = useMemo(() => libEqual(currentLib, defaultLib), [currentLib, defaultLib])
+
+  useEffect(() => {
+    if (!loaded) return
+    try {
+      localStorage.setItem(draftKey('markers.' + projectId), JSON.stringify({
+        source: JSON.stringify(savedLib), text: mode === 'text' ? bulkText : rowsToText(rows),
+      }))
+      setDraftStatus('saved')
+    } catch { setDraftStatus('error') }
+  }, [loaded, projectId, savedLib, rows, mode, bulkText])
+
+  // Debounced cloud sync of unsaved editor edits so editing continues across
+  // devices. Only when there are real changes vs the saved library; the ref
+  // skips redundant writes.
+  const cloudSavedRef = useRef('')
+  useEffect(() => {
+    if (!loaded || !projectId || !dirty) return
+    const text = mode === 'text' ? bulkText : rowsToText(rows)
+    const payload = JSON.stringify({ source: JSON.stringify(savedLib), text })
+    if (payload === cloudSavedRef.current) return
+    const tid = window.setTimeout(() => {
+      putDraft(projectId, 'markers', { source: JSON.stringify(savedLib), text })
+        .then(() => { cloudSavedRef.current = payload })
+        .catch(() => { /* Local draft still holds edits; retries on next change. */ })
+    }, 1000)
+    return () => window.clearTimeout(tid)
+  }, [loaded, projectId, dirty, savedLib, rows, mode, bulkText])
+
+  useEffect(() => {
+    if (draftStatus !== 'error') return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [draftStatus])
 
   // ── Row / gene mutations ───────────────────────────────────────────────────
   const setName = (id: string, name: string) =>
@@ -115,7 +179,13 @@ export default function MarkersPage() {
 
   // ── Persistence ────────────────────────────────────────────────────────────
   const doSave = async () => {
-    const lib = mode === 'text' ? rowsToLib(textToRows(bulkText)) : currentLib
+    const editorRows = mode === 'text' ? textToRows(bulkText) : rows
+    const names = editorRows.map(row => row.name.trim())
+    if (editorRows.some(row => !row.name.trim() || !row.genes.some(g => g.trim())) || new Set(names).size !== names.length) {
+      toastBus.emit({ type: 'error', message: zh ? '每个细胞类型都需要唯一名称和至少一个基因，请检查空行或重复名称。' : 'Each cell type needs a unique name and at least one gene. Check incomplete or duplicate rows.' })
+      return
+    }
+    const lib = rowsToLib(editorRows)
     if (Object.keys(lib).length === 0) {
       toastBus.emit({ type: 'error', message: zh ? '至少需要一个含基因的细胞类型' : 'Need at least one cell type with genes' })
       return
@@ -127,6 +197,7 @@ export default function MarkersPage() {
       setSavedLib(r.markers)
       setIsCustom(true)
       setMode('grid')
+      void deleteDraft(projectId, 'markers').catch(() => { /* Draft cleanup is best-effort. */ })
       toastBus.emit({ type: 'success', message: zh ? `已保存 ${r.n_types} 种细胞类型的 marker 库` : `Saved marker library (${r.n_types} types)` })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '保存失败' : 'Save failed') })
@@ -143,6 +214,7 @@ export default function MarkersPage() {
       setSavedLib(r.markers)
       setIsCustom(false)
       setMode('grid')
+      void deleteDraft(projectId, 'markers').catch(() => { /* Draft cleanup is best-effort. */ })
       toastBus.emit({ type: 'success', message: zh ? '已恢复为默认 marker 库' : 'Reverted to default library' })
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, zh ? '恢复失败' : 'Reset failed') })
@@ -156,6 +228,8 @@ export default function MarkersPage() {
   if (loading) {
     return <div className={styles.page}><div className={styles.loading}>{zh ? '加载中…' : 'Loading…'}</div></div>
   }
+
+  if (!loaded) return <div className={styles.page}><p role="alert">{zh ? 'Marker 库加载失败，请重试后编辑。' : 'Marker library failed to load. Retry before editing.'}</p><Button onClick={() => window.location.reload()}>{zh ? '重新加载' : 'Reload'}</Button></div>
 
   return (
     <div className={styles.page}>
@@ -201,6 +275,9 @@ export default function MarkersPage() {
         </div>
       </header>
 
+      <p role="status">{draftStatus === 'error'
+        ? (zh ? '本机草稿保存失败，请保存到服务器后再离开。' : 'Local draft failed. Save to the server before leaving.')
+        : (zh ? '编辑已在本机暂存并同步到云端（可换设备继续）；点击保存才会更新服务器配置并生效。' : 'Edits are kept on this device and synced to the cloud (continue on any device); click Save to apply them to the server.')}</p>
       {/* ── Stat strip ───────────────────────────────────────────────────── */}
       <div className={styles.summary}>
         <Stat label={zh ? '细胞类型' : 'Cell types'} value={String(rows.length)} />

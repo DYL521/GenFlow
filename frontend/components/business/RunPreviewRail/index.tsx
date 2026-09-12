@@ -18,6 +18,7 @@ interface Props {
   onStart: () => void
   onSaveDraft?: () => void
   disabled?: boolean
+  statusMessage?: string
 }
 
 export function RunPreviewRail({
@@ -33,6 +34,7 @@ export function RunPreviewRail({
   onStart,
   onSaveDraft,
   disabled,
+  statusMessage,
 }: Props) {
   const t = useT()
   const { lang } = useLang()
@@ -49,7 +51,7 @@ export function RunPreviewRail({
           <span className={styles.label}>{t('new.block.samples')}</span>
           <span className={styles.val}>
             {sampleCount}
-            <span className={styles.dim}> · {totalCells.toLocaleString()} cells</span>
+            <span className={styles.dim}> · {totalCells > 0 ? `${totalCells.toLocaleString()} cells` : (lang === 'zh' ? '细胞数待解析' : 'Cell count pending')}</span>
           </span>
         </div>
         <div className={styles.row}>
@@ -69,12 +71,13 @@ export function RunPreviewRail({
           )}
         </div>
         <div className={styles.row}>
-          <span className={styles.label}>{t('new.summary.eta')}</span>
+          <span className={styles.label}>{lang === 'zh' ? '参考耗时' : 'Typical duration'}</span>
           <span className={styles.eta}>~{etaMin}<span className={styles.dim}> {t('common.minutes')}</span></span>
         </div>
       </div>
 
       <div className={styles.cta}>
+        {statusMessage && <p role="status">{statusMessage}</p>}
         <Button size="lg" block trailing={<ArrowRight size={16} />} onClick={onStart} disabled={disabled}>
           {lang === 'zh' ? '预览并启动' : 'Review & run'}
         </Button>
@@ -83,7 +86,7 @@ export function RunPreviewRail({
             {t('new.summary.draft')}
           </Button>
         )}
-        <p className={styles.hint}>{t('new.preview_qc')}</p>
+        <p className={styles.hint}>{lang === 'zh' ? '下一步核对样本与参数后再启动。耗时为粗略参考，取决于数据规模和排队情况。' : 'Review samples and parameters before launching. Duration is a rough reference and depends on data size and queueing.'}</p>
       </div>
     </aside>
   )
