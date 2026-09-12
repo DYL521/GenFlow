@@ -181,10 +181,14 @@ export const PIPELINE: Step[] = [
       tips: { zh: '≤3 样本 CCA；≥4 样本 Harmony；单样本关闭。', en: '≤3 samples: CCA. ≥4: Harmony. Single sample: off.' },
     },
     params: [
-      { id: 'enable_harmony', type: 'boolean',
-        label: { zh: '启用 Harmony 批次矫正', en: 'Harmony batch correction' },
-        hint: { zh: '≥4 样本建议开启；单样本可关闭。', en: 'Recommended for ≥4 samples; turn off for a single sample.' },
-        default: true },
+      { id: 'integration_method', type: 'select', label: { zh: '整合方法', en: 'Integration method' }, default: 'harmony',
+        hint: { zh: 'Harmony 快且稳（推荐）；CCA/RPCA 为 Seurat 锚点整合，RPCA 更保守、适合大或差异大的数据；关闭则仅用 PCA。', en: 'Harmony is fast and robust (recommended); CCA/RPCA are Seurat anchor integration (RPCA more conservative, better for large/divergent data); Off uses PCA only.' },
+        options: [
+          { value: 'harmony', label: { zh: 'Harmony (推荐)', en: 'Harmony (recommended)' } },
+          { value: 'cca', label: { zh: 'Seurat CCA', en: 'Seurat CCA' } },
+          { value: 'rpca', label: { zh: 'Seurat RPCA', en: 'Seurat RPCA' } },
+          { value: 'none', label: { zh: '不矫正 (仅 PCA)', en: 'None (PCA only)' } },
+        ] },
       { id: 'batch_var', type: 'select', label: { zh: '批次变量', en: 'Batch variable' },
         default: 'orig.ident',
         options: [

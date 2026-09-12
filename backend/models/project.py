@@ -137,7 +137,7 @@ STEP_DEFAULT_PARAMS: dict = {
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"],
         "cellcycle_score": True},  # LogNormalize is more memory-efficient for large cohorts
-    4:  {"enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
+    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
         "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
