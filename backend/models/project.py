@@ -141,9 +141,12 @@ STEP_DEFAULT_PARAMS: dict = {
     5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
         "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
-    7:  {"database": "human", "min_cells": 10, "compute_centrality": True,
+    # database (step 7) / organism (step 8) are injected per-run from the
+    # project-level organism on step 1 — not stored here, to avoid showing a
+    # stale species in the report.
+    7:  {"min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
-    8:  {"organism": "human", "deg_method": "pseudobulk", "deg_test": "wilcox",
+    8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True},
     9:  {"subtype_resolution": 0.3, "enabled": True},

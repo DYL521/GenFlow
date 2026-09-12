@@ -124,6 +124,24 @@ async def test_page_draft_rejects_unknown_key(client):
     assert (await client.put(f"/api/projects/{pid}/drafts/evil", json={"data": {}}, headers=headers)).status_code == 404
 
 @pytest.mark.asyncio
+async def test_summary_exposes_resolved_step_params(client, monkeypatch, tmp_path):
+    # The report reads per-step resolved params from the summary. Organism lives
+    # on step 1 (project-level) and is injected elsewhere — so step 8 must not
+    # carry a stale organism default.
+    from config import settings
+    monkeypatch.setattr(settings, "local_storage_root", str(tmp_path))
+    monkeypatch.setattr(settings, "oss_access_key_id", "")
+    token = await _register_and_login(client)
+    h = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "S"}, headers=h)).json()["id"]
+    await client.patch(f"/api/projects/{pid}/steps/1/params", json={"params": {"organism": "mouse"}}, headers=h)
+    sm = (await client.get(f"/api/projects/{pid}/summary", headers=h)).json()
+    sp = {s["step"]: s["params"] for s in sm["step_params"]}
+    assert len(sm["step_params"]) == 12
+    assert sp[1]["organism"] == "mouse"
+    assert "organism" not in sp[8]
+
+@pytest.mark.asyncio
 async def test_update_grouping(client):
     token = await _register_and_login(client)
     headers = {"Authorization": f"Bearer {token}"}

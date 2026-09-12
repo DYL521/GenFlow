@@ -757,6 +757,18 @@ async def get_project_summary(
                 "file_type": out.file_type,
             })
 
+    # Per-step resolved params (defaults + user overrides) — the actual values a
+    # run used, for the report to display instead of hardcoded method text. The
+    # project-level organism lives on step 1 and drives species everywhere.
+    resolved_params = [
+        {
+            "step": n,
+            "name": next((name for step, name, _s in STEP_DEFINITIONS if step == n), f"Step {n:02d}"),
+            "params": proj.get_step_params(n),
+        }
+        for n in range(1, 13)
+    ]
+
     return {
         "project_name": proj.name,
         "updated_at": _aware_iso(proj.updated_at),
@@ -779,6 +791,7 @@ async def get_project_summary(
         "lr_pairs": lr_pairs or None,
         "cellchat_skipped": cellchat_skipped,
         "artifacts": artifacts,
+        "step_params": resolved_params,
     }
 
 
