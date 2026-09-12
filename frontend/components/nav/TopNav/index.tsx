@@ -24,7 +24,7 @@ export function TopNav() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const isActive = (href: string) => {
-    if (href === '/projects') return pathname.includes('/progress') || pathname.includes('/result')
+    if (href === '/projects') return pathname.includes('/progress')
     if (href === '/annotation') return pathname.includes('/annotation')
     return pathname === href || pathname.startsWith(href + '/')
   }
@@ -38,16 +38,16 @@ export function TopNav() {
         <nav className={styles.links}>
           {ITEMS.map((it) => {
             const Icon = it.icon
-            const href = it.href === '/projects' || it.href === '/annotation' ? '/bench' : it.href
+            const href = it.href === '/projects' ? '/bench?status=running' : it.href === '/annotation' ? '/bench?status=awaiting_review' : it.href
             return (
-            <Link
+            <a
               key={it.href}
               href={href}
               className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
             >
               <Icon size={14} />
               <span>{lang === 'zh' ? it.key : it.en}</span>
-            </Link>
+            </a>
             )
           })}
         </nav>
@@ -62,6 +62,7 @@ export function TopNav() {
           className={styles.hamburger}
           onClick={() => setMobileOpen((o) => !o)}
           aria-label="menu"
+          aria-expanded={mobileOpen}
         >
           <Menu size={18} />
         </button>
@@ -71,7 +72,7 @@ export function TopNav() {
           const Icon = it.icon
           const href = it.href === '/projects' || it.href === '/annotation' ? '/bench' : it.href
           return (
-          <Link
+          <a
             key={it.href}
             href={href}
             className={`${styles.link} ${isActive(it.href) ? styles.active : ''}`}
@@ -79,7 +80,7 @@ export function TopNav() {
           >
             <Icon size={14} />
             <span>{lang === 'zh' ? it.key : it.en}</span>
-          </Link>
+          </a>
           )
         })}
       </div>

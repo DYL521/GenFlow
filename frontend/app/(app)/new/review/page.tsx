@@ -1,4 +1,5 @@
 'use client'
+import { validatePipelineParams } from '@/lib/pipeline-param-map'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Play, Check } from 'lucide-react'
@@ -15,24 +16,13 @@ import {
   type Phase,
   type ParamValues,
 } from '@/lib/mock/pipeline'
-import { createProject, runProject, updateStepParams, updateGrouping, apiErrorMessage, type Grouping } from '@/lib/api'
+import { runProject, updateStepParams, updateGrouping, apiErrorMessage, type Grouping } from '@/lib/api'
 import { toBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
+import { loadDraft, clearDraft, type ProjectDraft } from '@/lib/project-draft'
 import styles from './styles.module.css'
 
-interface DraftSampleLite {
-  id: string
-  name: string
-  group: string | null
-  estCells?: number
-}
-interface Draft {
-  name: string
-  description: string
-  samples: DraftSampleLite[]
-  projectId?: string | null
-  params: ParamValues
-  learnMode: boolean
-}
+type Draft = ProjectDraft
+type DraftSampleLite = ProjectDraft['samples'][number]
 
 // Build the backend grouping payload (oss_prefix is filled server-side by
 // matching sample_id against the entries registered during upload).
@@ -62,33 +52,29 @@ export default function ReviewPage() {
   const [starting, setStarting] = useState(false)
 
   useEffect(() => {
-    const raw = sessionStorage.getItem('gf.new_draft')
-    if (!raw) {
-      router.replace('/new')
-      return
-    }
-    try {
-      setDraft(JSON.parse(raw))
-    } catch {
-      router.replace('/new')
-    }
+    const pid = new URLSearchParams(window.location.search).get('project')
+    const saved = loadDraft(pid || undefined)
+    if (!saved?.projectId) { router.replace('/new'); return }
+    setDraft(saved)
   }, [router])
 
   if (!draft) return null
 
+  const activeSamples = draft.samples.filter(s => s.group && s.group !== 'exclude')
+  const paramErrors = validatePipelineParams(draft.params, lang)
+  const canLaunch = paramErrors.length === 0 && activeSamples.length > 0 && activeSamples.every(s => s.status === 'done')
   const customs = PIPELINE.reduce((sum, step) => sum + diffCount(step, draft.params[step.id]), 0)
   const eta = totalEta(draft.params)
   const controlN = draft.samples.filter((s) => s.group === 'control').length
   const diseaseN = draft.samples.filter((s) => s.group === 'disease').length
-  const totalCells = draft.samples.reduce((sum, s) => sum + (s.estCells ?? 0), 0)
+  const totalCells = activeSamples.reduce((sum, s) => sum + (s.estCells ?? 0), 0)
   const enabledSteps = PIPELINE.filter((s) => stepEnabled(draft.params, s.id, s)).length
 
   const launch = async () => {
+    if (!canLaunch || !draft.projectId || starting) return
     setStarting(true)
     try {
-      // The project is created on the /new page during upload; fall back to
-      // creating one here only if a legacy draft has no projectId.
-      const projectId = draft.projectId || (await createProject(draft.name, draft.description)).id
+      const projectId = draft.projectId
       await updateGrouping(projectId, buildGrouping(draft.samples))
       const stepParams = toBackendStepParams(draft.params)
       await Promise.all(
@@ -97,7 +83,7 @@ export default function ReviewPage() {
         )
       )
       await runProject(projectId)
-      sessionStorage.removeItem('gf.new_draft')
+      try { clearDraft(projectId) } catch { /* Run was accepted; storage cleanup must not report launch failure. */ }
       router.push(`/projects/${projectId}/progress`)
     } catch (e) {
       toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '启动失败' : 'Failed to start') })
@@ -114,12 +100,15 @@ export default function ReviewPage() {
         <p className={styles.sub}>{t('review.sub')}</p>
       </header>
 
+      {paramErrors.length > 0 && <div role="alert">{paramErrors.map(error => <p key={error}>{error}</p>)}</div>}
+      {(activeSamples.length === 0 || activeSamples.some(s => s.status !== 'done')) && <p role="alert">{lang === 'zh' ? '请返回配置，至少纳入一个上传完成的样本。' : 'Return to configuration and include at least one uploaded sample.'}</p>}
+      <p>{lang === 'zh' ? '请核对纳入样本与比较方向。第 6 步完成后需要人工审核注释；参考耗时不包含排队与审核等待。' : 'Check included samples and comparison direction. Annotation review is required after step 6; typical duration excludes queueing and review.'}</p>
       {/* Stat tiles */}
       <div className={styles.statGrid}>
         <ReviewStat label={lang === 'zh' ? '细胞总数' : 'Total cells'} value={totalCells > 0 ? totalCells.toLocaleString() : '—'} />
-        <ReviewStat label={lang === 'zh' ? '样本' : 'Samples'} value={String(draft.samples.length)} sub={lang === 'zh' ? `对照 ${controlN} · 疾病 ${diseaseN}` : `${controlN} ctrl · ${diseaseN} dis`} />
+        <ReviewStat label={lang === 'zh' ? '样本' : 'Samples'} value={String(activeSamples.length)} sub={lang === 'zh' ? `对照 ${controlN} · 疾病 ${diseaseN} · 排除 ${draft.samples.length - activeSamples.length}` : `${controlN} ctrl · ${diseaseN} dis · ${draft.samples.length - activeSamples.length} excluded`} />
         <ReviewStat label={lang === 'zh' ? '流程步骤' : 'Pipeline steps'} value={`${enabledSteps}/12`} />
-        <ReviewStat label={lang === 'zh' ? '预计耗时' : 'Est. duration'} value={`~${eta}`} sub={lang === 'zh' ? '分钟' : 'min'} />
+        <ReviewStat label={lang === 'zh' ? '参考耗时' : 'Typical duration'} value={`~${eta}`} sub={lang === 'zh' ? '分钟' : 'min'} />
       </div>
 
       {/* Section A — data & groups */}
@@ -137,7 +126,7 @@ export default function ReviewPage() {
           <div className={styles.card}>
             <div className={styles.cardEyebrow}>{lang === 'zh' ? '样本细胞数' : 'Cells per sample'}</div>
             <div className={styles.chips}>
-              {draft.samples.slice(0, 12).map((s) => (
+              {activeSamples.map((s) => (
                 <span key={s.id} className={styles.chip}>
                   {s.name}{s.estCells ? ` · ${Math.round(s.estCells / 1000)}k` : ''}
                 </span>
@@ -220,10 +209,10 @@ export default function ReviewPage() {
           <Check size={14} color="var(--stain-jade-2)" />
           {lang === 'zh' ? '确认后将立即开始分析，运行期间可在后台继续使用 GenFlow。' : 'On confirm, the run starts immediately. You can leave the page; it continues in the background.'}
         </span>
-        <Button variant="outline" leading={<ArrowLeft size={14} />} onClick={() => router.push('/new')}>
+        <Button variant="outline" leading={<ArrowLeft size={14} />} onClick={() => router.push('/new?project=' + draft.projectId)}>
           {t('review.back_edit')}
         </Button>
-        <Button size="lg" leading={<Play size={16} />} onClick={launch} loading={starting}>
+        <Button size="lg" leading={<Play size={16} />} onClick={launch} loading={starting} disabled={!canLaunch}>
           {lang === 'zh' ? '确认并启动分析' : 'Confirm & start'}
         </Button>
       </div>

@@ -5,6 +5,7 @@ import { Pill, type PillTone } from '@/components/primitives/Pill'
 import { useLang, useT } from '@/lib/i18n'
 import { type Step, PHASES, diffCount } from '@/lib/mock/pipeline'
 import { ParamRow } from '@/components/business/ParamRow'
+import { PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import styles from './styles.module.css'
 
 interface Props {
@@ -32,12 +33,13 @@ export function StepCard({ step, values, onChange, learn, initialOpen = false, o
 
   const setParam = (id: string, v: unknown) => onChange({ ...values, [id]: v })
 
-  const basics = step.params.filter((p) => !p.advanced)
-  const advanced = step.params.filter((p) => p.advanced)
+  const unsupported = PARAM_MAP_UNSUPPORTED[step.num] ?? []
+  const basics = step.params.filter((p) => !p.advanced && !unsupported.includes(p.id))
+  const advanced = step.params.filter((p) => p.advanced && !unsupported.includes(p.id))
 
   return (
     <div className={`${styles.step} ${open ? styles.open : ''}`}>
-      <button type="button" className={styles.head} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={styles.head} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className={styles.num}>{String(step.num).padStart(2, '0')}</span>
         <div className={styles.titleWrap}>
           <h3 className={styles.title}>{step.name[lang]}</h3>
@@ -55,6 +57,7 @@ export function StepCard({ step, values, onChange, learn, initialOpen = false, o
       </button>
       {open && (
         <div className={styles.body}>
+          {basics.length + advanced.length === 0 && <p>{lang === 'zh' ? '此步骤使用固定配置，无需设置。' : 'This step uses a fixed configuration.'}</p>}
           {learn && step.learn && (
             <div className={styles.teach}>
               {step.learn.why && (

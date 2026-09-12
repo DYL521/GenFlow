@@ -2,17 +2,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowLeft, Pause, X, ChevronDown, Bell, Globe, Check, RotateCcw, Dna } from 'lucide-react'
+import { ArrowLeft, X, ChevronDown, Check, RotateCcw, Dna } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
+import { Modal } from '@/components/primitives/Modal'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
 import { Spinner } from '@/components/primitives/Spinner'
 import { PipelineTrack } from '@/components/business/PipelineTrack'
-import { SpecimenViz } from '@/components/business/SpecimenViz'
+import { ResultImage } from '@/components/business/ResultImage'
 import { LogDrawer } from '@/components/business/LogDrawer'
 import { FailureCard } from '@/components/business/FailureCard'
 import { useLang, useT } from '@/lib/i18n'
 import { useProgress, type StepEvent } from '@/lib/useProgress'
-import { api, getProject, runStep, runProject, cancelRun, apiErrorMessage, type Project } from '@/lib/api'
+import { api, assetUrl, getProject, runStep, runProject, cancelRun, apiErrorMessage, type Project } from '@/lib/api'
 import {
   PIPELINE, PHASES, VISIBLE_STEPS, backendToVisible, visibleStepProgress,
 } from '@/lib/mock/pipeline'
@@ -46,13 +47,16 @@ export default function ProgressPage() {
   const router = useRouter()
   const id = params.id
 
-  const { data: project, mutate } = useSWR<Project>(['/project', id], () => getProject(id), {
+  const { data: project, error: projectError, mutate } = useSWR<Project>(['/project', id], () => getProject(id), {
     refreshInterval: 8000,
   })
   const { steps: stepEvents, logsByStep, connected, ensureLogLoaded, refresh } = useProgress(id)
 
   const [selectedVisibleStep, setSelectedVisibleStep] = useState<number>(1)
   const [selectedSubStep, setSelectedSubStep] = useState<number | null>(null)
+  const [followRunning, setFollowRunning] = useState(true)
+  const [stopping, setStopping] = useState(false)
+  const [stopOpen, setStopOpen] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(true)
@@ -77,6 +81,7 @@ export default function ProgressPage() {
 
   // Auto-select running/failed events, mapping backend step to visible step + sub-step.
   useEffect(() => {
+    if (!followRunning) return
     const running = Object.values(stepEvents).find((s) => s.status === 'running')
     if (running) {
       const visibleNum = backendToVisible(running.step)
@@ -94,7 +99,7 @@ export default function ProgressPage() {
         else setSelectedSubStep(null)
       }
     }
-  }, [stepEvents])
+  }, [stepEvents, followRunning])
 
   useEffect(() => {
     void ensureLogLoaded(effectiveBackendStep)
@@ -111,7 +116,7 @@ export default function ProgressPage() {
 
   const visibleDoneCount = useMemo(
     () => VISIBLE_STEPS.filter((vs) =>
-      vs.backendSteps.every((bs) => stepEvents[bs]?.status === 'done')
+      vs.backendSteps.every((bs) => ['done', 'skipped'].includes(stepEvents[bs]?.status ?? ''))
     ).length,
     [stepEvents]
   )
@@ -125,7 +130,6 @@ export default function ProgressPage() {
     if (!runningVisibleStep) return 0
     return visibleStepProgress(runningVisibleStep, stepEvents) / 100
   }, [runningVisibleStep, stepEvents])
-  const progress = visibleDoneCount / VISIBLE_STEPS.length
   const overallPct = Math.round(((visibleDoneCount + runningFraction) / VISIBLE_STEPS.length) * 100)
   const remainingMin = useMemo(() => {
     const total = VISIBLE_STEPS.filter((vs) =>
@@ -188,17 +192,20 @@ export default function ProgressPage() {
   }
 
   const stop = async () => {
-    if (!project?.current_run_id) return
+    if (!project?.current_run_id || stopping) return
+    setStopping(true)
     try {
       await cancelRun(id, project.current_run_id)
       await mutate()
-      toastBus.emit({ type: 'info', message: lang === 'zh' ? '已终止' : 'Cancelled' })
+      setStopOpen(false)
+      toastBus.emit({ type: 'info', message: lang === 'zh' ? '终止请求已提交' : 'Cancellation requested' })
     } catch {
-      toastBus.emit({ type: 'error', message: 'Cancel failed' })
-    }
+      toastBus.emit({ type: 'error', message: lang === 'zh' ? '终止失败，请重试' : 'Cancellation failed; retry' })
+    } finally { setStopping(false) }
   }
 
   const onSelectVisible = (displayNum: number) => {
+    setFollowRunning(false)
     setSelectedVisibleStep(displayNum)
     const vs = VISIBLE_STEPS.find((s) => s.displayNum === displayNum)
     if (vs && vs.backendSteps.length > 1) {
@@ -213,6 +220,7 @@ export default function ProgressPage() {
     }
   }
 
+  if (projectError) return <div role="alert"><p>{lang === 'zh' ? '项目加载失败，请重试。' : 'Project could not be loaded.'}</p><Button onClick={() => void mutate()}>{lang === 'zh' ? '重试' : 'Retry'}</Button></div>
   if (!project) {
     return <div style={{ display: 'grid', placeItems: 'center', padding: 80 }}><Spinner size={24} /></div>
   }
@@ -263,7 +271,7 @@ export default function ProgressPage() {
             </span>
             <span className={styles.metaDot}>·</span>
             <span className={styles.mono} style={{ color: connected ? 'var(--stain-jade-2)' : 'var(--ink-dim)' }}>
-              {connected ? (lang === 'zh' ? '实时连接' : 'live') : (lang === 'zh' ? '未连接' : 'offline')}
+              {connected ? (lang === 'zh' ? '实时连接' : 'live') : (lang === 'zh' ? '连接中断，正在重连' : 'Reconnecting')}
             </span>
           </div>
         </div>
@@ -272,12 +280,7 @@ export default function ProgressPage() {
             {lang === 'zh' ? 'Marker 库' : 'Markers'}
           </Button>
           {isRunning && (
-            <Button variant="outline" leading={<Pause size={14} />} disabled>
-              {t('run.pause')}
-            </Button>
-          )}
-          {isRunning && (
-            <Button variant="danger" leading={<X size={14} />} onClick={stop}>
+            <Button variant="danger" leading={<X size={14} />} onClick={() => setStopOpen(true)} loading={stopping}>
               {t('run.stop')}
             </Button>
           )}
@@ -350,18 +353,16 @@ export default function ProgressPage() {
             <span className={styles.pulseDot} />
             <span className={styles.cardHeadHint}>{lang === 'zh' ? '基于已完成步骤' : 'from completed steps'}</span>
             <span style={{ flex: 1 }} />
-            <span className={styles.mono}>UMAP · resolution 0.6</span>
+            <span className={styles.mono}>UMAP</span>
           </div>
           <div className={styles.specimenWrap}>
-            <SpecimenViz progress={progress} />
-            <FloatingAnnot style={{ top: '14%', left: '22%' }} label="Macrophage" color="jade" />
-            <FloatingAnnot style={{ top: '30%', right: '18%' }} label="EC" color="amber" />
-            <FloatingAnnot style={{ bottom: '22%', left: '28%' }} label="T cell" color="indigo" />
-            <FloatingAnnot style={{ bottom: '14%', right: '28%' }} label="LSEC" color="magenta" />
+            {['done', 'stale'].includes(stepEvents[6]?.status ?? '')
+              ? <ResultImage src={assetUrl('/api/projects/' + id + '/figures/06_umap_annotated.png')} alt="Cell type UMAP" height={320} />
+              : <p role="status" style={{ padding: 32 }}>{lang === 'zh' ? '完成注释后将在此显示真实 UMAP 图。' : 'The real UMAP will appear here after annotation completes.'}</p>}
           </div>
           <div className={styles.metricsRow}>
             <BigMetric value={`${visibleDoneCount}/${VISIBLE_STEPS.length}`} label={lang === 'zh' ? '步骤' : 'Steps'} accent="coral" />
-            <BigMetric value={`${overallPct}%`} label={lang === 'zh' ? '整体进度' : 'Overall'} />
+            <BigMetric value={`${overallPct}%`} label={lang === 'zh' ? '步骤完成度' : 'Step completion'} />
             <BigMetric value={fmtElapsed(elapsed)} label={t('run.elapsed')} />
             <BigMetric value={connected ? 'live' : 'offline'} label={lang === 'zh' ? '连接' : 'Stream'} last />
           </div>
@@ -509,6 +510,7 @@ export default function ProgressPage() {
       </div>
 
       <section className={styles.card}>
+        <Button variant="ghost" onClick={() => setFollowRunning(v => !v)} aria-pressed={followRunning}>{lang === 'zh' ? (followRunning ? '已跟随当前步骤' : '跟随当前步骤') : (followRunning ? 'Following active step' : 'Follow active step')}</Button>
         <PipelineTrack stepEvents={stepEvents} activeStep={selectedVisibleStep} onSelect={onSelectVisible} />
       </section>
 
@@ -527,28 +529,20 @@ export default function ProgressPage() {
         )}
       </section>
 
-      <div className={styles.chipRow}>
-        <ToggleChip icon={<Bell size={13} />} label={lang === 'zh' ? '完成后通知我' : 'Notify when done'} />
-        <ToggleChip icon={<Globe size={13} />} label={lang === 'zh' ? '后台运行' : 'Run in background'} />
-      </div>
+      <p>{lang === 'zh' ? '分析在服务器继续运行，可离开此页。完成后通知暂未开放，请在工作台查看状态。' : 'Analysis continues on the server after you leave. Completion notifications are not available yet; check the workbench for updates.'}</p>
+      <Modal open={stopOpen} onClose={() => { if (!stopping) setStopOpen(false) }} title={lang === 'zh' ? '终止本次运行？' : 'Cancel this run?'} footer={<Button variant="danger" loading={stopping} onClick={stop}>{lang === 'zh' ? '确认终止' : 'Cancel run'}</Button>}>
+        <p>{lang === 'zh' ? '当前计算将被终止，已完成步骤的结果保留。之后可重新运行未完成步骤；这不是暂停。' : 'Current computation will stop. Completed step results are retained. Unfinished steps can be rerun later; this is not a pause.'}</p>
+      </Modal>
 
       {editOpen && selectedDef && (
         <EditStepRetryModal
+          values={project.step_cache.find(s => s.step === (failedEvent?.step ?? effectiveBackendStep))?.params ?? {}}
           step={failedEvent?.step ?? effectiveBackendStep}
           onClose={() => setEditOpen(false)}
           onRetry={() => { setEditOpen(false); void restartFrom(failedEvent?.step ?? effectiveBackendStep) }}
           lang={lang}
         />
       )}
-    </div>
-  )
-}
-
-function FloatingAnnot({ label, color, style }: { label: string; color: string; style: React.CSSProperties }) {
-  return (
-    <div className={styles.floatAnnot} style={{ color: `var(--stain-${color})`, ...style }}>
-      <span className={styles.floatDot} style={{ background: `var(--stain-${color})` }} />
-      {label}
     </div>
   )
 }
@@ -562,21 +556,10 @@ function BigMetric({ value, label, accent, last }: { value: string; label: strin
   )
 }
 
-function ToggleChip({ icon, label }: { icon: React.ReactNode; label: string }) {
-  const [on, setOn] = useState(true)
-  return (
-    <button type="button" className={`${styles.chip} ${on ? styles.chipOn : ''}`} onClick={() => setOn((o) => !o)}>
-      {icon}
-      {label}
-    </button>
-  )
-}
-
 function EditStepRetryModal({
-  step, onClose, onRetry, lang,
-}: { step: number; onClose: () => void; onRetry: () => void; lang: 'zh' | 'en' }) {
+  step, onClose, onRetry, lang, values,
+}: { step: number; onClose: () => void; onRetry: () => void; lang: 'zh' | 'en'; values: Record<string, unknown> }) {
   const stepDef = PIPELINE.find((s) => s.num === step)
-  const basicParams = stepDef?.params.filter((p) => !p.advanced).slice(0, 3) ?? []
   return (
     <div className={styles.modalOverlay} onClick={onClose}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
@@ -606,10 +589,10 @@ function EditStepRetryModal({
             {lang === 'zh' ? '当前参数' : 'Current parameters'}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {basicParams.map((p) => (
-              <div key={p.id} className={styles.modalParam}>
-                <span style={{ fontSize: 12, color: 'var(--ink-mid)' }}>{p.label[lang]}</span>
-                <span className={styles.mono} style={{ fontWeight: 600 }}>{String(p.default)}</span>
+            {Object.entries(values).map(([key, value]) => (
+              <div key={key} className={styles.modalParam}>
+                <span style={{ fontSize: 12, color: 'var(--ink-mid)' }}>{key}</span>
+                <span className={styles.mono} style={{ fontWeight: 600 }}>{Array.isArray(value) ? value.join(', ') : String(value)}</span>
               </div>
             ))}
           </div>

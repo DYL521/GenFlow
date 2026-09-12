@@ -1,0 +1,133 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const { createRequire } = require('node:module')
+const root = path.resolve(__dirname, '..')
+const nativeRequire = createRequire(path.join(root, 'package.json'))
+const ts = nativeRequire('typescript')
+const React = nativeRequire('react')
+const { renderToStaticMarkup } = nativeRequire('react-dom/server')
+
+// Execute actual TS modules without adding a test runner or browser dependency.
+function loader(globals = {}, overrides = {}) {
+  const cache = new Map()
+  function load(filename) {
+    const base = path.resolve(root, filename)
+    const resolved = [base, base + '.ts', base + '.tsx', path.join(base, 'index.tsx')].find(p => fs.existsSync(p) && fs.statSync(p).isFile())
+    if (!resolved) throw new Error('Missing module: ' + base)
+    if (cache.has(resolved)) return cache.get(resolved).exports
+    const module = { exports: {} }; cache.set(resolved, module)
+    const source = ts.transpileModule(fs.readFileSync(resolved, 'utf8'), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true, target: ts.ScriptTarget.ES2020,
+    } }).outputText
+    const requireModule = spec => {
+      if (Object.hasOwn(overrides, spec)) return overrides[spec]
+      if (spec.endsWith('.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : String(key) })
+      if (spec.startsWith('@/')) return load(spec.slice(2))
+      if (spec.startsWith('.')) return load(path.resolve(path.dirname(resolved), spec))
+      return nativeRequire(spec)
+    }
+    vm.runInNewContext(source, { exports: module.exports, module, require: requireModule, console, atob, process: { env: {} }, ...globals }, { filename: resolved })
+    return module.exports
+  }
+  return load
+}
+const files = names => names.map(name => ({ name, size: 1 }))
+const upload = loader({}, { './api': {} })('lib/upload.ts')
+test('standard 10x triplet is a single complete sample', () => {
+  const grouped = upload.groupFiles(files(['barcodes.tsv.gz', 'features.tsv.gz', 'matrix.mtx.gz']))
+  assert.equal(grouped.length, 1)
+  assert.equal(upload.isCompleteSample(grouped[0].files), true)
+})
+test('prefixed and folder samples stay separate', () => {
+  const names = ['barcodes.tsv', 'genes.tsv', 'matrix.mtx']
+  const grouped = upload.groupFiles(['control', 'disease'].flatMap(prefix => files(names.map(n => prefix + '_' + n))))
+  assert.equal(grouped.length, 2)
+  assert.ok(grouped.every(g => upload.isCompleteSample(g.files)))
+  const folders = upload.groupFiles(['A', 'B'].flatMap(dir => files(names).map(f => ({ ...f, webkitRelativePath: dir + '/' + f.name }))))
+  assert.equal(folders.length, 2)
+})
+test('missing, duplicated, mixed and misleading files fail preflight', () => {
+  for (const names of [[], ['matrix.mtx'], ['barcodes.tsv', 'features.tsv', 'matrix.mtx', 'genes.tsv'], ['A.h5', 'matrix.mtx'], ['barcodes.tsv.exe', 'features.tsv', 'matrix.mtx']]) {
+    assert.equal(upload.isCompleteSample(files(names)), false, names.join(','))
+  }
+  for (const name of ['A.h5', 'A.h5ad', 'A.rds']) assert.equal(upload.isCompleteSample(files([name])), true)
+})
+test('retry cannot start while other files of a failed sample are still in flight', async () => {
+  let finishOther
+  let calls = 0
+  const mod = loader({ fetch: async () => { if (++calls === 1) throw Error('interrupted'); await new Promise(resolve => { finishOther = resolve }); return { ok: true } } }, {
+    './api': { assetUrl: p => p, presignUpload: async () => ({ upload_url: '/upload', oss_key: 'key' }), uploadComplete: async () => {} },
+  })('lib/upload.ts')
+  let settled = false
+  const operation = mod.uploadSample('p', 's', 's', files(['A.h5', 'B.h5'])).catch(() => { settled = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false)
+  finishOther(); await operation; assert.equal(settled, true)
+})
+test('drafts survive reload, isolate accounts and recover interrupted uploads', () => {
+  const storage = new Map()
+  const localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) }
+  const signIn = id => localStorage.setItem('token', 'header.' + Buffer.from(JSON.stringify({ sub: id })).toString('base64url') + '.signature')
+  signIn('alice')
+  const first = loader({ localStorage })('lib/project-draft.ts')
+  first.saveDraft({ name: 'Research', description: '', projectId: 'p1', samples: [{ id: 's', status: 'uploading' }], params: { step2: { max_features: 4500 } }, learnMode: true })
+  const reload = loader({ localStorage })('lib/project-draft.ts')
+  assert.equal(reload.loadDraft('p1').params.step2.max_features, 4500)
+  assert.equal(reload.loadDraft('p1').samples[0].status, 'error')
+  assert.equal(reload.loadDraft('p2'), null)
+  signIn('bob'); assert.equal(reload.loadDraft(), null)
+  signIn('alice'); reload.clearDraft('p1'); assert.equal(reload.loadDraft(), null)
+})
+test('storage failure is reported instead of claiming a saved draft', () => {
+  const mod = loader({ localStorage: { getItem: () => 'x.' + Buffer.from('{"sub":"a"}').toString('base64url') + '.x', setItem: () => { throw Error('quota') } } })('lib/project-draft.ts')
+  assert.throws(() => mod.saveDraft({ projectId: 'p' }), /quota/)
+})
+test('existing backend parameters restore to editable values', () => {
+  const mod = loader()('lib/pipeline-param-map.ts')
+  const params = mod.fromBackendStepParams([{ step: 2, params: { min_genes: 300, max_genes: 4500, max_mt_pct: 15 } }])
+  assert.equal(params.step2.min_features, 300)
+  assert.equal(params.step2.max_features, 4500)
+  assert.equal(mod.toBackendStepParams(params)['2'].max_mt_pct, 15)
+})
+test('loading disables the submit button even with disabled=false', () => {
+  const { Button } = loader()('components/primitives/Button/index.tsx')
+  const html = renderToStaticMarkup(React.createElement(Button, { loading: true, disabled: false }, 'Launch'))
+  assert.match(html, /disabled=""/)
+  assert.match(html, /aria-busy="true"/)
+})
+test('login return paths reject external destinations and login loops', () => {
+  const { safeReturnPath } = loader()('lib/auth-navigation.ts')
+  for (const value of ['https://evil.invalid', '//evil.invalid', '/\\evil.invalid', '/login?next=/new', '/register', null]) assert.equal(safeReturnPath(value), '/bench')
+  assert.equal(safeReturnPath('/projects/p/result?view=all'), '/projects/p/result?view=all')
+})
+test('a report with missing summary shows unavailable values, never demo statistics', () => {
+  const project = { id: 'p', name: 'Actual research', updated_at: '2026-09-12', display_status: 'completed', step_cache: [] }
+  const load = loader({}, {
+    'next/navigation': { useParams: () => ({ id: 'p' }) },
+    swr: key => ({ data: !key ? undefined : key[0] === '/project' ? project : key[0] === '/project-assets' ? { figures: [], tables: [] } : {}, mutate: () => {} }),
+  })
+  const Report = load('app/(app)/projects/[id]/result/page.tsx').default
+  const html = renderToStaticMarkup(React.createElement(Report))
+  assert.match(html, /Actual research/)
+  assert.match(html, /—/)
+  for (const value of ['8,485', '79.2%', '2h 41min', '示例分析报告']) assert.ok(!html.includes(value), value)
+})
+
+test('launch validates numeric bounds and QC ordering while ignoring unsupported controls', () => {
+  const load = loader()
+  const { validatePipelineParams } = load('lib/pipeline-param-map.ts')
+  const params = load('lib/mock/pipeline.ts').buildDefaults()
+  assert.equal(validatePipelineParams(params).length, 0)
+  params.step2.min_features = 1500
+  params.step2.max_features = 1000
+  assert.ok(validatePipelineParams(params).some(e => e.includes('下限')))
+  params.step2.max_features = 5000
+  params.step5.n_pcs = NaN
+  assert.ok(validatePipelineParams(params).some(e => e.includes('5 ·')))
+  params.step5.n_pcs = 30
+  params.step5.umap_min_dist = -999
+  assert.equal(validatePipelineParams(params).length, 0)
+})

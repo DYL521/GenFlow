@@ -32,8 +32,8 @@ export function FailureCard({ step, error, onRetry, onEdit, onReupload, retrying
       </div>
       <p className={styles.body}>
         {lang === 'zh'
-          ? '该步骤执行中断。已完成的步骤无需重新运行 —— 你可以调整本步参数后从此步重跑，或重新上传问题样本。'
-          : 'This step was interrupted. Completed steps will not re-run — adjust this step’s parameters and retry from here, or re-upload affected samples.'}
+          ? '该步骤执行中断。已完成的步骤无需重新运行 —— 你可以使用已保存参数重试，或查看运行日志定位原因。'
+          : 'This step was interrupted. Completed steps will not re-run — retry with saved parameters or inspect the logs to diagnose the cause.'}
       </p>
       {error && <pre className={styles.err}>{error}</pre>}
       <div className={styles.actions}>
@@ -44,7 +44,7 @@ export function FailureCard({ step, error, onRetry, onEdit, onReupload, retrying
         )}
         {onEdit && (
           <Button variant="outline" size="sm" leading={<Settings size={12} />} onClick={onEdit}>
-            {lang === 'zh' ? '修改此步参数' : 'Edit step params'}
+            {lang === 'zh' ? '查看参数并重跑' : 'View parameters & retry'}
           </Button>
         )}
         <Button size="sm" leading={<RotateCcw size={12} />} onClick={onRetry} loading={retrying}>

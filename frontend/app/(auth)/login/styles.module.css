@@ -114,3 +114,9 @@
   .page { grid-template-columns: 1fr; }
   .hero { display: none; }
 }
+
+@media (max-width: 480px) {
+  .form { min-width: 0; padding: 64px 16px 24px; border-left: 0; }
+  .card { min-width: 0; padding: 24px 16px; }
+  .row > :first-child { min-width: 0; flex: 1; }
+}

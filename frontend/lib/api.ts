@@ -42,6 +42,16 @@ api.interceptors.request.use(config => {
   return config
 })
 
+api.interceptors.response.use(response => response, error => {
+  if (error.response?.status === 401 && typeof window !== 'undefined' &&
+    !['/login', '/register'].includes(window.location.pathname)) {
+    localStorage.removeItem('token')
+    const next = window.location.pathname + window.location.search
+    window.location.replace('/login?expired=1&next=' + encodeURIComponent(next))
+  }
+  return Promise.reject(error)
+})
+
 // ── Auth ─────────────────────────────────────────────────────────────────────
 export const authRegister = (p: { name: string; phone?: string; email?: string; password: string }) =>
   api.post('/api/auth/register', p).then(r => r.data)

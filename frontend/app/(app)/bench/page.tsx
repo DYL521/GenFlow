@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
@@ -21,15 +21,29 @@ function getGreetingKey(): string {
   return 'home.greeting.eve'
 }
 
-type Filter = 'all' | 'running' | 'completed' | 'failed'
+type Filter = 'all' | 'running' | 'completed' | 'failed' | 'idle' | 'awaiting_review'
+const FILTERS: Filter[] = ['all', 'running', 'completed', 'failed', 'idle', 'awaiting_review']
 
 export default function BenchPage() {
   const t = useT()
   const { lang } = useLang()
-  const { data: projects = [], isLoading } = useSWR<Project[]>('/projects', listProjects, {
-    revalidateOnFocus: false,
+  const { data: projects = [], isLoading, error, mutate } = useSWR<Project[]>('/projects', listProjects, {
+    revalidateOnFocus: true, refreshInterval: 8000,
   })
   const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const sync = () => {
+      const value = new URLSearchParams(window.location.search).get('status') as Filter
+      setFilter(FILTERS.includes(value) ? value : 'all')
+    }
+    sync(); window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [])
+  const changeFilter = (value: Filter) => {
+    setFilter(value)
+    window.history.replaceState(null, '', value === 'all' ? '/bench' : '/bench?status=' + value)
+  }
 
   const running = useMemo(() => projects.filter((p) => p.display_status === 'running'), [projects])
   const done = useMemo(() => projects.filter((p) => p.display_status === 'completed'), [projects])
@@ -59,12 +73,10 @@ export default function BenchPage() {
     return items
   }, [projects, failed])
 
-  const filtered = useMemo(() => {
-    if (filter === 'all') return projects
-    if (filter === 'running') return running
-    if (filter === 'completed') return done
-    return failed
-  }, [filter, projects, running, done, failed])
+  const filtered = useMemo(() => projects.filter(p =>
+    (filter === 'all' || p.display_status === filter || (filter === 'awaiting_review' && p.awaiting_annotation_review)) &&
+    (p.name + ' ' + p.description).toLowerCase().includes(query.toLowerCase())
+  ), [projects, filter, query])
 
   const counts = {
     all: projects.length,
@@ -125,9 +137,11 @@ export default function BenchPage() {
           <h2 className={styles.sectionTitle}>{t('home.section.recent')}</h2>
           <Tabs
             value={filter}
-            onChange={(v) => setFilter(v as Filter)}
+            onChange={(v) => changeFilter(v as Filter)}
             variant="pills"
             items={[
+              { value: 'idle', label: lang === 'zh' ? '草稿' : 'Drafts' },
+              { value: 'awaiting_review', label: lang === 'zh' ? '待审核' : 'Needs review' },
               { value: 'all', label: `${t('home.filter.all')} ${counts.all}` },
               { value: 'running', label: `${t('home.filter.running')} ${counts.running}` },
               { value: 'completed', label: `${t('home.filter.done')} ${counts.completed}` },
@@ -135,14 +149,15 @@ export default function BenchPage() {
             ]}
           />
         </div>
-        {isLoading ? (
+        <label>{lang === 'zh' ? '搜索项目' : 'Search projects'} <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={lang === 'zh' ? '项目名称或描述' : 'Name or description'} /></label>
+        {error ? <div role="alert"><p>{lang === 'zh' ? '项目加载失败，请重试。' : 'Projects could not be loaded.'}</p><Button onClick={() => void mutate()}>{lang === 'zh' ? '重试' : 'Retry'}</Button></div> : isLoading ? (
           <div style={{ display: 'grid', placeItems: 'center', padding: 40 }}>
             <Spinner size={24} />
           </div>
         ) : filtered.length === 0 ? (
           <EmptyState
-            title={t('home.empty')}
-            action={<Button href="/new">{t('home.empty_cta')}</Button>}
+            title={projects.length ? (lang === 'zh' ? '没有符合条件的项目' : 'No matching projects') : t('home.empty')}
+            action={projects.length ? <Button onClick={() => { changeFilter('all'); setQuery('') }}>{lang === 'zh' ? '清除筛选' : 'Clear filters'}</Button> : <Button href="/new">{t('home.empty_cta')}</Button>}
           />
         ) : (
           <div className={styles.grid}>

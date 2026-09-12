@@ -2,7 +2,6 @@
 import Link from 'next/link'
 import { AlertTriangle, Clock, ArrowUpRight } from 'lucide-react'
 import { Pill, type PillTone } from '@/components/primitives/Pill'
-import { MiniUmap, hashSeed } from '@/components/business/figures/MiniUmap'
 import { useLang, useT } from '@/lib/i18n'
 import type { Project } from '@/lib/api'
 import styles from './styles.module.css'
@@ -48,32 +47,25 @@ export function ProjectCard({ project }: { project: Project }) {
   const status = project.display_status
   const href =
     status === 'completed' ? `/projects/${project.id}/result`
+    : status === 'awaiting_review' ? `/projects/${project.id}/annotation`
     : status === 'idle' ? `/new?project=${project.id}`
     : `/projects/${project.id}/progress`
 
   const updated = new Date(project.updated_at).toLocaleDateString()
   const sampleCount = project.grouping?.samples?.length ?? 0
-  const seed = hashSeed(project.id)
   const cmp = groupComparison(project)
-  // Any state where at least one step has run produces enough signal to
-  // sketch a MiniUmap — empty Clock placeholder should only appear when
-  // truly nothing has happened. `idle` is the only such state. `failed`
-  // gets a special error icon, otherwise the MiniUmap proxies progress.
-  const hasViz = status !== 'idle' && status !== 'failed'
 
   return (
     <Link href={href} className={styles.card}>
       <div className={styles.preview}>
-        {hasViz ? (
-          <MiniUmap seed={seed} clusters={Math.min(8, Math.max(4, project.steps_done))} dotCount={140} />
-        ) : status === 'failed' ? (
+        {status === 'failed' ? (
           <div className={styles.previewEmpty} style={{ color: 'var(--error)' }}>
             <AlertTriangle size={26} />
           </div>
         ) : (
           <div className={styles.previewEmpty}>
             <Clock size={20} />
-            <span>{t('status.idle')}</span>
+            <span>{t(STATUS_KEY[status])}</span>
           </div>
         )}
         <div className={styles.pillOverlay}>

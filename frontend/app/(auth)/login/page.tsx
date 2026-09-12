@@ -13,6 +13,7 @@ import { ThemeToggle } from '@/components/nav/ThemeToggle'
 import { useT } from '@/lib/i18n'
 import { authLogin, authLoginOtp, authSendOtp, apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
+import { safeReturnPath } from '@/lib/auth-navigation'
 import styles from './styles.module.css'
 
 export default function LoginPage() {
@@ -26,9 +27,11 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const nextPath = () => safeReturnPath(new URLSearchParams(window.location.search).get('next'))
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && localStorage.getItem('token')) router.replace('/bench')
+    if (typeof window !== 'undefined' && localStorage.getItem('token')) router.replace(nextPath())
   }, [router])
 
   useEffect(() => {
@@ -40,11 +43,12 @@ export default function LoginPage() {
   const onPwLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
+    setError('')
     try {
       await authLogin(identifier, password)
-      router.push('/bench')
-    } catch {
-      toastBus.emit({ type: 'error', message: '账号或密码错误' })
+      router.push(nextPath())
+    } catch (e) {
+      setError(apiErrorMessage(e, '登录失败，请检查网络后重试 / Sign-in failed; check your connection and retry'))
     } finally {
       setLoading(false)
     }
@@ -73,9 +77,9 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await authLoginOtp(phone, code)
-      router.push('/bench')
-    } catch {
-      toastBus.emit({ type: 'error', message: '验证码错误或已过期' })
+      router.push(nextPath())
+    } catch (e) {
+      setError(apiErrorMessage(e, '登录失败，请检查网络后重试 / Sign-in failed; check your connection and retry'))
     } finally {
       setLoading(false)
     }
@@ -129,6 +133,7 @@ export default function LoginPage() {
         <div className={styles.card}>
           <h2 className={styles.welcome}>{t('login.welcome')}</h2>
           <p className={styles.welcomeSub}>{t('login.welcome_sub')}</p>
+          {error && <p role="alert">{error}</p>}
           <Tabs
             value={tab}
             onChange={(v) => setTab(v as 'pw' | 'otp')}
@@ -179,6 +184,8 @@ export default function LoginPage() {
                 </span>
                 <div className={styles.row}>
                   <Input
+                    aria-label={t('login.code')}
+                    autoComplete="one-time-code"
                     placeholder={t('login.code_ph')}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}

@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
+import { draftKey } from '@/lib/project-draft'
 import { useParams, useRouter } from 'next/navigation'
 import {
   ArrowLeft, ArrowRight, Check, Merge, Trash2, RotateCcw, AlertTriangle, Grid3x3,
@@ -9,8 +10,10 @@ import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
 import { Pill } from '@/components/primitives/Pill'
 import { useLang } from '@/lib/i18n'
-import { MOCK_CLUSTERS, type Cluster } from '@/lib/mock/annotation'
-import { api, apiErrorMessage } from '@/lib/api'
+import { type Cluster } from '@/lib/mock/annotation'
+import { ResultImage } from '@/components/business/ResultImage'
+import { Modal } from '@/components/primitives/Modal'
+import { api, apiErrorMessage, assetUrl } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -93,41 +96,6 @@ function confTone(conf: number): 'jade' | 'amber' | 'rose' {
   return 'rose'
 }
 
-// ── Stylized UMAP layout: derive (x, y) from cluster index in a spiral so
-// arbitrary cluster counts render without colliding. Pure CSS-pixel coords
-// in viewBox 500×460. Largest clusters get bigger radius, smaller ones
-// scatter in the periphery. NOT real coordinates — flagged in caption.
-function clusterPositions(clusters: Cluster[]) {
-  const center = { x: 250, y: 220 }
-  const sorted = [...clusters].sort((a, b) => b.cellCount - a.cellCount)
-  const positions: Record<string, { x: number; y: number; r: number }> = {}
-  sorted.forEach((c, i) => {
-    if (i === 0) {
-      positions[c.id] = { x: center.x - 60, y: center.y, r: 50 }
-      return
-    }
-    const golden = Math.PI * (3 - Math.sqrt(5))
-    const t = i / Math.max(1, clusters.length - 1)
-    const radius = 70 + Math.sqrt(t) * 160
-    const angle = i * golden
-    positions[c.id] = {
-      x: center.x + Math.cos(angle) * radius,
-      y: center.y + Math.sin(angle) * radius * 0.78,
-      r: Math.max(12, Math.min(48, 16 + Math.sqrt(c.cellCount) * 0.4)),
-    }
-  })
-  return positions
-}
-
-// Seeded RNG for stable dot scatter inside each cluster blob.
-function seededRng(seed: number) {
-  let s = seed
-  return () => {
-    s = (s * 9301 + 49297) % 233280
-    return s / 233280
-  }
-}
-
 // ── Page ───────────────────────────────────────────────────────────────────
 export default function AnnotationPage() {
   const { lang } = useLang()
@@ -135,9 +103,11 @@ export default function AnnotationPage() {
   const routeParams = useParams()
   const projectId = typeof routeParams.id === 'string' ? routeParams.id : ''
 
-  const [clusters, setClusters] = useState<Cluster[]>(MOCK_CLUSTERS)
+  const [clusters, setClusters] = useState<Cluster[]>([])
   const [originalLabels, setOriginalLabels] = useState<Record<string, string>>({})
-  const [usingMock, setUsingMock] = useState(true)
+  const [unavailable, setUnavailable] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [warnings, setWarnings] = useState<Record<string, { severity: string; message: string }>>({})
   const [confirming, setConfirming] = useState(false)
   const [selectedId, setSelectedId] = useState<string>('')
@@ -147,6 +117,9 @@ export default function AnnotationPage() {
   // proper merge action (not a guessed drop) when the user clicks Confirm.
   // Snapshot/restored together with `clusters` for Undo correctness.
   const [mergeMap, setMergeMap] = useState<Record<string, string>>({})
+  const [source, setSource] = useState('')
+  const [draftStatus, setDraftStatus] = useState('')
+  const [submitted, setSubmitted] = useState(false)
   const [showDotPlot, setShowDotPlot] = useState(false)
 
   useEffect(() => {
@@ -158,18 +131,26 @@ export default function AnnotationPage() {
         if (list?.length) {
           const mapped = list.map(apiToCluster)
           setClusters(mapped)
+          const signature = JSON.stringify(mapped)
+          setSource(signature)
+          try {
+            const raw = localStorage.getItem(draftKey('annotation.' + projectId))
+            const draft = raw ? JSON.parse(raw) : null
+            if (draft?.source === signature && Array.isArray(draft.clusters) && draft.mergeMap) {
+              setClusters(draft.clusters)
+              setMergeMap(draft.mergeMap)
+            }
+          } catch { /* Use fresh server annotations if the local draft is unavailable. */ }
           setOriginalLabels(Object.fromEntries(mapped.map((c) => [c.id, c.suggestedType])))
           setSelectedId(mapped[0]?.id ?? '')
-          setUsingMock(false)
+          setUnavailable(false)
         } else {
-          setSelectedId(MOCK_CLUSTERS[0]?.id ?? '')
-          setOriginalLabels(Object.fromEntries(MOCK_CLUSTERS.map((c) => [c.id, c.suggestedType])))
+          setClusters([])
         }
       })
       .catch(() => {
-        setSelectedId(MOCK_CLUSTERS[0]?.id ?? '')
-        setOriginalLabels(Object.fromEntries(MOCK_CLUSTERS.map((c) => [c.id, c.suggestedType])))
-      })
+        setLoadError(true)
+      }).finally(() => setLoading(false))
     api
       .get<Record<string, { severity: string; message: string }>>(
         `/api/projects/${projectId}/annotation/warnings`)
@@ -177,7 +158,21 @@ export default function AnnotationPage() {
       .catch(() => {})
   }, [projectId])
 
-  const positions = useMemo(() => clusterPositions(clusters), [clusters])
+  useEffect(() => {
+    if (!source || submitted) return
+    try {
+      localStorage.setItem(draftKey('annotation.' + projectId), JSON.stringify({ source, clusters, mergeMap }))
+      setDraftStatus('saved')
+    } catch { setDraftStatus('error') }
+  }, [source, submitted, projectId, clusters, mergeMap])
+
+  useEffect(() => {
+    if (draftStatus !== 'error' || submitted) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [draftStatus, submitted])
+
   const totalCells = useMemo(() => clusters.reduce((s, c) => s + c.cellCount, 0), [clusters])
   const editedCount = clusters.filter((c) => originalLabels[c.id] && c.suggestedType !== originalLabels[c.id]).length
   const flaggedCount = clusters.filter((c) => c.confidence < 0.5 && c.status === 'unreviewed').length
@@ -250,8 +245,8 @@ export default function AnnotationPage() {
     toastBus.emit({
       type: 'info',
       message: lang === 'zh'
-        ? `已跳过 ${ids.size} 个低置信 cluster —— 点「确认并继续下游」后从分析中剔除`
-        : `Skipped ${ids.size} low-confidence clusters — they'll be dropped when you confirm`,
+        ? `已标记排除 ${ids.size} 个低置信 cluster —— 点「确认并继续下游」后从分析中剔除`
+        : `Marked ${ids.size} low-confidence clusters for exclusion — they'll be dropped when you confirm`,
     })
   }
 
@@ -286,7 +281,14 @@ export default function AnnotationPage() {
     try {
       const overrides = collectOverrides()
       await api.post(`/api/projects/${projectId}/annotation/confirm`, { overrides })
-      await api.post(`/api/projects/${projectId}/runs`, { run_type: 'full' })
+      setSubmitted(true)
+      try { localStorage.removeItem(draftKey('annotation.' + projectId)) } catch { /* Confirmation already succeeded. */ }
+      try { await api.post(`/api/projects/${projectId}/runs`, { run_type: 'full' }) }
+      catch (e) {
+        toastBus.emit({ type: 'warning', message: (lang === 'zh' ? '注释已保存，下游启动失败。请在流程页继续运行。' : 'Annotations saved; downstream launch failed. Resume from the pipeline page.') + ' ' + apiErrorMessage(e, ''), duration: 10000 })
+        router.push('/projects/' + projectId + '/progress')
+        return
+      }
       toastBus.emit({
         type: 'success',
         message: lang === 'zh'
@@ -337,17 +339,17 @@ export default function AnnotationPage() {
             {lang === 'zh' ? '撤销' : 'Undo'}
           </Button>
           <Button variant="outline" leading={<Grid3x3 size={13} />} onClick={() => setShowDotPlot(true)}>
-            {lang === 'zh' ? '全部 marker 热图' : 'Full marker plot'}
+            {lang === 'zh' ? '查看真实 Marker 点图' : 'View real marker plot'}
           </Button>
           <Button variant="ghost" leading={<Dna size={13} />} href={`/projects/${projectId}/markers`}>
             {lang === 'zh' ? 'Marker 基因库' : 'Marker library'}
           </Button>
-          {!usingMock && flaggedCount > 0 && (
+          {!unavailable && flaggedCount > 0 && (
             <Button variant="outline" leading={<Trash2 size={13} />} onClick={skipLowConfidence}>
-              {lang === 'zh' ? `跳过低置信 (${flaggedCount})` : `Skip low-conf (${flaggedCount})`}
+              {lang === 'zh' ? `排除低置信簇 (${flaggedCount})` : `Exclude low-confidence (${flaggedCount})`}
             </Button>
           )}
-          {!usingMock && (
+          {!unavailable && (
             <Button leading={<Check size={14} />} trailing={<ArrowRight size={14} />} onClick={confirmAndContinue} loading={confirming}>
               {lang === 'zh' ? '确认并继续下游' : 'Confirm & continue'}
             </Button>
@@ -356,13 +358,16 @@ export default function AnnotationPage() {
       </header>
 
       {/* ── Mock banner ──────────────────────────────────────────────── */}
-      {usingMock && (
+      {!unavailable && <p role="status">{draftStatus === 'error'
+        ? (lang === 'zh' ? '本机草稿保存失败，请确认提交后再离开。' : 'Local draft failed. Confirm before leaving.')
+        : (lang === 'zh' ? '修改已在本机暂存，确认后才会提交并更新分析。' : 'Edits are kept on this device. Confirm to submit and update the analysis.')}</p>}
+      {unavailable && (
         <div className={`${styles.banner} ${styles.bannerInfo}`}>
           <AlertTriangle size={16} color="var(--stain-amber)" />
           <div>
             {lang === 'zh'
-              ? '当前显示演示数据. 跑完 Step 6 后会自动加载本项目的真实聚类.'
-              : 'Showing demo data — real clusters will load automatically after Step 6 completes.'}
+              ? (loading ? '正在加载聚类…' : loadError ? '聚类加载失败，请刷新重试。' : '真实聚类尚不可用，请先完成第 6 步并重新进入审核。')
+              : (loading ? 'Loading clusters…' : loadError ? 'Failed to load clusters. Reload to retry.' : 'Clusters are not available yet. Complete step 6 and return to review.')}
           </div>
         </div>
       )}
@@ -460,23 +465,15 @@ export default function AnnotationPage() {
             <span className={styles.eyebrow}>UMAP</span>
             <span style={{ flex: 1 }} />
             <span className={styles.cardHeadHint}>
-              {lang === 'zh' ? '点击 UMAP 上的簇也可选中' : 'Click clusters in the UMAP'}
+              {lang === 'zh' ? '请在左侧选择要审核的簇' : 'Select a cluster in the left panel'}
             </span>
           </div>
           <div className={styles.umapWrap}>
-            <AnnotationUmap
-              clusters={clusters}
-              positions={positions}
-              selectedId={selected?.id ?? null}
-              onSelect={(id) => {
-                if (mergeSource && mergeSource !== id) mergeInto(id)
-                else setSelectedId(id)
-              }}
-            />
+            {!unavailable && <ResultImage src={assetUrl('/api/projects/' + projectId + '/figures/06_umap_annotated.png')} alt="Cell type UMAP" />}
             <div className={styles.umapCaption}>
               {lang === 'zh'
-                ? '示意布局 (按簇大小展开); 真实 UMAP 坐标见 Quarto 报告.'
-                : 'Schematic layout (sized by cell count); real UMAP coordinates in the Quarto report.'}
+                ? '本图来自已完成的注释计算。当前编辑将在确认后更新图件。'
+                : 'This image comes from the completed annotation run. Current edits update the figure after confirmation.'}
             </div>
           </div>
         </section>
@@ -523,60 +520,15 @@ export default function AnnotationPage() {
         </div>
       )}
 
-      {showDotPlot && <DotPlotModal clusters={clusters} onClose={() => setShowDotPlot(false)} lang={lang} />}
+      {!unavailable && showDotPlot && <DotPlotModal projectId={projectId} onClose={() => setShowDotPlot(false)} lang={lang} />}
     </div>
   )
 }
 
-// ─── Full marker dot-plot modal ──────────────────────────────────────────
-function DotPlotModal({ clusters, onClose, lang }: { clusters: Cluster[]; onClose: () => void; lang: 'zh' | 'en' }) {
-  const visible = clusters.filter((c) => c.suggestedType !== 'Drop')
-  const markers = Array.from(new Set(visible.flatMap((c) => c.topMarkers))).slice(0, 24)
-  const W = 800
-  const H = 60 + visible.length * 30
-  const padL = 140
-  const padT = 30
-  const padR = 20
-  const padB = 90
-  const cw = (W - padL - padR) / Math.max(1, markers.length)
-  const rh = (H - padT - padB) / Math.max(1, visible.length)
-  return (
-    <div className={styles.modalOverlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.modalHead}>
-          <h3 className={styles.modalTitle}>{lang === 'zh' ? '全部 marker 表达点图' : 'Full marker dot plot'}</h3>
-          <button className={styles.modalClose} onClick={onClose}>×</button>
-        </div>
-        <p className={styles.modalSub}>
-          {lang === 'zh' ? '点大小 = 表达细胞比例；颜色深浅 = 平均表达水平。（示意）' : 'Dot size = fraction of cells expressing; colour intensity = mean expression (illustrative).'}
-        </p>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
-          {visible.map((c, i) => (
-            <text key={c.id} x={padL - 8} y={padT + rh * (i + 0.5) + 4} textAnchor="end"
-              fontFamily="var(--ff-sans)" fontSize="11" fill="var(--ink)">{c.suggestedType}</text>
-          ))}
-          {markers.map((m, j) => (
-            <text key={m} x={padL + cw * (j + 0.5)} y={H - padB + 18}
-              transform={`rotate(-50 ${padL + cw * (j + 0.5)} ${H - padB + 18})`}
-              fontFamily="var(--ff-mono)" fontSize="10" fill="var(--ink-mid)" textAnchor="end">{m}</text>
-          ))}
-          {visible.map((c, i) => {
-            const color = colorFor(c.suggestedType)
-            return markers.map((m, j) => {
-              const expressed = c.topMarkers.includes(m)
-              const r = seededRng(clusterIdNum(c.id) * 100 + j)
-              const pct = expressed ? 0.5 + r() * 0.4 : r() * 0.15
-              const opacity = expressed ? 0.75 + r() * 0.25 : 0.12 + r() * 0.1
-              return (
-                <circle key={`${c.id}-${m}`} cx={padL + cw * (j + 0.5)} cy={padT + rh * (i + 0.5)}
-                  r={1 + pct * 8} fill={stainVar(color)} opacity={opacity} />
-              )
-            })
-          })}
-        </svg>
-      </div>
-    </div>
-  )
+function DotPlotModal({ projectId, onClose, lang }: { projectId: string; onClose: () => void; lang: 'zh' | 'en' }) {
+  return <Modal open onClose={onClose} size="xl" title={lang === 'zh' ? '真实 Marker 表达点图' : 'Marker expression plot'}>
+    <ResultImage src={assetUrl('/api/projects/' + projectId + '/figures/06_dotplot_markers.png')} alt="Marker expression dot plot" height={520} />
+  </Modal>
 }
 
 // ─── Right-rail cluster detail ───────────────────────────────────────────
@@ -721,73 +673,5 @@ function SummaryStat({
         {value}
       </div>
     </div>
-  )
-}
-
-// ─── Annotation UMAP (stylized) ──────────────────────────────────────────
-function AnnotationUmap({
-  clusters, positions, selectedId, onSelect,
-}: {
-  clusters: Cluster[]
-  positions: Record<string, { x: number; y: number; r: number }>
-  selectedId: string | null
-  onSelect: (id: string) => void
-}) {
-  return (
-    <svg viewBox="0 0 500 460" style={{ width: '100%', height: 'auto', display: 'block' }}>
-      <defs>
-        <filter id="annot-glow"><feGaussianBlur stdDeviation="3" /></filter>
-      </defs>
-      <line x1="20" y1="440" x2="480" y2="440" stroke="var(--border)" />
-      <line x1="20" y1="20" x2="20" y2="440" stroke="var(--border)" />
-      <text x="250" y="455" textAnchor="middle" fontFamily="var(--ff-mono)" fontSize="10" fill="var(--ink-dim)">
-        UMAP_1
-      </text>
-      <text x="10" y="230" textAnchor="middle" fontFamily="var(--ff-mono)" fontSize="10" fill="var(--ink-dim)"
-        transform="rotate(-90 10 230)">UMAP_2</text>
-
-      {clusters.map((c) => {
-        const pos = positions[c.id]
-        if (!pos) return null
-        const color = colorFor(c.suggestedType)
-        const dropped = c.suggestedType === 'Drop'
-        const fill = dropped ? 'var(--ink-overlay)' : stainVar(color)
-        const isSel = selectedId === c.id
-        const flagged = c.confidence < 0.5
-        const rng = seededRng(clusterIdNum(c.id) * 1000 + 7)
-        const dotCount = Math.min(60, Math.max(6, Math.floor(c.cellCount / 120)))
-        const dots = Array.from({ length: dotCount }).map(() => {
-          const angle = rng() * Math.PI * 2
-          const dist = Math.sqrt(rng()) * pos.r * 0.85
-          return { dx: Math.cos(angle) * dist, dy: Math.sin(angle) * dist, r: 1.4 + rng() * 0.9 }
-        })
-        return (
-          <g key={c.id} data-cluster-id={c.id} onClick={() => onSelect(c.id)} style={{ cursor: 'pointer', opacity: dropped ? 0.35 : 1 }}>
-            {isSel && (
-              <circle cx={pos.x} cy={pos.y} r={pos.r + 4} fill={fill} opacity="0.18" filter="url(#annot-glow)" />
-            )}
-            {dots.map((d, i) => (
-              <circle key={i} cx={pos.x + d.dx} cy={pos.y + d.dy} r={d.r} fill={fill} opacity={0.55 + (i / dots.length) * 0.35} />
-            ))}
-            <text
-              x={pos.x}
-              y={pos.y - pos.r - 8}
-              textAnchor="middle"
-              fontFamily="var(--ff-sans)"
-              fontSize={isSel ? 12 : 10}
-              fontWeight={isSel ? 700 : 500}
-              fill={isSel ? 'var(--ink)' : 'var(--ink-mid)'}
-              style={{ pointerEvents: 'none' }}
-            >
-              {c.suggestedType}
-            </text>
-            {flagged && (
-              <circle cx={pos.x + pos.r * 0.7} cy={pos.y - pos.r * 0.7} r="4.5"
-                fill="var(--stain-amber)" stroke="var(--surface)" strokeWidth="1.5" />
-            )}
-          </g>
-        )
-      })}
-    </svg>
   )
 }

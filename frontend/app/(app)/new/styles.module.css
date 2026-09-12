@@ -160,5 +160,12 @@
   .page { grid-template-columns: 1fr; }
 }
 
+@media (max-width: 640px) {
+  .sampleRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .sampleHeadRow { display: none; }
+  .groupCols { grid-template-columns: 1fr; }
+  .headRow { flex-wrap: wrap; }
+}
+
 .spin { animation: gf-spin 0.9s linear infinite; }
 @keyframes gf-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }

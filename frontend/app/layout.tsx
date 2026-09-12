@@ -8,7 +8,6 @@ export const metadata: Metadata = { title: 'GenFlow — 单细胞分析平台' }
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
 }
 
 const themeInitScript = `(function(){try{
