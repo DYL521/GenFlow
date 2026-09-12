@@ -41,6 +41,32 @@ async def test_login_and_me(client):
     assert me.json()["email"] == "login@example.com"
 
 @pytest.mark.asyncio
+async def test_login_rate_limited(client, monkeypatch):
+    # When the limiter reports the identifier is over its failure budget, the
+    # endpoint must refuse with 429 (fail-open path is covered by the other
+    # login tests, which run without Redis).
+    import services.rate_limit as rl
+    async def _blocked(key, limit):
+        return True
+    monkeypatch.setattr(rl, "too_many", _blocked)
+    await client.post("/api/auth/register", json={
+        "email": "rl@example.com", "password": "pw12345", "name": "RL"
+    })
+    r = await client.post("/api/auth/login", json={
+        "identifier": "rl@example.com", "password": "pw12345"
+    })
+    assert r.status_code == 429
+
+@pytest.mark.asyncio
+async def test_login_otp_rate_limited(client, monkeypatch):
+    import services.rate_limit as rl
+    async def _blocked(key, limit):
+        return True
+    monkeypatch.setattr(rl, "too_many", _blocked)
+    r = await client.post("/api/auth/login-otp", json={"phone": "13800138000", "otp": "000000"})
+    assert r.status_code == 429
+
+@pytest.mark.asyncio
 async def test_login_wrong_password(client):
     await client.post("/api/auth/register", json={
         "email": "wp@example.com", "password": "correct1", "name": "WP"

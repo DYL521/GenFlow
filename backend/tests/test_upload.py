@@ -30,6 +30,44 @@ async def test_presign_url(client):
     assert "oss_key" in r.json()
 
 @pytest.mark.asyncio
+async def test_presign_rejects_traversal_and_bad_type(client):
+    token, pid = await _auth(client)
+    h = {"Authorization": f"Bearer {token}"}
+    # Path traversal in filename / sample_name, and a disallowed extension, are
+    # all refused before a key is ever signed.
+    for payload in (
+        {"sample_name": "S1", "filename": "../../etc/passwd"},
+        {"sample_name": "S1", "filename": "evil.sh"},
+        {"sample_name": "../x", "filename": "matrix.mtx.gz"},
+    ):
+        r = await client.post("/api/upload/presign",
+                              json={"project_id": pid, "content_type": "x", **payload}, headers=h)
+        assert r.status_code == 400, payload
+
+@pytest.mark.asyncio
+async def test_local_upload_enforces_size_and_containment(client, monkeypatch, tmp_path):
+    from config import settings
+    from api.upload import _sign_key
+    from urllib.parse import quote
+    monkeypatch.setattr(settings, "local_storage_root", str(tmp_path))
+    monkeypatch.setattr(settings, "oss_access_key_id", "")
+    monkeypatch.setattr(settings, "max_file_size_gb", 0)  # cap 0 → any bytes over limit
+    token, pid = await _auth(client)
+    h = {"Authorization": f"Bearer {token}"}
+    presign = await client.post("/api/upload/presign", json={
+        "project_id": pid, "sample_name": "S1", "filename": "matrix.mtx.gz",
+        "content_type": "application/gzip"}, headers=h)
+    assert presign.status_code == 200
+    # Oversized body rejected.
+    r = await client.put(presign.json()["upload_url"], content=b"some bytes")
+    assert r.status_code == 413
+    # A signed key that resolves outside the storage root is refused (defense
+    # in depth) — here an absolute path to the root's parent.
+    bad_key = str(tmp_path.parent / "escape.txt")
+    r = await client.put(f"/api/upload/local?key={quote(bad_key, safe='/')}&sig={_sign_key(bad_key)}")
+    assert r.status_code == 403
+
+@pytest.mark.asyncio
 async def test_upload_complete(client):
     token, pid = await _auth(client)
     with patch("api.upload.get_oss_client") as mock_get:

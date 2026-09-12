@@ -13,9 +13,16 @@ from schemas.auth import (
 from schemas.common import TokenOut
 from services.jwt_service import create_token, get_current_user
 from services.sms_service import send_otp, verify_otp
+from services import rate_limit
 
 router = APIRouter()
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# Brute-force guards (per identifier / phone). Fail-open when Redis is down.
+LOGIN_MAX_FAILS = 10
+LOGIN_WINDOW = 900        # 15 min
+OTP_MAX_FAILS = 5
+OTP_WINDOW = 300          # matches OTP TTL
 
 
 # ── Helpers ────────────────────────────────────────────────────
@@ -89,9 +96,15 @@ async def register(body: RegisterIn):
 )
 async def login_password(body: LoginPasswordIn):
     """账号密码登录（手机号或邮箱 + 密码）。"""
-    user = await _find_by_identifier(body.identifier.strip())
+    identifier = body.identifier.strip()
+    key = f"login_fail:{identifier.lower()}"
+    if await rate_limit.too_many(key, LOGIN_MAX_FAILS):
+        raise HTTPException(status_code=429, detail="尝试次数过多，请稍后再试")
+    user = await _find_by_identifier(identifier)
     if not user or not user.password_hash or not pwd.verify(body.password, user.password_hash):
+        await rate_limit.record_failure(key, LOGIN_WINDOW)
         raise HTTPException(status_code=401, detail="账号或密码错误")
+    await rate_limit.clear(key)
     return _token_resp(user)
 
 
@@ -104,9 +117,14 @@ async def login_password(body: LoginPasswordIn):
 async def login_otp(body: LoginOtpIn):
     """手机验证码登录；若手机号未注册则自动创建账号（需传 name）。"""
     phone = body.phone.strip()
+    key = f"otp_fail:{phone}"
+    if await rate_limit.too_many(key, OTP_MAX_FAILS):
+        raise HTTPException(status_code=429, detail="尝试次数过多，请稍后再试")
     ok = await verify_otp(phone, body.otp.strip())
     if not ok:
+        await rate_limit.record_failure(key, OTP_WINDOW)
         raise HTTPException(status_code=401, detail="验证码错误或已过期")
+    await rate_limit.clear(key)
 
     user = await User.find_one(User.phone == phone)
     if not user:

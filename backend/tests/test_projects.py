@@ -68,6 +68,24 @@ async def test_delete_project_rejects_other_user(client):
     assert r.status_code == 404  # ownership scoped: not found for a non-owner
 
 @pytest.mark.asyncio
+async def test_list_projects_reflects_running_run(client):
+    # Guards the batched active-run lookup (no N+1): a project with a running
+    # PipelineRun must surface as running, others as idle, in one list call.
+    from models.project import Project as ProjectModel
+    from models.run import PipelineRun
+    from beanie import PydanticObjectId
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    p1 = (await client.post("/api/projects", json={"name": "Running"}, headers=headers)).json()["id"]
+    await client.post("/api/projects", json={"name": "Idle"}, headers=headers)
+    proj = await ProjectModel.get(PydanticObjectId(p1))
+    await PipelineRun(project_id=proj.id, run_number=1, run_type="full",
+                     triggered_by=proj.user_id, status="running").insert()
+    by_name = {p["name"]: p for p in (await client.get("/api/projects", headers=headers)).json()}
+    assert by_name["Running"]["display_status"] == "running"
+    assert by_name["Idle"]["display_status"] == "idle"
+
+@pytest.mark.asyncio
 async def test_get_project_step_cache_includes_params(client):
     # Cross-device draft restore reads step_cache[*].params; regression guard so
     # the backend keeps honoring that contract (was previously omitted → /new

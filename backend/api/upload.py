@@ -1,3 +1,5 @@
+import os
+import re
 import hmac
 import hashlib
 import base64
@@ -14,6 +16,15 @@ from services.oss_service import get_oss_client
 from config import settings
 
 router = APIRouter()
+
+# 10x triplets (.mtx/.tsv, gzipped or not) plus single-file matrices.
+_ALLOWED_EXT = (".gz", ".tsv", ".mtx", ".h5", ".h5ad", ".rds")
+# One path segment: no separators, no traversal, no leading dot.
+_SEG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _safe_segment(s: str) -> bool:
+    return bool(s) and ".." not in s and _SEG_RE.match(s) is not None
 
 
 def _sign_key(key: str) -> str:
@@ -34,6 +45,13 @@ async def presign(
     proj = await Project.get(PydanticObjectId(body.project_id))
     if not proj or proj.user_id != user.id:
         raise HTTPException(404, "Project not found")
+    # Sanitize the client-supplied path segments — they are interpolated into
+    # the storage key and (on the local path) into a filesystem path, so a
+    # traversal sequence here would let a signed URL write outside the root.
+    if not _safe_segment(body.sample_name):
+        raise HTTPException(400, "样本名包含非法字符")
+    if not _safe_segment(body.filename) or not body.filename.lower().endswith(_ALLOWED_EXT):
+        raise HTTPException(400, "文件名非法或类型不受支持（仅支持 .mtx/.tsv/.h5/.h5ad/.rds，可 gzip）")
     key = f"projects/{body.project_id}/input/{body.sample_name}/{body.filename}"
 
     if settings.local_storage_root and not settings.oss_access_key_id:
@@ -59,11 +77,35 @@ async def local_upload(
     expected = _sign_key(key)
     if sig != expected:
         raise HTTPException(403, "Invalid signature")
-    body = await request.body()
-    dest = Path(settings.local_storage_root) / key
+
+    max_bytes = settings.max_file_size_gb * 1024 ** 3
+    # Fast reject before reading the body when the client declares its size.
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(413, f"文件超过大小上限（{settings.max_file_size_gb} GB）")
+
+    # Defense in depth: even though presign sanitizes segments, confirm the
+    # resolved destination stays under the storage root before writing.
+    root = Path(settings.local_storage_root).resolve()
+    dest = (root / key).resolve()
+    if not (dest == root or str(dest).startswith(str(root) + os.sep)):
+        raise HTTPException(403, "Invalid path")
+
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(body)
-    return {"status": "ok", "size": len(body)}
+    size = 0
+    try:
+        # Stream to disk so a large (or lying) upload can't exhaust memory and
+        # is capped mid-flight rather than after buffering the whole body.
+        with dest.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > max_bytes:
+                    raise HTTPException(413, f"文件超过大小上限（{settings.max_file_size_gb} GB）")
+                f.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)  # never leave a partial/oversized file
+        raise
+    return {"status": "ok", "size": size}
 
 
 @router.post(

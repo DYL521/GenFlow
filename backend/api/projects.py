@@ -73,8 +73,14 @@ async def _active_run(project_id: str) -> Optional[PipelineRun]:
     })
 
 
-async def _proj_out(proj: Project) -> dict:
-    active = await _active_run(str(proj.id))
+_UNSET = object()
+
+
+async def _proj_out(proj: Project, active=_UNSET) -> dict:
+    # `active` may be supplied by the caller (batched lookup) to avoid an
+    # N+1 query when serializing a list; otherwise fetch it per-project.
+    if active is _UNSET:
+        active = await _active_run(str(proj.id))
     cache = proj.step_cache or []
     any_step_running = any(c.status == "running" for c in cache)
 
@@ -179,7 +185,17 @@ async def create_project(
 )
 async def list_projects(user: User = Depends(get_current_user)):
     projects = await Project.find(Project.user_id == user.id).to_list()
-    return [await _proj_out(p) for p in projects]
+    # Batch the running-run lookup into one query instead of one per project
+    # (was N+1 — bench polls this list every few seconds).
+    active_by_pid: dict = {}
+    if projects:
+        running = await PipelineRun.find({
+            "project_id": {"$in": [p.id for p in projects]},
+            "status": "running",
+        }).to_list()
+        for r in running:
+            active_by_pid.setdefault(r.project_id, r)
+    return [await _proj_out(p, active=active_by_pid.get(p.id)) for p in projects]
 
 
 @router.get(
