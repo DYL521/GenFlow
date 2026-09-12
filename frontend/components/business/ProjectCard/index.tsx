@@ -47,7 +47,9 @@ export function ProjectCard({ project }: { project: Project }) {
   const { lang } = useLang()
   const status = project.display_status
   const href =
-    status === 'completed' ? `/projects/${project.id}/result` : `/projects/${project.id}/progress`
+    status === 'completed' ? `/projects/${project.id}/result`
+    : status === 'idle' ? `/new?project=${project.id}`
+    : `/projects/${project.id}/progress`
 
   const updated = new Date(project.updated_at).toLocaleDateString()
   const sampleCount = project.grouping?.samples?.length ?? 0

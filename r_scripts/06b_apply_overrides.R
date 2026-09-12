@@ -12,10 +12,11 @@
 #   { cluster_id: "17", action: "drop" }
 
 suppressPackageStartupMessages({
-  library(Seurat); library(jsonlite); library(dplyr)
+  library(Seurat); library(jsonlite); library(dplyr); library(ggplot2); library(patchwork)
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
-source("utils/audit.R")
+source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
+source("utils/annotation_render.R")
 # Use STEP=0 so the audit writes to `step_00_audit.json` and does NOT
 # overwrite step 6's real audit. Matches the pipeline.py call which also
 # passes step_num=0 to mark this as a "virtual" pre-step-7 phase.
@@ -109,13 +110,26 @@ tryCatch({
   log_step(STEP, STEP_NAME, 80, "Saving updated Seurat object...")
   save_seurat(seurat, pid, "06_annotated.rds")
 
-  # Regenerate downstream-facing aggregates so the UI / report match.
-  log_step(STEP, STEP_NAME, 90, "Regenerating cell-type proportions + summary...")
+  # Re-render the FULL set of Step-6 figures + tables from the override-applied
+  # object. Previously only the RDS and per-group proportion CSV were rewritten,
+  # so the UMAP, proportion plots and per-sample / proportion-test tables kept
+  # the pre-override labels — a cluster the user dropped in review (e.g.
+  # "Unknown") still appeared in the report. Routing through the shared renderer
+  # keeps every Step-6 output consistent with the final cell types.
+  markers_path <- file.path(Sys.getenv("LOCAL_STORAGE_ROOT", "/data/analysis"),
+                            sprintf("projects/%s/tables/06_all_markers_wilcox.csv", pid))
+  all_markers <- tryCatch(read.csv(markers_path, stringsAsFactors = FALSE),
+                          error = function(e) NULL)
+  if (is.null(all_markers) || !all(c("cluster", "gene", "avg_log2FC") %in% colnames(all_markers))) {
+    all_markers <- data.frame(cluster = character(0), gene = character(0), avg_log2FC = numeric(0))
+  }
+  log_step(STEP, STEP_NAME, 90, "Re-rendering annotation figures + tables...")
+  render_annotation_outputs(seurat, all_markers, pid, params,
+                            top_n_markers = params$top_markers_per_cluster %||% 10,
+                            has_speckle = requireNamespace("speckle", quietly = TRUE),
+                            step = STEP, step_name = STEP_NAME)
+
   ct_counts <- table(seurat$cell_type)
-  prop_df <- as.data.frame(seurat@meta.data) %>%
-    group_by(group, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
-    group_by(group) %>% mutate(pct = n / sum(n) * 100)
-  save_csv(prop_df, pid, "06_celltype_proportion.csv")
 
   # Update cluster_summary.json so the AnnotationReview page reflects the
   # post-override state after the user revisits.

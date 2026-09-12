@@ -235,6 +235,25 @@ export default function AnnotationPage() {
     if (!selected) return
     updateCluster(selected.id, { suggestedType: 'Drop', label: 'Drop', status: 'skipped' })
   }
+  // Bulk-skip every low-confidence, still-unreviewed cluster (same criterion as
+  // `flaggedCount`). One undo-able step; collectOverrides then emits a `drop`
+  // per cluster so Step 06b removes them before the downstream steps run.
+  const skipLowConfidence = () => {
+    const ids = new Set(
+      clusters.filter((c) => c.confidence < 0.5 && c.status === 'unreviewed').map((c) => c.id)
+    )
+    if (ids.size === 0) return
+    pushHistory()
+    setClusters((cs) =>
+      cs.map((c) => (ids.has(c.id) ? { ...c, suggestedType: 'Drop', label: 'Drop', status: 'skipped' } : c))
+    )
+    toastBus.emit({
+      type: 'info',
+      message: lang === 'zh'
+        ? `已跳过 ${ids.size} 个低置信 cluster —— 点「确认并继续下游」后从分析中剔除`
+        : `Skipped ${ids.size} low-confidence clusters — they'll be dropped when you confirm`,
+    })
+  }
 
   // Collect the user's edits in the override schema the backend expects.
   // Compared against `originalLabels` so untouched clusters never produce
@@ -323,6 +342,11 @@ export default function AnnotationPage() {
           <Button variant="ghost" leading={<Dna size={13} />} href={`/projects/${projectId}/markers`}>
             {lang === 'zh' ? 'Marker 基因库' : 'Marker library'}
           </Button>
+          {!usingMock && flaggedCount > 0 && (
+            <Button variant="outline" leading={<Trash2 size={13} />} onClick={skipLowConfidence}>
+              {lang === 'zh' ? `跳过低置信 (${flaggedCount})` : `Skip low-conf (${flaggedCount})`}
+            </Button>
+          )}
           {!usingMock && (
             <Button leading={<Check size={14} />} trailing={<ArrowRight size={14} />} onClick={confirmAndContinue} loading={confirming}>
               {lang === 'zh' ? '确认并继续下游' : 'Confirm & continue'}

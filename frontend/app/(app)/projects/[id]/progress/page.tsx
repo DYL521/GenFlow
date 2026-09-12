@@ -128,7 +128,7 @@ export default function ProgressPage() {
   const progress = visibleDoneCount / VISIBLE_STEPS.length
   const overallPct = Math.round(((visibleDoneCount + runningFraction) / VISIBLE_STEPS.length) * 100)
   const remainingMin = useMemo(() => {
-    return VISIBLE_STEPS.filter((vs) =>
+    const total = VISIBLE_STEPS.filter((vs) =>
       !vs.backendSteps.every((bs) => stepEvents[bs]?.status === 'done')
     ).reduce((sum, vs) => {
       const runningChildren = vs.backendSteps.filter((bs) => stepEvents[bs]?.status === 'running')
@@ -142,6 +142,7 @@ export default function ProgressPage() {
       }
       return sum + vs.eta_min
     }, 0)
+    return Math.round(total * 10) / 10
   }, [stepEvents])
 
   const restartFrom = async (stepNum: number) => {

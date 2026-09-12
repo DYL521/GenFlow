@@ -12,7 +12,7 @@ import { useLang, useT } from '@/lib/i18n'
 import { toastBus } from '@/lib/toast-bus'
 import { PIPELINE, buildDefaults, diffCount, totalEta, type ParamValues } from '@/lib/mock/pipeline'
 import { guessGroup, type DraftSample, type GroupKind } from '@/lib/mock/samples'
-import { createProject, apiErrorMessage } from '@/lib/api'
+import { createProject, getProject, apiErrorMessage } from '@/lib/api'
 import { groupFiles, isCompleteSample, uploadSample, withConcurrency } from '@/lib/upload'
 import styles from './styles.module.css'
 
@@ -48,6 +48,31 @@ export default function NewProjectPage() {
     const stored = localStorage.getItem('gf.learn_mode')
     if (stored === 'off') setLearnMode(false)
     if (localStorage.getItem('gf.seen_new_hint') === '1') setShowFirstHint(false)
+
+    // Editing an existing, not-yet-started project: hydrate from the server and
+    // ignore any stale new-project draft. The review/launch flow reuses this
+    // projectId, so no duplicate project is created.
+    const editId = new URLSearchParams(window.location.search).get('project')
+    if (editId) {
+      getProject(editId)
+        .then((p) => {
+          setName(p.name)
+          setDescription(p.description)
+          setProjectId(p.id)
+          setSamples((p.grouping?.samples ?? []).map((s) => ({
+            id: s.sample_id,
+            name: s.name,
+            size: '—',
+            tissue: '',
+            estCells: 0,
+            group: (s.group === 'disease' ? 'disease' : s.group === 'exclude' ? 'exclude' : 'control') as GroupKind,
+            status: 'done' as const,
+          })))
+        })
+        .catch((e) => toastBus.emit({ type: 'error', message: apiErrorMessage(e, lang === 'zh' ? '加载项目失败' : 'Failed to load project') }))
+      return
+    }
+
     const raw = sessionStorage.getItem('gf.new_draft')
     if (raw) {
       try {

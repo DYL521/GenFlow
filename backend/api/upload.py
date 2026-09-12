@@ -4,7 +4,7 @@ import base64
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Depends, Request, Path, Query, Body
+from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from beanie import PydanticObjectId
 from models.project import Project, SampleMeta
 from models.user import User

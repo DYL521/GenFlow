@@ -339,7 +339,7 @@ async def reset_zombie_run(
     if run.status != "running":
         raise HTTPException(400, "只能重置运行中的任务")
 
-    age_s = (datetime.now(timezone.utc) - run.heartbeat_at).total_seconds()
+    age_s = (datetime.now(timezone.utc) - _aware(run.heartbeat_at)).total_seconds()
     if age_s < ZOMBIE_HEARTBEAT_THRESHOLD_S:
         raise HTTPException(400, f"任务心跳正常（{int(age_s)}s 前），不满足僵尸条件（需 >{ZOMBIE_HEARTBEAT_THRESHOLD_S}s）")
 

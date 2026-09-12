@@ -534,6 +534,10 @@ export default function ResultPage() {
               <ReportFigure src={FIGS.qcPost} alt="QC after filtering" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
               <ReportFigure src={FIGS.qcScatter} alt="QC scatter" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '质控指标散点关系。' : 'QC metric scatter relationships.'} height={280} />
             </div>
+            <div id="step2-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="02_qc_summary.csv" title={lang === 'zh' ? '各样本质控汇总' : 'Per-sample QC summary'} description={lang === 'zh' ? '每个样本过滤前后的细胞数、保留率与 nFeature / 线粒体比例中位数。' : 'Cells before/after filtering, retention, and median nFeature / mt% per sample.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="02_doublet_rate.csv" title={lang === 'zh' ? '双细胞比例' : 'Doublet rate'} description={lang === 'zh' ? '各样本 scDblFinder 双细胞检出比例。' : 'Per-sample scDblFinder doublet fraction.'} limit={config.tablePageSize} />
+            </div>
           </section>
         )}
 
@@ -549,6 +553,9 @@ export default function ResultPage() {
             <div id="step3-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.variable} alt="Variable features" fallback={<UMAP height={360} />} caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={360} />
             </div>
+            <div id="step3-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="03_variable_features.csv" title={lang === 'zh' ? '高变基因表' : 'Highly variable genes'} description={lang === 'zh' ? '按方差排序的高变基因及其均值 / 标准化方差。' : 'Variance-ranked variable genes with mean / standardized variance.'} limit={config.tablePageSize} />
+            </div>
           </section>
         )}
 
@@ -563,6 +570,9 @@ export default function ResultPage() {
             />
             <div id="step4-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" fallback={<UMAP height={360} />} caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
+            </div>
+            <div id="step4-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="04_pca_variance.csv" title={lang === 'zh' ? 'PCA 各主成分方差' : 'PCA variance per PC'} description={lang === 'zh' ? '每个主成分解释的方差比例与累计比例（对应 elbow plot 选维）。' : 'Variance explained and cumulative fraction per PC (matches the elbow plot).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -580,6 +590,10 @@ export default function ResultPage() {
               <ReportFigure src={FIGS.elbow} alt="Elbow plot" fallback={<UMAP height={280} />} caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
               <ReportFigure src={FIGS.clustree} alt="Clustree" fallback={<UMAP height={280} />} caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
               <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" fallback={<UMAP height={300} />} caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
+            </div>
+            <div id="step5-tables" className={styles.tableGrid}>
+              <DataTable projectId={id} filename="05_cluster_composition.csv" title={lang === 'zh' ? '各聚类细胞组成' : 'Cluster composition'} description={lang === 'zh' ? '每个聚类的细胞总数，及按样本 / 分组的细胞数分布。' : 'Cell count per cluster, broken down by sample and group.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="05_cell_cluster_assignment.csv" title={lang === 'zh' ? '细胞-聚类归属表' : 'Cell → cluster assignment'} description={lang === 'zh' ? '每个细胞属于哪个聚类（可搜索 barcode / 样本 / 聚类编号）。' : 'Which cluster each cell belongs to (search by barcode / sample / cluster).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -630,6 +644,7 @@ export default function ResultPage() {
             <div id="step6-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="06_celltype_proportion.csv" title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'} description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
+              <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
           </section>
         )}
@@ -1038,11 +1053,50 @@ function MethodBox({ title, desc, meta }: { title: string; desc: string; meta: s
   )
 }
 
+// Which data table(s) in the downloaded `tables/` folder back each figure.
+// Keyed by figure PNG basename. Lets the report state, under every figure,
+// exactly which CSV holds its underlying numbers — figures and tables don't
+// share a 1:1 filename (e.g. three marker figures all come from one table).
+const FIGURE_TABLES: Record<string, string[]> = {
+  '02_qc_prefilter.png': ['02_qc_summary.csv'],
+  '02_qc_postfilter.png': ['02_qc_summary.csv'],
+  '02_qc_scatter.png': ['02_qc_summary.csv'],
+  '02_decontx_contamination.png': ['02_doublet_rate.csv'],
+  '03_variable_features.png': ['03_variable_features.csv'],
+  '04_elbow_plot.png': ['04_pca_variance.csv'],
+  '05_umap_clusters.png': ['05_cluster_composition.csv', '05_cell_cluster_assignment.csv'],
+  '06_umap_annotated.png': ['06_cell_annotation.csv'],
+  '06_celltype_proportion.png': ['06_celltype_proportion.csv'],
+  '06_celltype_proportion_sample.png': ['06_celltype_proportion_sample.csv'],
+  '06_proportion_boxplot.png': ['06_proportion_test.csv'],
+  '06_dotplot_markers.png': ['06_all_markers_wilcox.csv'],
+  '06_marker_heatmap.png': ['06_all_markers_wilcox.csv'],
+  '06_feature_markers.png': ['06_all_markers_wilcox.csv'],
+  '07_cellchat_compare_count.png': ['07_cellchat_pathways.csv', '07_cellchat_lr_pairs.csv'],
+  '07_cellchat_diff_network.png': ['07_cellchat_lr_pairs.csv'],
+  '07_cellchat_diff_circle.png': ['07_cellchat_lr_pairs.csv'],
+  '07_cellchat_pathway_scatter.png': ['07_cellchat_pathways.csv'],
+  '08_volcano_EC_disease_vs_control.png': ['08_deg_EC_disease_vs_control.csv'],
+  '08_volcano_EC.png': ['08_deg_EC_disease_vs_control.csv'],
+  '08_volcano_Macrophage_disease_vs_control.png': ['08_deg_Macrophage_disease_vs_control.csv'],
+  '08_volcano_Macrophage.png': ['08_deg_Macrophage_disease_vs_control.csv'],
+  '08_gsea_go_EC.png': ['08_gsea_go_EC.csv'],
+  '08_gsea_go_EC_disease_vs_control.png': ['08_gsea_go_EC_disease_vs_control.csv'],
+  '09_ec_subtype_umap.png': ['09_ec_subtype_markers.csv'],
+  '09_ec_proportion.png': ['09_ec_proportion.csv'],
+  '10_lsec_subtype_umap.png': ['10_lsec_subtype_markers.csv'],
+  '10_lsec_proportion.png': ['10_lsec_proportion.csv'],
+  '11_mac_subtype_umap.png': ['11_mac_subtype_markers.csv', '11_mac_polarization.csv'],
+  '11_mac_proportion.png': ['11_mac_proportion.csv'],
+}
+
 function ReportFigure({ src, alt, fallback, caption, height = 320, wide = false }: {
   src: string; alt: string; fallback: React.ReactNode; caption: string; height?: number; wide?: boolean
 }) {
+  const { lang } = useLang()
   const [open, setOpen] = useState(false)
   const source = provenanceForFile(filenameFromSrc(src))
+  const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
   return (
     <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`}>
       <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label="Open full-size image">
@@ -1052,6 +1106,12 @@ function ReportFigure({ src, alt, fallback, caption, height = 320, wide = false 
         <FigureImg src={src} alt={alt} height={height} fallback={fallback} />
       </div>
       {source && <div className={styles.provenance}>{source}</div>}
+      {relatedTables.length > 0 && (
+        <div className={styles.provenance}>
+          {lang === 'zh' ? '对应数据表 · tables/ ：' : 'Data tables · tables/ : '}
+          {relatedTables.join(' , ')}
+        </div>
+      )}
       <figcaption className={styles.caption}>{caption}</figcaption>
       <Modal open={open} onClose={() => setOpen(false)} size="xl" title={alt}>
         <div className={styles.zoomBody}>

@@ -6,14 +6,15 @@ import zipfile
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
+from fastapi import APIRouter, HTTPException, Depends, Query, Body
+from fastapi import Path as PathParam
 from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List, Optional
 from beanie import PydanticObjectId
 
 from models.project import (
-    Project, GroupingConfig, StepCache, STEP_DEFINITIONS, DEFAULT_CELLTYPE_MARKERS,
+    Project, GroupingConfig, GroupDef, SampleMeta, StepCache, STEP_DEFINITIONS, DEFAULT_CELLTYPE_MARKERS,
 )
 from models.run import PipelineRun
 from models.user import User
@@ -182,7 +183,7 @@ async def list_projects(user: User = Depends(get_current_user)):
     response_model=ProjectOut,
 )
 async def get_project(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -196,7 +197,7 @@ async def get_project(
     response_model=GroupingOut,
 )
 async def update_grouping(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     body: GroupingConfigIn = Body(description="样本分组配置"),
     user: User = Depends(get_current_user),
 ):
@@ -247,8 +248,8 @@ async def update_grouping(
     response_model=SampleDeleteOut,
 )
 async def delete_sample(
-    project_id: str = Path(description="项目 ID"),
-    sample_id: str = Path(description="样本 ID"),
+    project_id: str = PathParam(description="项目 ID"),
+    sample_id: str = PathParam(description="样本 ID"),
     reset_steps: bool = Query(default=False, description="删除后是否重置所有步骤状态"),
     user: User = Depends(get_current_user),
 ):
@@ -294,7 +295,7 @@ async def delete_sample(
     response_description="渲染后的 HTML 报告",
     response_class=HTMLResponse,
 )
-async def get_report(project_id: str = Path(description="项目 ID")):
+async def get_report(project_id: str = PathParam(description="项目 ID")):
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
         raise HTTPException(404, "Project not found")
@@ -316,7 +317,7 @@ async def get_report(project_id: str = Path(description="项目 ID")):
     response_description="PDF 文件",
     response_class=FileResponse,
 )
-async def get_report_pdf(project_id: str = Path(description="项目 ID")):
+async def get_report_pdf(project_id: str = PathParam(description="项目 ID")):
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
         raise HTTPException(404, "Project not found")
@@ -337,7 +338,7 @@ async def get_report_pdf(project_id: str = Path(description="项目 ID")):
     response_description="包含完整报告目录的 zip 文件",
     response_class=StreamingResponse,
 )
-async def get_report_zip(project_id: str = Path(description="项目 ID")):
+async def get_report_zip(project_id: str = PathParam(description="项目 ID")):
     """Return the whole rendered report directory as a zip archive."""
     proj = await Project.get(PydanticObjectId(project_id))
     if not proj:
@@ -462,7 +463,7 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     response_class=StreamingResponse,
 )
 async def get_result_zip(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Package the assets that power the unified /result page."""
@@ -476,7 +477,7 @@ async def get_result_zip(
     response_class=StreamingResponse,
 )
 async def post_result_zip(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     body: ResultZipIn = Body(description="报告配置与 HTML"),
     user: User = Depends(get_current_user),
 ):
@@ -495,7 +496,7 @@ async def post_result_zip(
     response_model=AnnotationConfirmOut,
 )
 async def confirm_annotation(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     body: Optional[ConfirmAnnotationIn] = Body(default=None, description="注释覆盖操作，可选"),
     user: User = Depends(get_current_user),
 ):
@@ -509,6 +510,21 @@ async def confirm_annotation(
     proj = await _get_proj(project_id, user)
     proj.annotation_confirmed = True
     proj.annotation_overrides = body.overrides if body and body.overrides else []
+
+    # Confirming annotation finalizes the cell-type labels that every downstream
+    # step (7=CellChat, 8=DEG, 9-11=subtypes, 12=report) consumes. Any of those
+    # that already ran did so on the *previous* labels, so mark them stale.
+    # Otherwise the follow-up run's skip logic (status=="done" and not stale)
+    # skips them with skipped_reason="already_done" — silently serving results
+    # computed on the old annotation, which appears on the pipeline track as a
+    # step being skipped while its parallel siblings re-run. Pending steps (the
+    # first-ever confirm) are untouched, so this only forces re-runs after a
+    # genuine re-annotation.
+    for c in proj.step_cache or []:
+        if c.step >= 7 and c.status == "done":
+            c.status = "stale"
+            c.stale = True
+
     proj.updated_at = datetime.now(timezone.utc)
     await proj.save()
     return {
@@ -525,7 +541,7 @@ async def confirm_annotation(
     response_model=ProjectSummaryOut,
 )
 async def get_project_summary(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Aggregate the few headline numbers the Result page needs (cells, clusters,
@@ -654,7 +670,7 @@ async def get_project_summary(
     response_model=AnnotationWarningsOut,
 )
 async def get_annotation_warnings(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Surface step-6 sanity-check warnings (FACS purity, Unknown%) for the
@@ -680,7 +696,7 @@ async def get_annotation_warnings(
     response_model=AnnotationClustersOut,
 )
 async def get_annotation_clusters(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Serve per-cluster annotation summary written by step 6 (06_cluster_summary.json).
@@ -755,7 +771,7 @@ def _mark_step6_stale(proj: Project) -> None:
     response_model=MarkersOut,
 )
 async def get_annotation_markers(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Return the effective step-6 marker library for this project plus the
@@ -776,7 +792,7 @@ async def get_annotation_markers(
     response_model=MarkersOut,
 )
 async def update_annotation_markers(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     body: MarkersIn = Body(description="细胞类型到 marker 基因列表的映射"),
     user: User = Depends(get_current_user),
 ):
@@ -802,7 +818,7 @@ async def update_annotation_markers(
     response_model=MarkersResetOut,
 )
 async def reset_annotation_markers(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Drop the custom marker library and revert to the builtin default."""
@@ -825,8 +841,8 @@ async def reset_annotation_markers(
     response_class=FileResponse,
 )
 async def get_figure(
-    project_id: str = Path(description="项目 ID"),
-    filename: str = Path(description="图片文件名"),
+    project_id: str = PathParam(description="项目 ID"),
+    filename: str = PathParam(description="图片文件名"),
 ):
     if not _SAFE_FILENAME.match(filename):
         raise HTTPException(400, "Invalid filename")
@@ -851,8 +867,8 @@ async def get_figure(
     response_model=TablePreviewOut,
 )
 async def get_project_table(
-    project_id: str = Path(description="项目 ID"),
-    filename: str = Path(description="CSV 文件名"),
+    project_id: str = PathParam(description="项目 ID"),
+    filename: str = PathParam(description="CSV 文件名"),
     limit: int = Query(default=80, description="每页行数，范围 1-300"),
     offset: int = Query(default=0, description="分页偏移量"),
     q: str = Query(default="", description="行内搜索关键字"),
@@ -908,7 +924,7 @@ async def get_project_table(
     response_model=AssetsOut,
 )
 async def get_project_assets(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """List generated figures and CSV tables for the unified Result page."""

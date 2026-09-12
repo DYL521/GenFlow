@@ -6,7 +6,8 @@ Run creation is in api/runs.py.
 import os
 from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
+from fastapi import APIRouter, HTTPException, Depends, Query, Body
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from beanie import PydanticObjectId
 
@@ -64,7 +65,7 @@ def _cache_out(c) -> dict:
     response_model=StepListOut,
 )
 async def list_steps(
-    project_id: str = Path(description="项目 ID"),
+    project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -86,8 +87,8 @@ async def list_steps(
     response_model=StepOut,
 )
 async def get_step(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -108,8 +109,8 @@ async def get_step(
     response_model=StepOut,
 )
 async def update_step_params(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
     body: ParamsIn = Body(description="要更新的步骤参数键值对"),
     user: User = Depends(get_current_user),
 ):
@@ -138,8 +139,8 @@ async def update_step_params(
     response_model=StepOut,
 )
 async def reset_step_params(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -165,8 +166,8 @@ async def reset_step_params(
     response_model=StepLogOut,
 )
 async def get_step_log(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
     from_offset: int = Query(default=0, description="从该字节偏移量开始读取"),
     tail: int = Query(default=0, description="只返回最后 N 字节；大于 0 时忽略 from_offset"),
     download: bool = Query(default=False, description="是否作为文件下载"),
@@ -219,9 +220,9 @@ async def get_step_log(
     response_class=FileResponse,
 )
 async def download_step_file(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
-    file_key: str = Path(description="文件在存储中的 key"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
+    file_key: str = PathParam(description="文件在存储中的 key"),
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
@@ -266,8 +267,8 @@ async def download_step_file(
     response_model=StepParamRecommendOut,
 )
 async def recommend_params(
-    project_id: str = Path(description="项目 ID"),
-    step_num: int = Path(description="步骤编号 1-12"),
+    project_id: str = PathParam(description="项目 ID"),
+    step_num: int = PathParam(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
     import json as _json

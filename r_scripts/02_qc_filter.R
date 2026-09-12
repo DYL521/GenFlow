@@ -101,6 +101,9 @@ tryCatch({
   log_step(STEP, STEP_NAME, 60, sprintf("Filtering: min_genes=%d max_genes=%d mt_pct=%.1f%% hb_pct=%.1f%%...",
            params$min_genes, params$max_genes, mt_thr, hb_thr))
   n_before <- ncol(seurat)
+  # Snapshot pre-filter per-cell QC metrics so the summary table below can
+  # report before/after medians per sample (backs the 02_qc_* figures).
+  qc_pre_md <- seurat@meta.data[, c("sample", "nFeature_RNA", "nCount_RNA", "percent.mt")]
   seurat <- subset(seurat,
     subset = nFeature_RNA >= params$min_genes &
              nFeature_RNA <= params$max_genes &
@@ -132,6 +135,24 @@ tryCatch({
     seurat <- seurat[, !zero_umi_cells]
     n_after <- ncol(seurat)
   }
+  # ── Per-sample QC summary table (backs 02_qc_prefilter/postfilter/scatter) ──
+  qc_post_md  <- seurat@meta.data
+  samples_all <- sort(unique(as.character(qc_pre_md$sample)))
+  med <- function(md, col, s) round(median(md[[col]][md$sample == s]), 2)
+  cnt <- function(md, s) sum(md$sample == s)
+  qc_summary <- data.frame(
+    sample               = samples_all,
+    n_prefilter          = vapply(samples_all, function(s) cnt(qc_pre_md, s), integer(1)),
+    n_postfilter         = vapply(samples_all, function(s) cnt(qc_post_md, s), integer(1)),
+    median_nFeature_pre  = vapply(samples_all, function(s) med(qc_pre_md, "nFeature_RNA", s), numeric(1)),
+    median_nFeature_post = vapply(samples_all, function(s) med(qc_post_md, "nFeature_RNA", s), numeric(1)),
+    median_pct_mt_pre    = vapply(samples_all, function(s) med(qc_pre_md, "percent.mt", s), numeric(1)),
+    median_pct_mt_post   = vapply(samples_all, function(s) med(qc_post_md, "percent.mt", s), numeric(1)),
+    stringsAsFactors = FALSE
+  )
+  qc_summary$pct_retained <- round(100 * qc_summary$n_postfilter / qc_summary$n_prefilter, 1)
+  save_csv(qc_summary, pid, "02_qc_summary.csv")
+
   save_seurat(seurat, pid, "02_filtered.rds")
 
   write_audit(pid, STEP, STEP_NAME,

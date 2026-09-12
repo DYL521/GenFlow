@@ -438,11 +438,11 @@ export interface VisibleStep {
 }
 
 export const VISIBLE_STEPS: VisibleStep[] = (() => {
-  const fromBackend = (num: number, id: string): VisibleStep => {
+  const fromBackend = (num: number, id: string, displayNum: number = num): VisibleStep => {
     const s = PIPELINE.find((x) => x.num === num)!
     return {
       id,
-      displayNum: num,
+      displayNum,
       backendSteps: [num],
       name: s.name,
       description: s.description,
@@ -473,7 +473,7 @@ export const VISIBLE_STEPS: VisibleStep[] = (() => {
       tool: 'Seurat sub-cluster',
       eta_min: PIPELINE[8].eta_min + PIPELINE[9].eta_min + PIPELINE[10].eta_min,
     },
-    fromBackend(12, 'step10'),
+    fromBackend(12, 'step10', 10),
   ]
 })()
 

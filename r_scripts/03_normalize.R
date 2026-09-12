@@ -112,6 +112,15 @@ tryCatch({
     p <- VariableFeaturePlot(vf_obj)
     p <- LabelPoints(plot = p, points = top20, repel = TRUE)
     save_plot(p, pid, "03_variable_features", width = 10, height = 6)
+
+    # Ranked high-variable-gene table backing the figure (gene → mean/variance).
+    hvf <- tryCatch(HVFInfo(vf_obj), error = function(e) NULL)
+    if (!is.null(hvf)) {
+      vf <- VariableFeatures(vf_obj)
+      hvf <- hvf[vf, , drop = FALSE]
+      hvf <- cbind(gene = rownames(hvf), rank = seq_len(nrow(hvf)), round(hvf, 4))
+      save_csv(hvf, pid, "03_variable_features.csv")
+    }
   }, error = function(e) {
     message(sprintf("Warning: variable feature plot skipped: %s", conditionMessage(e)))
   })
