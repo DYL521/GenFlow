@@ -12,6 +12,8 @@ import { useLang, useT } from '@/lib/i18n'
 import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/mock/results'
+import { PIPELINE, formatValue } from '@/lib/mock/pipeline'
+import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 
 // Summary fields remain unavailable until returned by the pipeline.
 type RealSummary = {
@@ -33,9 +35,11 @@ type RealSummary = {
   lr_pairs?: number | null
   cellchat_skipped?: boolean
   step_timings?: StepTiming[]
+  step_params?: StepParamEntry[]
   artifacts?: Artifact[]
 }
 type StepTiming = { step: number; name: string; duration_sec?: number | null; duration_human?: string }
+type StepParamEntry = { step: number; name: string; params: Record<string, unknown> }
 type Artifact = { step: number; step_name: string; key: string; filename: string; size_bytes: number; file_type: string }
 import styles from './styles.module.css'
 
@@ -68,7 +72,7 @@ export default function ResultPage() {
     id ? ['/project-summary', id] : null,
     () => api.get<RealSummary>(`/api/projects/${id}/summary`).then(r => r.data)
   )
-  const { data: assets, error: assetsError } = useSWR<ProjectAssets>(
+  const { data: assets, error: assetsError, mutate: reloadAssets } = useSWR<ProjectAssets>(
     id ? ['/project-assets', id] : null,
     () => getProjectAssets(id)
   )
@@ -127,7 +131,7 @@ export default function ResultPage() {
     for (const step of REPORT_STEPS) {
       if (config.sections[step.id] === false) continue
       const num = String(step.num).padStart(2, '0')
-      items.push({ id: step.id, label: `${num} · ${t(step.titleKey)}`, num })
+      items.push({ id: step.id, label: t(step.titleKey), num })
       if (step.subSections) {
         step.subSections.forEach((sub, i) => {
           if (step.id === 'step8' && ['go', 'kegg', 'gsea'].includes(sub.id)) {
@@ -194,7 +198,9 @@ export default function ResultPage() {
   }, [tocItems])
 
   const reportName = config.reportTitle.trim() || project?.name || (lang === 'zh' ? '分析报告' : 'Analysis report')
-  const publishedAt = project?.updated_at ? new Date(project.updated_at) : new Date()
+  const publishedAt = project?.updated_at ? new Date(project.updated_at) : null
+  const reportDate = publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB') : '—'
+  const retention = typeof SUM.retained_pct === 'number' ? `${SUM.retained_pct}%` : '—'
   const groupNames = project?.grouping?.groups?.map((g) => g.name).filter(Boolean) ?? []
   const controlGroup = project?.grouping?.control_group || groupNames[0]
   const nonControlGroups = controlGroup ? groupNames.filter((name) => name !== controlGroup) : groupNames.slice(1)
@@ -248,6 +254,9 @@ export default function ResultPage() {
     bubbleFull: pickFigures(/^07_cellchat_bubble_full(?:_|\.png)/),
   }
   const renderedTables = new Set([
+    '02_qc_summary.csv', '02_doublet_rate.csv', '03_variable_features.csv',
+    '04_pca_variance.csv', '05_cluster_composition.csv',
+    '05_cell_cluster_assignment.csv', '06_cell_annotation.csv',
     '06_celltype_proportion.csv',
     '06_proportion_test.csv',
     ...degTables,
@@ -298,18 +307,19 @@ export default function ResultPage() {
     )
     const cssLinks = cssBlocks.join('\n')
     return `<!doctype html>
-<html lang="${lang}">
+<html lang="${lang}" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(reportName)}</title>
   ${cssLinks}
   <style>
-    body { margin: 0; background: #fafaf7; }
-    .exportShell { --primary: ${accentColor}; --primary-soft: ${ACCENT_SOFT_MAP[config.accent]}; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 40px; max-width: 1440px; margin: 0 auto; padding: 40px; }
+    body { margin: 0; background: #f5f7fa; }
+    .exportShell { --primary: ${accentColor}; --primary-soft: ${ACCENT_SOFT_MAP[config.accent]}; display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; max-width: 1440px; margin: 0 auto; padding: 40px; }
     .exportShell aside { position: sticky !important; top: 24px !important; align-self: start; height: calc(100vh - 48px) !important; max-height: calc(100vh - 48px) !important; width: auto !important; padding-top: 0 !important; overflow-y: auto; }
     .exportShell article { margin-left: 0 !important; max-width: 1040px; padding-top: 0 !important; }
     button, .${styles.actions} { display: none !important; }
+    @media (max-width: 900px) { .exportShell { display: block; padding: 16px; } .exportShell aside { position: static !important; height: auto !important; max-height: 240px !important; margin-bottom: 20px; display: flex !important; } }
     @media print { .exportShell { display: block; padding: 0; } .exportShell aside { position: static !important; display: block !important; height: auto !important; max-height: none !important; margin-bottom: 24px; } }
   </style>
 </head>
@@ -347,13 +357,22 @@ export default function ResultPage() {
   if (projectError) return <div role="alert">{lang === 'zh' ? '无法加载项目，请返回工作台重试。' : 'Unable to load project. Return to the workbench to retry.'}<Button href="/bench">{lang === 'zh' ? '返回工作台' : 'Back to workbench'}</Button></div>
   if (projectLoading || !project) return <p role="status">{lang === 'zh' ? '正在加载项目…' : 'Loading project…'}</p>
   return (
-    <div className={styles.page} style={themeStyle}>
-      <aside className={styles.toc}>
+    <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
+      <div className={styles.mobileToc}>
+        <label htmlFor="report-section-jump">{lang === 'zh' ? '报告目录' : 'Report contents'}</label>
+        <select id="report-section-jump" value={activeSection} onChange={event => {
+          const section = document.getElementById(event.target.value)
+          section?.scrollIntoView({ behavior: 'instant', block: 'start' })
+          setActiveSection(event.target.value)
+        }}>{tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.label}</option>)}</select>
+      </div>
+      <aside className={styles.toc} aria-label={lang === 'zh' ? '报告目录' : 'Report contents'}>
         <div className={styles.tocHead}>{t('res.toc')}</div>
         {tocItems.map((item) => (
           <a
             key={item.id}
             href={`#${item.id}`}
+            aria-current={activeSection === item.id ? 'location' : undefined}
             className={`${styles.tocLink} ${item.depth === 2 ? styles.tocSubLink : ''} ${activeSection === item.id ? styles.active : ''}`}
           >
             <span className={styles.tocNum}>{item.num}</span>
@@ -373,9 +392,9 @@ export default function ResultPage() {
         style={themeStyle}
       >
         <header className={styles.cover}>
-          <p role="status">{lang === 'zh' ? '仅展示已生成结果；— 表示数据暂不可用。表格为分页预览，完整数据请查看下载包内 CSV。' : 'Only generated results are shown; — means unavailable. Tables are paginated previews; full data is in the downloaded CSV files.'}</p>
-          {(summaryError || assetsError) && <div role="alert">{lang === 'zh' ? '部分结果加载失败。' : 'Some results failed to load.'}<Button variant="outline" onClick={() => { void reloadSummary(); window.location.reload() }}>{lang === 'zh' ? '重新加载' : 'Reload'}</Button></div>}
-          {project?.display_status !== 'completed' && <p role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
+          <p className={styles.reportNotice} role="status">{lang === 'zh' ? '仅展示已生成结果；— 表示数据暂不可用。表格为分页预览，完整数据请查看下载包内 CSV。' : 'Only generated results are shown; — means unavailable. Tables are paginated previews; full data is in the downloaded CSV files.'}</p>
+          {(summaryError || assetsError) && <div className={styles.reportWarning} role="alert">{lang === 'zh' ? '部分结果加载失败。' : 'Some results failed to load.'}<Button variant="outline" onClick={() => { void reloadSummary(); void reloadAssets() }}>{lang === 'zh' ? '重新加载' : 'Reload'}</Button></div>}
+          {project?.display_status !== 'completed' && <p className={styles.reportWarning} role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
           <div className={styles.coverEyebrow}>
             <span>GenFlow report</span>
             <span className={styles.coverSep}>—</span>
@@ -391,7 +410,7 @@ export default function ResultPage() {
             <CoverMeta label={lang === 'zh' ? '数据规模' : 'Scale'} value={`${SUM.samples ?? '—'} samples · ${SUM.total_cells.toLocaleString()} cells`} />
             <CoverMeta label={lang === 'zh' ? '分析对象' : 'Biology'} value={`${SUM.cell_types} types · ${SUM.clusters} clusters`} />
             <CoverMeta label={lang === 'zh' ? '分组设计' : 'Groups'} value={groupSummary} />
-            <CoverMeta label={lang === 'zh' ? '报告时间' : 'Updated'} value={publishedAt.toLocaleDateString()} />
+            <CoverMeta label={lang === 'zh' ? '报告时间' : 'Updated'} value={reportDate} />
           </div>
           <p className={styles.coverDeck}>
             {lang === 'zh'
@@ -399,10 +418,10 @@ export default function ResultPage() {
               : `This report combines QC, embedding and clustering, cell-type annotation, differential expression, GO/KEGG/GSEA enrichment, cell communication, and subtype analysis. The reported comparisons are ${comparisonSummary}; outputs summarize ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records, ${SUM.significant_pathways} pathway/gene-set records${SUM.cellchat_skipped ? ', with CellChat skipped in this run.' : `, and ${SUM.lr_pairs} ligand-receptor records.`}`}
           </p>
           <div className={styles.coverByline}>
-            <span>{t('res.published')} {publishedAt.toLocaleDateString()}</span>
+            <span>{t('res.published')} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>
-            <span>QC {SUM.retained_pct}%</span>
-            <span>by <a href="https://github.com/DYL521/" target="_blank" rel="noreferrer">yulin.deng</a></span>
+            <span>QC {retention}</span>
+
           </div>
           <div className={styles.actions}>
             <Button leading={<Sliders size={14} />} onClick={() => setOpenCustomize(true)}>
@@ -436,7 +455,7 @@ export default function ResultPage() {
           </div>
           {config.showCoverFigure && (
             <div className={styles.coverViz}>
-              <FigureImg src={FIGS.umap} alt="Cell type UMAP" />
+              <ReportFigure src={FIGS.umap} alt="Cell type UMAP" caption={lang === 'zh' ? '细胞类型总览 · UMAP' : 'Cell-type overview · UMAP'} height={380} />
             </div>
           )}
         </header>
@@ -447,12 +466,12 @@ export default function ResultPage() {
             <h2 className={styles.sectionH}>00 · {lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
           </div>
           <div className={styles.runSummary}>
-            <RunCard label={lang === 'zh' ? '项目' : 'Project'} value={reportName} note={lang === 'zh' ? 'scRNA-seq 自动报告' : 'Automated scRNA-seq report'} primary />
-            <RunCard label={lang === 'zh' ? '输入规模' : 'Input scale'} value={`${SUM.samples ?? '—'} samples`} note={`${SUM.total_cells.toLocaleString()} cells · QC ${SUM.retained_pct}%`} />
-            <RunCard label={lang === 'zh' ? '比较设计' : 'Design'} value={`${groupNames.length || '—'} groups`} note={comparisonSummary} />
-            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={publishedAt.toLocaleDateString()} />
+            <RunCard label={lang === 'zh' ? '质控后细胞' : 'Cells after QC'} value={SUM.total_cells.toLocaleString()} note={`${lang === 'zh' ? '保留率' : 'Retention'} ${retention}`} primary />
+            <RunCard label={lang === 'zh' ? '样本数量' : 'Samples'} value={`${SUM.samples ?? '—'}`} note={comparisonSummary} />
+            <RunCard label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={`${SUM.cell_types}`} note={`${SUM.clusters} ${lang === 'zh' ? '聚类' : 'clusters'}`} />
+            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={reportDate} />
           </div>
-          <details className={styles.timing} open>
+          <details className={styles.timing}>
             <summary><ChevronRight size={14} />{lang === 'zh' ? '步骤运行时间' : 'Step runtime'}</summary>
             <table className={styles.timingTable}>
               <tbody>
@@ -482,6 +501,7 @@ export default function ResultPage() {
               <KeyStat value={`${groupNames.length || '—'}`} label={lang === 'zh' ? '分组数' : 'Groups'} />
               <KeyStat value={comparisonSummary} label={lang === 'zh' ? '比较设计' : 'Comparisons'} />
             </div>
+            <StepParams step={1} summary={realSummary} lang={lang} />
           </section>
         )}
 
@@ -492,9 +512,10 @@ export default function ResultPage() {
             <MethodBox
               title={lang === 'zh' ? '质控策略' : 'QC strategy'}
               desc={lang === 'zh'
-                ? `基于 nFeature、nCount、线粒体比例和双细胞评分过滤低质量细胞。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞（保留率 ${SUM.retained_pct}%）。`
-                : `Low-quality cells were filtered by nFeature, nCount, mitochondrial percentage, and doublet scores. ${SUM.total_cells.toLocaleString()} cells retained (${SUM.retained_pct}% retention).`}
+                ? `基于 nFeature、nCount、线粒体比例和双细胞评分过滤低质量细胞。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞（保留率 ${retention}）。`
+                : `Low-quality cells were filtered by nFeature, nCount, mitochondrial percentage, and doublet scores. ${SUM.total_cells.toLocaleString()} cells retained (${retention} retention).`}
               meta="Seurat · DoubletFinder / Scrublet · mt% filter"
+              params={<StepParams step={2} summary={realSummary} lang={lang} />}
             />
             <div id="step2-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.qcPre} alt="QC before filtering" caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
@@ -516,6 +537,7 @@ export default function ResultPage() {
               title={lang === 'zh' ? '标准化方法' : 'Normalization method'}
               desc={t('res.step3.desc')}
               meta="SCTransform / LogNormalize · ScaleFactor 10000"
+              params={<StepParams step={3} summary={realSummary} lang={lang} />}
             />
             <div id="step3-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.variable} alt="Variable features" caption={lang === 'zh' ? '高变基因选择结果。' : 'Highly variable feature selection.'} height={360} />
@@ -534,6 +556,7 @@ export default function ResultPage() {
               title={lang === 'zh' ? '批次矫正' : 'Batch correction'}
               desc={t('res.step4.desc')}
               meta="Harmony · PCA integration"
+              params={<StepParams step={4} summary={realSummary} lang={lang} />}
             />
             <div id="step4-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
@@ -552,6 +575,7 @@ export default function ResultPage() {
               title={lang === 'zh' ? '降维与聚类' : 'Dimensionality reduction & clustering'}
               desc={t('res.step5.desc')}
               meta="PCA · UMAP · Louvain / Leiden"
+              params={<StepParams step={5} summary={realSummary} lang={lang} />}
             />
             <div id="step5-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.elbow} alt="Elbow plot" caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
@@ -575,6 +599,7 @@ export default function ResultPage() {
                 ? '结合 marker 基因模块得分与 FindAllMarkers 结果进行细胞类型注释，低置信度簇会进入人工复核。'
                 : 'Marker module scores and FindAllMarkers results support annotation; low-confidence clusters are routed to manual review.'}
               meta="FindAllMarkers · marker score · review gate"
+              params={<StepParams step={6} summary={realSummary} lang={lang} />}
             />
             <div className={styles.prose}>
               <p>{lang === 'zh'
@@ -587,27 +612,9 @@ export default function ResultPage() {
               <ReportFigure src={FIGS.proportionBox} alt="Cell-type proportion boxplot" caption={lang === 'zh' ? '细胞比例组间分布。' : 'Between-group cell proportion distribution.'} height={300} />
             </div>
             <ReportFigure src={FIGS.featureMarkers} alt="Feature marker plots" caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'} height={360} />
-            <div className={styles.figure}>
-              <FigureImg src={FIGS.dotMarkers} alt="Marker dot plot" height={360} />
-              <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.dotMarkers))}</div>
-              <div className={styles.caption}>
-                <strong>Figure 1.</strong>{' '}
-                {lang === 'zh'
-                  ? '每个细胞类型的 top marker 表达点图。点大小 = 表达细胞比例；颜色 = 平均表达水平。'
-                  : 'Top-marker expression dot plot per cell type. Size = fraction of cells; colour = mean expression.'}
-              </div>
-            </div>
-            <ReportFigure src={FIGS.markerHeatmap} alt="Marker heatmap" caption={lang === 'zh' ? '细胞类型 marker 热图。' : 'Cell-type marker heatmap.'} height={420} />
-            <div className={styles.figure}>
-              <FigureImg src={FIGS.umap} alt="Cell type UMAP" height={420} />
-              <div className={styles.provenance}>{provenanceForFile(filenameFromSrc(FIGS.umap))}</div>
-              <div className={styles.caption}>
-                <strong>Figure 2.</strong>{' '}
-                {lang === 'zh'
-                  ? 'UMAP 嵌入图，按注释细胞类型着色。每个点代表单个细胞。'
-                  : 'UMAP embedding coloured by annotated cell type. Each dot is a single cell.'}
-              </div>
-            </div>
+            <ReportFigure src={FIGS.dotMarkers} alt="Marker dot plot" caption={lang === 'zh' ? 'Marker 表达点图。点大小表示表达细胞比例，颜色表示平均表达水平。横向滚动查看基因，或打开大图。' : 'Marker dot plot. Size indicates expressing-cell fraction; color indicates mean expression. Scroll horizontally or open the full figure.'} height={300} wide />
+            <ReportFigure src={FIGS.markerHeatmap} alt="Marker heatmap" caption={lang === 'zh' ? '细胞类型 Marker 热图。' : 'Cell-type marker heatmap.'} height={420} />
+            <ReportFigure src={FIGS.umap} alt="Cell type UMAP" caption={lang === 'zh' ? 'UMAP 嵌入图，按审核后的细胞类型着色。每个点代表一个细胞。' : 'UMAP colored by reviewed cell type. Each point represents a cell.'} height={420} />
             <div id="step6-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="06_celltype_proportion.csv" title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'} description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
@@ -697,6 +704,7 @@ export default function ResultPage() {
                 ? '优先采用样本级 pseudobulk 差异分析，避免把细胞数误当作生物学重复；缺少分组或样本数不足时回退到可解释的细胞级检验。富集分析分别报告 ORA 与 GSEA 结果。'
                 : 'Sample-level pseudobulk testing is preferred to avoid treating cells as biological replicates; guarded fallbacks keep incomplete runs readable. Enrichment reports both ORA and GSEA outputs.'}
               meta="pseudobulk · edgeR QL · Wilcoxon fallback · clusterProfiler · BH adjusted p"
+              params={<StepParams step={8} summary={realSummary} lang={lang} />}
             />
 
             <SubSection stepId="step8" subId="deg" labelKey="res.sub.deg">
@@ -848,6 +856,7 @@ export default function ResultPage() {
               title={lang === 'zh' ? '亚群分析策略' : 'Subtype analysis strategy'}
               desc={t('res.subtype.desc')}
               meta="Seurat sub-cluster · FindAllMarkers · AddModuleScore"
+              params={<StepParams step={9} summary={realSummary} lang={lang} />}
             />
 
             {config.subtypes.ec !== false && (
@@ -1004,15 +1013,42 @@ function CoverMeta({ label, value }: { label: string; value: string }) {
   )
 }
 
-function MethodBox({ title, desc, meta }: { title: string; desc: string; meta: string }) {
+function MethodBox({ title, desc, meta, params }: { title: string; desc: string; meta: string; params?: React.ReactNode }) {
   return (
     <details className={styles.method} open>
       <summary><span>{title}</span><ChevronRight size={14} /></summary>
       <div className={styles.methodBody}>
         <p>{desc}</p>
         <div className={styles.methodMeta}>{meta}</div>
+        {params}
       </div>
     </details>
+  )
+}
+
+// Renders a step's actual run parameters (defaults + user overrides) from the
+// summary, so the report shows the values that produced it rather than fixed
+// text. Backend keys are converted to the frontend schema for labels/formatting,
+// and preview-only params are skipped (they never reached the pipeline).
+function StepParams({ step, summary, lang }: { step: number; summary?: RealSummary; lang: 'zh' | 'en' }) {
+  const entry = summary?.step_params?.find((s) => s.step === step)
+  const def = PIPELINE.find((s) => s.num === step)
+  if (!entry || !def) return null
+  const fv = fromBackendStepParams([{ step, params: entry.params }])[`step${step}`] ?? {}
+  const unsupported = PARAM_MAP_UNSUPPORTED[step] ?? []
+  const rows = def.params.filter((p) => !unsupported.includes(p.id) && fv[p.id] !== undefined)
+  if (rows.length === 0) return null
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 10 }}>
+      {rows.map((p) => (
+        <span key={p.id} style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
+          {p.label[lang]}:{' '}
+          <span style={{ fontFamily: 'var(--ff-mono)', color: 'var(--ink)', fontWeight: 600 }}>
+            {formatValue(p, fv[p.id], lang)}
+          </span>
+        </span>
+      ))}
+    </div>
   )
 }
 
@@ -1058,26 +1094,30 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
 }) {
   const { lang } = useLang()
   const [open, setOpen] = useState(false)
+  const [actualSize, setActualSize] = useState(false)
   const source = provenanceForFile(filenameFromSrc(src))
   const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
   return (
-    <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`}>
-      <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label="Open full-size image">
+    <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`} style={{ ['--figure-height' as string]: `${height}px` }}>
+      <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
         <Search size={14} />
       </button>
-      <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(true) }}>
-        <FigureImg src={src} alt={alt} height={height} />
+      <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" aria-label={lang === 'zh' ? `放大图件：${alt}` : `Enlarge figure: ${alt}`} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}>
+        <FigureImg src={src} alt={alt} height={height} natural />
       </div>
-      {source && <div className={styles.provenance}>{source}</div>}
-      {relatedTables.length > 0 && (
-        <div className={styles.provenance}>
-          {lang === 'zh' ? '对应数据表 · tables/ ：' : 'Data tables · tables/ : '}
-          {relatedTables.join(' , ')}
-        </div>
-      )}
       <figcaption className={styles.caption}>{caption}</figcaption>
+      {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
+        <summary>{lang === 'zh' ? '图件来源与关联数据' : 'Figure source & related data'}</summary>
+        {source && <div className={styles.provenance}>{source}</div>}
+        {relatedTables.length > 0 && <div className={styles.provenance}>{relatedTables.join(' · ')}</div>}
+      </details>}
       <Modal open={open} onClose={() => setOpen(false)} size="xl" title={alt}>
-        <div className={styles.zoomBody}>
+        <div className={styles.zoomTools}>
+          <button type="button" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>{lang === 'zh' ? '适应窗口' : 'Fit to window'}</button>
+          <button type="button" aria-pressed={actualSize} onClick={() => setActualSize(true)}>{lang === 'zh' ? '原始尺寸' : 'Actual size'}</button>
+          <a href={src} target="_blank" rel="noreferrer">{lang === 'zh' ? '打开原图 ↗' : 'Open original ↗'}</a>
+        </div>
+        <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>
           <img src={src} alt={alt} />
         </div>
       </Modal>
@@ -1088,6 +1128,8 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
 function DataTable({ projectId, filename, title, description, limit = 80 }: {
   projectId: string; filename: string; title: string; description?: string; limit?: number
 }) {
+  const { lang } = useLang()
+  const zh = lang === 'zh'
   const ref = useRef<HTMLElement | null>(null)
   const [visible, setVisible] = useState(false)
   const [query, setQuery] = useState('')
@@ -1102,7 +1144,7 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
     obs.observe(el)
     return () => obs.disconnect()
   }, [visible])
-  const { data, error, isLoading } = useSWR<ProjectTable>(
+  const { data, error, isLoading, mutate } = useSWR<ProjectTable>(
     projectId && visible ? ['/project-table', projectId, filename, limit, offset, query] : null,
     () => getProjectTable(projectId, filename, limit, offset, query)
   )
@@ -1119,11 +1161,11 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
           {description && <p>{description}</p>}
         </div>
         <span className={styles.tableMeta}>
-          {!visible ? 'preview' : isLoading ? 'loading' : error ? 'unavailable' : `${Math.min(offset + 1, total || 0)}-${Math.min(offset + (data?.rows.length ?? 0), total)}/${total}`}
+          {!visible ? (zh ? '按需加载' : 'On demand') : isLoading ? (zh ? '加载中' : 'Loading') : error ? (zh ? '不可用' : 'Unavailable') : `${Math.min(offset + 1, total || 0)}-${Math.min(offset + (data?.rows.length ?? 0), total)}/${total}`}
         </span>
       </div>
       {error ? (
-        <div className={styles.emptyTable} role="alert">{error?.response?.status === 404 ? '该表格尚未生成或不可用。' : '表格加载失败，请刷新后重试。'}</div>
+        <div className={styles.emptyTable} role="alert"><p>{error?.response?.status === 404 ? (zh ? '该表格尚未生成或不可用。' : 'This table has not been generated or is unavailable.') : (zh ? '表格加载失败，请重试。' : 'Table failed to load. Please retry.')}</p><Button variant="outline" size="sm" onClick={() => void mutate()}>{zh ? '重新加载' : 'Retry'}</Button></div>
       ) : (
         <>
           <div className={styles.tableTools}>
@@ -1134,18 +1176,20 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
                 setQuery(e.target.value)
                 setOffset(0)
               }}
-              placeholder="过滤基因、通路、细胞类型或比较组"
+              type="search"
+              aria-label={`${zh ? '搜索表格' : 'Search table'}: ${title}`}
+              placeholder={zh ? '过滤基因、通路、细胞类型或比较组' : 'Filter genes, pathways, cell types or groups'}
             />
             <div className={styles.tablePager}>
-              <button type="button" disabled={!canPrev} onClick={() => setOffset(Math.max(0, offset - limit))}>上一页</button>
-              <button type="button" disabled={!canNext} onClick={() => setOffset(offset + limit)}>下一页</button>
+              <button type="button" disabled={!canPrev || isLoading} onClick={() => setOffset(Math.max(0, offset - limit))}>{zh ? '上一页' : 'Previous'}</button>
+              <button type="button" disabled={!canNext || isLoading} onClick={() => setOffset(offset + limit)}>{zh ? '下一页' : 'Next'}</button>
             </div>
           </div>
-          <div className={styles.dataTableWrap}>
-            <table className={styles.dataTable}>
+          <div className={styles.dataTableWrap} tabIndex={0} role="region" aria-label={title}>
+            <table className={styles.dataTable}><caption className={styles.srOnly}>{title}</caption>
               <thead>
                 <tr>
-                  {columns.map((col) => <th key={col}>{columnLabel(filename, col)}</th>)}
+                  {columns.map((col) => <th scope="col" key={col}>{columnLabel(filename, col)}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -1156,17 +1200,17 @@ function DataTable({ projectId, filename, title, description, limit = 80 }: {
                 ))}
                 {isLoading && (
                   <tr>
-                    <td colSpan={Math.max(1, columns.length)}>加载中...</td>
+                    <td colSpan={Math.max(1, columns.length)}>{zh ? '加载中…' : 'Loading…'}</td>
                   </tr>
                 )}
                 {!visible && (
                   <tr>
-                    <td colSpan={Math.max(1, columns.length)}>滚动到此处后加载表格预览</td>
+                    <td colSpan={Math.max(1, columns.length)}>{zh ? '滚动到此处后加载表格预览' : 'Table preview loads when in view'}</td>
                   </tr>
                 )}
                 {visible && !isLoading && data?.rows.length === 0 && (
                   <tr>
-                    <td colSpan={Math.max(1, columns.length)}>没有匹配记录</td>
+                    <td colSpan={Math.max(1, columns.length)}>{zh ? '没有匹配记录' : 'No matching records'}</td>
                   </tr>
                 )}
               </tbody>
@@ -1213,7 +1257,7 @@ function provenanceForFile(filename: string) {
   const scripts: Record<string, string> = {
     '02': '02_qc_filter.R',
     '03': '03_normalize.R',
-    '04': '04_integration.R',
+    '04': '04_batch_correct.R',
     '05': '05_clustering.R',
     '06': '06_annotation.R',
     '07': '07_cellchat.R',
