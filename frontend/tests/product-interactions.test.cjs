@@ -208,7 +208,8 @@ test('workspace filters all states, trims search, sorts without changing server 
 
 test('chart spec: volcano buckets by threshold and labels flow to axes', () => {
   const load = loader()
-  const { volcanoSpec, specToEChartsOption } = load('lib/chart-spec.ts')
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { volcanoSpec } = load('lib/report-charts.ts')
   const rows = [
     { avg_log2FC: 2, p_val_adj: 0.001 },    // Up (sig + |fc|>=1)
     { avg_log2FC: -2, p_val_adj: 0.001 },   // Down
@@ -227,4 +228,37 @@ test('chart spec: volcano buckets by threshold and labels flow to axes', () => {
   // raising the cutoff reclassifies the |fc|=2 points as NS
   const strict = specToEChartsOption(volcanoSpec({ options: { lfc: 2.5, p: 0.05 } }), rows)
   assert.equal(Object.fromEntries(strict.series.map(s => [s.name, s.data.length])).NS, 4)
+})
+
+test('chart registry: enrichment/proportion/scree specs build sane ECharts options', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { enrichBarSpec, proportionSpec, screeSpec } = load('lib/report-charts.ts')
+
+  // Enrichment: top-N horizontal bar, -log10(p.adjust), most significant on top.
+  const go = [
+    { Description: 'termA', 'p.adjust': 0.0001, Count: 8 },
+    { Description: 'termB', 'p.adjust': 0.01, Count: 3 },
+    { Description: 'termC', 'p.adjust': 0.2, Count: 2 },
+  ]
+  const eOpt = specToEChartsOption(enrichBarSpec({ options: { topN: 2 } }), go)
+  assert.equal(eOpt.yAxis.type, 'category')
+  assert.equal(eOpt.yAxis.data.length, 2)          // top-2 kept
+  assert.equal(eOpt.yAxis.data[eOpt.yAxis.data.length - 1], 'termA') // most significant on top (reversed)
+  assert.ok(eOpt.series[0].data[eOpt.series[0].data.length - 1] > 3) // -log10(1e-4) ≈ 4
+
+  // Proportion: grouped bar, one series per group, categories = cell types.
+  const prop = [
+    { group: 'control', cell_type: 'EC', pct: 2 },
+    { group: 'disease', cell_type: 'EC', pct: 5 },
+    { group: 'control', cell_type: 'T_cell', pct: 1 },
+  ]
+  const pOpt = specToEChartsOption(proportionSpec(), prop)
+  assert.equal(pOpt.series.map(s => s.name).join(','), 'control,disease')
+  assert.equal(pOpt.xAxis.data.join(','), 'EC,T_cell')
+
+  // Scree: line ordered by PC.
+  const sOpt = specToEChartsOption(screeSpec(), [{ PC: 2, pct_variance: 5 }, { PC: 1, pct_variance: 20 }])
+  assert.equal(sOpt.series[0].type, 'line')
+  assert.equal(sOpt.series[0].data.join(','), '20,5')
 })

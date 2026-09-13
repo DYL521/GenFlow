@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { ChevronRight, Download, FileText, Microscope, Printer, Search, Sliders, Workflow } from 'lucide-react'
@@ -14,6 +14,13 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/mock/results'
 import { PIPELINE, formatValue } from '@/lib/mock/pipeline'
 import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
+import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
+import { chartForFigure } from '@/lib/report-charts'
+
+// Provides the project id to ReportFigure (deeply nested) without threading it
+// through every call site, so figures can fetch their backing CSV for the
+// interactive chart view.
+const ProjectIdContext = createContext<string>('')
 
 // Summary fields remain unavailable until returned by the pipeline.
 type RealSummary = {
@@ -357,6 +364,7 @@ export default function ResultPage() {
   if (projectError) return <div role="alert">{lang === 'zh' ? '无法加载项目，请返回工作台重试。' : 'Unable to load project. Return to the workbench to retry.'}<Button href="/bench">{lang === 'zh' ? '返回工作台' : 'Back to workbench'}</Button></div>
   if (projectLoading || !project) return <p role="status">{lang === 'zh' ? '正在加载项目…' : 'Loading project…'}</p>
   return (
+    <ProjectIdContext.Provider value={id}>
     <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
       <div className={styles.mobileToc}>
         <label htmlFor="report-section-jump">{lang === 'zh' ? '报告目录' : 'Report contents'}</label>
@@ -982,6 +990,7 @@ export default function ResultPage() {
         onChange={setConfig}
       />
     </div>
+    </ProjectIdContext.Provider>
   )
 }
 
@@ -1093,18 +1102,29 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
   src: string; alt: string; caption: string; height?: number; wide?: boolean
 }) {
   const { lang } = useLang()
+  const projectId = useContext(ProjectIdContext)
   const [open, setOpen] = useState(false)
   const [actualSize, setActualSize] = useState(false)
+  const [view, setView] = useState<'png' | 'chart'>('png')
   const source = provenanceForFile(filenameFromSrc(src))
   const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
+  // Figures with tabular backing can flip to an interactive, re-labelable chart.
+  const chart = chartForFigure(filenameFromSrc(src))
   return (
     <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`} style={{ ['--figure-height' as string]: `${height}px` }}>
+      {chart && projectId && <ChartToggle mode={view} setMode={setView} lang={lang} />}
+      {chart && projectId && view === 'chart' ? (
+        <InlineChart projectId={projectId} file={chart.csv} kind={chart.kind} height={height} lang={lang} />
+      ) : (
+      <>
       <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
         <Search size={14} />
       </button>
       <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" aria-label={lang === 'zh' ? `放大图件：${alt}` : `Enlarge figure: ${alt}`} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}>
         <FigureImg src={src} alt={alt} height={height} natural />
       </div>
+      </>
+      )}
       <figcaption className={styles.caption}>{caption}</figcaption>
       {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
         <summary>{lang === 'zh' ? '图件来源与关联数据' : 'Figure source & related data'}</summary>

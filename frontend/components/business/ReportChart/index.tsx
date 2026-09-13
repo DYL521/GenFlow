@@ -1,0 +1,147 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { BarChart3, Image as ImageIcon, RotateCcw } from 'lucide-react'
+import { ResultImage } from '@/components/business/ResultImage'
+import { DataChart } from '@/components/business/DataChart'
+import { getProjectTable } from '@/lib/api'
+import type { ChartSpec, Row } from '@/lib/chart-spec'
+import { CHART_BUILDERS, type ChartKind } from '@/lib/report-charts'
+
+// Interactive core: fetch a figure's backing CSV and render it as an editable
+// ECharts chart. Axis/title edits (and volcano/top-N thresholds) persist per
+// project+file, so a re-open — and a later re-download — keeps them. Used both
+// standalone (ReportChart) and inline inside the report's ReportFigure.
+export function InlineChart({
+  projectId, file, kind, height = 360, lang = 'zh',
+}: {
+  projectId: string
+  file: string
+  kind: ChartKind
+  height?: number
+  lang?: 'zh' | 'en'
+}) {
+  const storageKey = `gf.chart.${projectId}.${file}`
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [error, setError] = useState('')
+  const [spec, setSpec] = useState<ChartSpec>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey)
+      if (raw) return CHART_BUILDERS[kind](JSON.parse(raw))
+    } catch { /* fall back to default */ }
+    return CHART_BUILDERS[kind]()
+  })
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const acc: Row[] = []
+        for (let offset = 0; offset < 20000; offset += 300) {
+          const t = await getProjectTable(projectId, file, 300, offset)
+          acc.push(...(t.rows as unknown as Row[]))
+          if (!t.rows.length || acc.length >= (t.filtered_rows ?? t.total_rows ?? acc.length)) break
+        }
+        if (alive) setRows(acc)
+      } catch (e) {
+        if (alive) setError((lang === 'zh' ? '数据加载失败：' : 'Data load failed: ') + (e as Error).message)
+      }
+    })()
+    return () => { alive = false }
+  }, [projectId, file, lang])
+
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify({ labels: spec.labels, options: spec.options })) }
+    catch { /* storage unavailable */ }
+  }, [spec, storageKey])
+
+  const setLabel = (k: 'title' | 'xTitle' | 'yTitle', v: string) =>
+    setSpec((s) => ({ ...s, labels: { ...s.labels, [k]: v } }))
+  const reset = () => { try { localStorage.removeItem(storageKey) } catch { /* ignore */ }; setSpec(CHART_BUILDERS[kind]()) }
+
+  if (error) return <p role="alert" style={{ fontSize: 13 }}>{error}</p>
+  if (!rows) return <p role="status" style={{ fontSize: 13, color: 'var(--ink-dim)' }}>{lang === 'zh' ? '加载数据…' : 'Loading data…'}</p>
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
+        <LabelInput label={lang === 'zh' ? '标题' : 'Title'} value={spec.labels.title ?? ''} onChange={(v) => setLabel('title', v)} />
+        <LabelInput label={lang === 'zh' ? 'X 轴' : 'X axis'} value={spec.labels.xTitle ?? ''} onChange={(v) => setLabel('xTitle', v)} />
+        <LabelInput label={lang === 'zh' ? 'Y 轴' : 'Y axis'} value={spec.labels.yTitle ?? ''} onChange={(v) => setLabel('yTitle', v)} />
+        {spec.type === 'volcano' && (
+          <label style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
+            |log2FC| ≥ {spec.options?.lfc}
+            <input type="range" min={0} max={3} step={0.1} value={spec.options?.lfc ?? 1}
+              onChange={(e) => setSpec((s) => ({ ...s, options: { ...s.options, lfc: parseFloat(e.target.value) } }))} />
+          </label>
+        )}
+        {spec.type === 'barh' && (
+          <label style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
+            Top {spec.options?.topN}
+            <input type="range" min={5} max={30} step={1} value={spec.options?.topN ?? 15}
+              onChange={(e) => setSpec((s) => ({ ...s, options: { ...s.options, topN: parseInt(e.target.value, 10) } }))} />
+          </label>
+        )}
+        <button type="button" onClick={reset} style={resetBtnStyle} title={lang === 'zh' ? '恢复默认' : 'Reset'}>
+          <RotateCcw size={12} /> {lang === 'zh' ? '重置' : 'Reset'}
+        </button>
+      </div>
+      <DataChart spec={spec} rows={rows} height={height} />
+    </>
+  )
+}
+
+// Standalone figure: static R PNG (default) with a toggle to the interactive
+// view. Used by the demo route and anywhere without the report's ReportFigure.
+export function ReportChart({
+  projectId, file, kind, pngSrc, caption, height = 360, lang = 'zh',
+}: {
+  projectId: string; file: string; kind: ChartKind; pngSrc: string
+  caption?: string; height?: number; lang?: 'zh' | 'en'
+}) {
+  const [mode, setMode] = useState<'png' | 'chart'>('png')
+  return (
+    <div>
+      <ChartToggle mode={mode} setMode={setMode} lang={lang} />
+      {mode === 'png'
+        ? <ResultImage src={pngSrc} alt={caption || file} height={height} />
+        : <InlineChart projectId={projectId} file={file} kind={kind} height={height} lang={lang} />}
+      {caption && <div style={{ fontSize: 12, color: 'var(--ink-dim)', marginTop: 6 }}>{caption}</div>}
+    </div>
+  )
+}
+
+export function ChartToggle({ mode, setMode, lang = 'zh' }: { mode: 'png' | 'chart'; setMode: (m: 'png' | 'chart') => void; lang?: 'zh' | 'en' }) {
+  return (
+    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
+      <ToggleBtn active={mode === 'png'} onClick={() => setMode('png')} icon={<ImageIcon size={13} />} label={lang === 'zh' ? '原图' : 'Figure'} />
+      <ToggleBtn active={mode === 'chart'} onClick={() => setMode('chart')} icon={<BarChart3 size={13} />} label={lang === 'zh' ? '交互图' : 'Interactive'} />
+    </div>
+  )
+}
+
+const resetBtnStyle: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '4px 8px',
+  border: '1px solid var(--hairline)', borderRadius: 'var(--r-pill)', background: 'var(--surface)',
+  color: 'var(--ink-mid)', cursor: 'pointer',
+}
+
+function ToggleBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button type="button" onClick={onClick} style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px',
+      borderRadius: 'var(--r-pill)', cursor: 'pointer', border: '1px solid var(--hairline)',
+      background: active ? 'var(--ink)' : 'var(--surface)', color: active ? 'var(--bg)' : 'var(--ink-mid)',
+    }}>{icon}{label}</button>
+  )
+}
+
+function LabelInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label style={{ fontSize: 11, color: 'var(--ink-dim)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {label}
+      <input value={value} onChange={(e) => onChange(e.target.value)} style={{
+        fontSize: 13, padding: '4px 8px', border: '1px solid var(--hairline)', borderRadius: 6,
+        background: 'var(--surface)', color: 'var(--ink)', minWidth: 140,
+      }} />
+    </label>
+  )
+}

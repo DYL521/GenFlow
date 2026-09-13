@@ -4,7 +4,8 @@ import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
 import { DataChart } from '@/components/business/DataChart'
 import { getProjectTable } from '@/lib/api'
-import { volcanoSpec, type ChartSpec, type Row } from '@/lib/chart-spec'
+import type { ChartSpec, Row } from '@/lib/chart-spec'
+import { volcanoSpec } from '@/lib/report-charts'
 
 // POC: proves the data → configurable ECharts → live re-label chain for the
 // report's charts. Standalone route so it doesn't touch the in-flight result
