@@ -1128,7 +1128,7 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
       {chart && projectId && <ChartToggle mode={view} setMode={setView} lang={lang} />}
       {chart && projectId && view === 'chart' ? (
         <InlineChart
-          projectId={projectId} file={chart.csv} kind={chart.kind} height={height} lang={lang}
+          projectId={projectId} file={chart.csv} kind={chart.kind} baseX={chart.x} height={height} lang={lang}
           override={chartCfg?.overrides[chart.csv]}
           onOverrideChange={chartCfg ? (o) => chartCfg.setOverride(chart.csv, o) : undefined}
           palette={chartCfg?.palette}

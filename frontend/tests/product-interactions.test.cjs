@@ -278,3 +278,19 @@ test('chart palette drives grouped colors and per-chart color overrides win', ()
   assert.equal(v.series.find(s => s.name === 'Up').itemStyle.color, '#ff0000')
   assert.equal(v.series.find(s => s.name === 'Down').itemStyle.color, pal[1])
 })
+
+test('chart views: enrichment bar↔bubble and proportion grouped↔stacked', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { enrichBarSpec, proportionSpec, CHART_VIEWS } = load('lib/report-charts.ts')
+  // Bubble view = scatter with per-point symbolSize from Count.
+  const go = [{ Description: 'a', 'p.adjust': 0.001, FoldEnrichment: 5, Count: 8 }]
+  const bv = CHART_VIEWS.enrich.find(v => v.id === 'bubble')
+  const spec = { ...enrichBarSpec(), type: bv.type, x: bv.x, options: { ...enrichBarSpec().options, ...bv.options } }
+  const opt = specToEChartsOption(spec, go)
+  assert.equal(opt.series[0].type, 'scatter')
+  assert.ok(opt.series[0].data[0].symbolSize > 0)
+  // Stacked proportion: series carry an ECharts stack.
+  const s = specToEChartsOption({ ...proportionSpec(), options: { stack: true } }, [{ group: 'a', cell_type: 'X', pct: 1 }])
+  assert.equal(s.series[0].stack, 'total')
+})

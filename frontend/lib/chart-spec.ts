@@ -4,7 +4,7 @@
 // is pure (spec + rows → ECharts option), unit-tested without a DOM. Adding a
 // new chart is a new spec (see lib/report-charts.ts), not new rendering code.
 
-export type ChartType = 'volcano' | 'barh' | 'barGrouped' | 'line' | 'scatter'
+export type ChartType = 'volcano' | 'barh' | 'barGrouped' | 'bubble' | 'line' | 'scatter'
 export type Row = Record<string, string | number>
 
 export interface ChartSpec {
@@ -21,10 +21,12 @@ export interface ChartSpec {
     sortBy?: string
     ascending?: boolean
     transform?: 'neglog10' | 'none'
-    color?: string        // single-series bar/line color
+    color?: string        // single-series bar/line/bubble color
     upColor?: string      // volcano up
     downColor?: string    // volcano down
     palette?: string[]    // categorical palette (grouped series color cycle)
+    stack?: boolean       // grouped bar → stacked
+    sizeBy?: string       // bubble point size column
   }
 }
 
@@ -92,6 +94,29 @@ export function specToEChartsOption(spec: ChartSpec, rows: Row[]): Record<string
     }
   }
 
+  // Bubble / dotplot — enrichment: y=term (top-N), x=value, point size ∝ a count
+  // column. A common alternative "angle" for GO/KEGG.
+  if (spec.type === 'bubble') {
+    const topN = spec.options?.topN ?? 15
+    const sortBy = spec.options?.sortBy ?? spec.x
+    const asc = spec.options?.ascending ?? false
+    const sorted = [...rows].sort((a, z) => (num(a[sortBy]) - num(z[sortBy])) * (asc ? 1 : -1)).slice(0, topN)
+    const tx = spec.options?.transform === 'neglog10' ? neglog10 : (v: number) => v
+    const sizeCol = spec.options?.sizeBy
+    const sizes = sizeCol ? sorted.map((r) => num(r[sizeCol])).filter(Number.isFinite) : []
+    const maxSize = Math.max(1, ...sizes)
+    const data = sorted.map((r) => ({
+      value: [tx(num(r[spec.x])), String(r[spec.y])] as [number, string],
+      symbolSize: sizeCol ? 8 + (num(r[sizeCol]) / maxSize) * 26 : 12,
+    }))
+    return {
+      title, tooltip: { trigger: 'item' }, grid: { ...grid, left: 8 },
+      xAxis: AXIS_V(spec.labels.xTitle),
+      yAxis: { type: 'category', data: sorted.map((r) => String(r[spec.y])).reverse(), name: spec.labels.yTitle },
+      series: [{ type: 'scatter', data, itemStyle: { color: spec.options?.color ?? palette?.[0] ?? '#4c78a8' } }],
+    }
+  }
+
   // Grouped bar — proportions: category = x (e.g. cell_type), one series per
   // distinct `series` value (e.g. group), value = y (e.g. pct).
   if (spec.type === 'barGrouped') {
@@ -106,7 +131,7 @@ export function specToEChartsOption(spec: ChartSpec, rows: Row[]): Record<string
       title, ...color, tooltip: { trigger: 'axis' }, legend: { top: title ? 26 : 6 }, grid,
       xAxis: { type: 'category', data: cats, name: spec.labels.xTitle, axisLabel: { rotate: cats.length > 6 ? 30 : 0 } },
       yAxis: AXIS_V(spec.labels.yTitle, 44),
-      series: groups.map((g) => ({ name: g, type: 'bar', data: cats.map((c) => lookup[c]?.[g] ?? 0) })),
+      series: groups.map((g) => ({ name: g, type: 'bar', stack: spec.options?.stack ? 'total' : undefined, data: cats.map((c) => lookup[c]?.[g] ?? 0) })),
     }
   }
 

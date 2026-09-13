@@ -5,7 +5,7 @@ import { ResultImage } from '@/components/business/ResultImage'
 import { DataChart } from '@/components/business/DataChart'
 import { getProjectTable } from '@/lib/api'
 import type { ChartSpec, Row } from '@/lib/chart-spec'
-import { CHART_BUILDERS, type ChartKind, type ChartOverride } from '@/lib/report-charts'
+import { CHART_BUILDERS, CHART_VIEWS, type ChartKind, type ChartOverride } from '@/lib/report-charts'
 
 // Interactive core: fetch a figure's backing CSV and render it as an editable
 // ECharts chart. Edits (axis/title labels, volcano/top-N thresholds) are lifted
@@ -13,7 +13,7 @@ import { CHART_BUILDERS, type ChartKind, type ChartOverride } from '@/lib/report
 // cloud), else fall back to localStorage. Used inline in ReportFigure and
 // standalone via ReportChart.
 export function InlineChart({
-  projectId, file, kind, height = 360, lang = 'zh', override, onOverrideChange, palette,
+  projectId, file, kind, height = 360, lang = 'zh', override, onOverrideChange, palette, baseX,
 }: {
   projectId: string
   file: string
@@ -23,19 +23,26 @@ export function InlineChart({
   override?: ChartOverride
   onOverrideChange?: (o: ChartOverride) => void
   palette?: string[]
+  baseX?: string  // figure-specific category column (e.g. subtype proportions)
 }) {
   const controlled = !!onOverrideChange
   const storageKey = `gf.chart.${projectId}.${file}`
+  const build = (over?: Partial<ChartSpec>) => {
+    const o: Partial<ChartSpec> = { ...over }
+    if (baseX && !o.x) o.x = baseX
+    return CHART_BUILDERS[kind](o)
+  }
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState('')
   const [spec, setSpec] = useState<ChartSpec>(() => {
-    if (override) return CHART_BUILDERS[kind](override)
+    if (override) return build(override)
     try {
       const raw = localStorage.getItem(storageKey)
-      if (raw) return CHART_BUILDERS[kind](JSON.parse(raw))
+      if (raw) return build(JSON.parse(raw))
     } catch { /* fall back to default */ }
-    return CHART_BUILDERS[kind]()
+    return build()
   })
+  const views = CHART_VIEWS[kind]
 
   useEffect(() => {
     let alive = true
@@ -57,19 +64,25 @@ export function InlineChart({
 
   // Persist edits: to the report config (controlled) or localStorage (fallback).
   const persist = (s: ChartSpec) => {
-    const o: ChartOverride = { labels: s.labels, options: s.options }
+    const o: ChartOverride = { type: s.type, x: s.x, labels: s.labels, options: s.options }
     if (controlled) onOverrideChange!(o)
     else { try { localStorage.setItem(storageKey, JSON.stringify(o)) } catch { /* ignore */ } }
   }
   const update = (fn: (s: ChartSpec) => ChartSpec) => setSpec((s) => { const n = fn(s); persist(n); return n })
   const setLabel = (k: 'title' | 'xTitle' | 'yTitle', v: string) => update((s) => ({ ...s, labels: { ...s.labels, [k]: v } }))
   const setColor = (k: 'color' | 'upColor' | 'downColor', v: string) => update((s) => ({ ...s, options: { ...s.options, [k]: v } }))
+  // Current alternative view + switcher (e.g. enrichment bar↔bubble, grouped↔stacked).
+  const currentView = views?.find((v) => v.type === spec.type && (v.options?.stack ?? false) === (spec.options?.stack ?? false))?.id ?? views?.[0]?.id
+  const pickView = (id: string) => {
+    const v = views?.find((x) => x.id === id); if (!v) return
+    update((s) => ({ ...s, type: v.type, x: v.x ?? s.x, options: { ...s.options, ...v.options } }))
+  }
   // Inject the global palette (per-chart color overrides in spec.options win).
   const renderSpec: ChartSpec = { ...spec, options: { ...spec.options, palette } }
   const reset = () => {
     if (controlled) onOverrideChange!({})
     else { try { localStorage.removeItem(storageKey) } catch { /* ignore */ } }
-    setSpec(CHART_BUILDERS[kind]())
+    setSpec(build())
   }
 
   if (error) return <p role="alert" style={{ fontSize: 13 }}>{error}</p>
@@ -77,6 +90,14 @@ export function InlineChart({
   return (
     <>
       <div data-chart-ui style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
+        {views && views.length > 1 && (
+          <label style={{ fontSize: 11, color: 'var(--ink-dim)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {lang === 'zh' ? '视角' : 'View'}
+            <select value={currentView} onChange={(e) => pickView(e.target.value)} style={{ fontSize: 13, padding: '4px 6px', border: '1px solid var(--hairline)', borderRadius: 6, background: 'var(--surface)', color: 'var(--ink)' }}>
+              {views.map((v) => <option key={v.id} value={v.id}>{v.label[lang]}</option>)}
+            </select>
+          </label>
+        )}
         <LabelInput label={lang === 'zh' ? '标题' : 'Title'} value={spec.labels.title ?? ''} onChange={(v) => setLabel('title', v)} />
         <LabelInput label={lang === 'zh' ? 'X 轴' : 'X axis'} value={spec.labels.xTitle ?? ''} onChange={(v) => setLabel('xTitle', v)} />
         <LabelInput label={lang === 'zh' ? 'Y 轴' : 'Y axis'} value={spec.labels.yTitle ?? ''} onChange={(v) => setLabel('yTitle', v)} />

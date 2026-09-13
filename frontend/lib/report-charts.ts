@@ -25,7 +25,7 @@ export function enrichBarSpec(over?: Partial<ChartSpec>): ChartSpec {
   return merge({
     type: 'barh', x: 'p.adjust', y: 'Description',
     labels: { title: 'Enriched terms', xTitle: '-log10 adj. p', yTitle: '' },
-    options: { topN: 15, sortBy: 'p.adjust', ascending: true, transform: 'neglog10', color: '#4c78a8' },
+    options: { topN: 15, sortBy: 'p.adjust', ascending: true, transform: 'neglog10', sizeBy: 'Count', color: '#4c78a8' },
   }, over)
 }
 
@@ -59,7 +59,7 @@ export type ChartKind = 'volcano' | 'enrich' | 'gsea' | 'proportion' | 'scree'
 // User's per-chart customization (labels + thresholds), stored on the report
 // config keyed by CSV filename — so it travels with the report (download) and
 // persists with the rest of the report settings.
-export type ChartOverride = { labels?: ChartSpec['labels']; options?: ChartSpec['options'] }
+export type ChartOverride = { type?: ChartSpec['type']; x?: string; labels?: ChartSpec['labels']; options?: ChartSpec['options'] }
 
 // Global categorical palettes selectable for the whole report.
 export const CHART_PALETTES: { id: string; name: { zh: string; en: string }; colors: string[] }[] = [
@@ -82,12 +82,28 @@ export const CHART_BUILDERS: Record<ChartKind, (over?: Partial<ChartSpec>) => Ch
 // CSV), or null when the figure has no data-driven equivalent (UMAP, heatmap,
 // CellChat network, …). The report shows a PNG↔interactive toggle only when
 // this returns a mapping.
-export function chartForFigure(fig: string): { kind: ChartKind; csv: string } | null {
+export function chartForFigure(fig: string): { kind: ChartKind; csv: string; x?: string } | null {
   const base = fig.replace(/^.*\//, '')
   if (/^08_volcano_/.test(base)) return { kind: 'volcano', csv: base.replace('volcano', 'deg').replace('.png', '.csv') }
   if (/^08_gsea_go_/.test(base)) return { kind: 'gsea', csv: base.replace('.png', '.csv') }
   if (/^08_(go|kegg)_/.test(base)) return { kind: 'enrich', csv: base.replace('.png', '.csv') }
-  if (/^06_celltype_proportion\.png/.test(base)) return { kind: 'proportion', csv: '06_celltype_proportion.csv' }
+  if (/^06_celltype_proportion\.png/.test(base)) return { kind: 'proportion', csv: '06_celltype_proportion.csv', x: 'cell_type' }
+  if (/^09_ec_proportion/.test(base)) return { kind: 'proportion', csv: '09_ec_proportion.csv', x: 'ec_subtype' }
+  if (/^10_lsec_proportion/.test(base)) return { kind: 'proportion', csv: '10_lsec_proportion.csv', x: 'lsec_subtype' }
+  if (/^11_mac_proportion/.test(base)) return { kind: 'proportion', csv: '11_mac_proportion.csv', x: 'mac_subtype' }
   if (/^04_elbow_plot\.png/.test(base)) return { kind: 'scree', csv: '04_pca_variance.csv' }
   return null
+}
+
+// Alternative "angles" per chart kind — the report shows a view selector when a
+// kind has more than one. Picking one patches the spec's type/x/options.
+export const CHART_VIEWS: Partial<Record<ChartKind, { id: string; label: { zh: string; en: string }; type: ChartSpec['type']; x?: string; options?: ChartSpec['options'] }[]>> = {
+  enrich: [
+    { id: 'bar', label: { zh: '条形', en: 'Bar' }, type: 'barh', x: 'p.adjust', options: { transform: 'neglog10' } },
+    { id: 'bubble', label: { zh: '气泡点图', en: 'Bubble' }, type: 'bubble', x: 'FoldEnrichment', options: { transform: 'none', sizeBy: 'Count' } },
+  ],
+  proportion: [
+    { id: 'grouped', label: { zh: '分组柱', en: 'Grouped' }, type: 'barGrouped', options: { stack: false } },
+    { id: 'stacked', label: { zh: '堆叠柱', en: 'Stacked' }, type: 'barGrouped', options: { stack: true } },
+  ],
 }
