@@ -11,6 +11,7 @@ GenFlow Quarto 报告渲染入口。
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -76,18 +77,25 @@ def render(args):
         else:
             local_results.mkdir()
 
-        params = [
-            f"project_id:{args.project_id}",
-            f"project_name:{args.project_name}",
-            f"disease_group:{args.disease_group}",
-            f"control_group:{args.control_group}",
-            f"groups:{args.groups}",
-            f"figures_dir:{local_figures}",
-            f"tables_dir:{local_tables}",
-            f"results_dir:{local_results}",
-        ]
+        # Pass params via a JSON params file (valid YAML) rather than inline
+        # `-P key:value`. Inline values are parsed as YAML by Quarto, so a
+        # project/group name starting with `[`, `{`, `-`, containing `:` etc.
+        # (e.g. "[Draft] cohort") is read as malformed YAML and quarto aborts
+        # rc=1 at startup. A params file quotes every value safely.
+        params_map = {
+            "project_id": args.project_id,
+            "project_name": args.project_name,
+            "disease_group": args.disease_group,
+            "control_group": args.control_group,
+            "groups": args.groups,
+            "figures_dir": str(local_figures),
+            "tables_dir": str(local_tables),
+            "results_dir": str(local_results),
+        }
         if args.organism:
-            params.append(f"organism:{args.organism}")
+            params_map["organism"] = args.organism
+        params_file = Path(tmpdir) / "_params.json"
+        params_file.write_text(json.dumps(params_map), encoding="utf-8")
 
         # HTML is the primary, self-contained deliverable and is required. PDF
         # (typst) is best-effort: on large reports the Typst pass can fail or be
@@ -95,16 +103,11 @@ def render(args):
         # step when the HTML already rendered.
         succeeded = []
         for fmt in formats:
-            param_flags = []
-            for p in params:
-                param_flags += ["-P", p]
-
             cmd = [
                 quarto, "render", str(tmp_qmd),
                 "--to", fmt,
                 "--output-dir", str(output_dir),
-                *param_flags,
-                "--quiet",
+                "--execute-params", str(params_file),
             ]
 
             print(f"[render.py] quarto render --to {fmt} ...", flush=True)
@@ -112,7 +115,9 @@ def render(args):
             if result.returncode != 0:
                 print(result.stdout)
                 print(result.stderr, file=sys.stderr)
-                msg = f"Quarto render 失败 (format={fmt}, rc={result.returncode}): {result.stderr[-500:]}"
+                # Include stdout too — quarto often writes the real error there.
+                tail = (result.stderr or "")[-500:] or (result.stdout or "")[-500:]
+                msg = f"Quarto render 失败 (format={fmt}, rc={result.returncode}): {tail}"
                 if fmt in ("html",):
                     raise RuntimeError(msg)
                 # best-effort format — warn and keep going
