@@ -271,3 +271,5 @@ button { font: inherit; cursor: pointer; }
   --border: #304052; --border-strong: #485d73; --hairline: #293849;
 }
 [data-theme="light"] { color-scheme: light; }
+/* Clip horizontal overflow without making a non-scrolling sticky ancestor. */
+.app { overflow-x: clip; }

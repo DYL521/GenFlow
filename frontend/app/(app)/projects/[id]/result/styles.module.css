@@ -182,3 +182,8 @@
 }
 .subsection { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .summaryPanel { border-top: 3px solid var(--primary); }
+/* Reserve preview space before lazy images arrive so chapter jumps stay stable. */
+.figurePreview { height: clamp(160px, 28vw, calc(var(--figure-scale, 1) * var(--figure-height, 420px))); display: grid; place-items: center; }
+.figurePreview img { height: 100% !important; max-height: 100%; object-fit: contain; }
+.figureScroller { height: calc(var(--figure-scale, 1) * var(--figure-height, 300px)); }
+@media print { .figurePreview { height: auto; display: block; } .figurePreview img { height: auto !important; } .figureScroller { height: auto; } }
