@@ -11,7 +11,9 @@ export function DataChart({ spec, rows, height = 380 }: { spec: ChartSpec; rows:
 
   useEffect(() => {
     if (!elRef.current) return
-    const chart = echarts.init(elRef.current)
+    // SVG renderer: the chart is a serializable <svg> (not a canvas), so it
+    // survives the report's offline-HTML export as a crisp static figure.
+    const chart = echarts.init(elRef.current, null, { renderer: 'svg' })
     chartRef.current = chart
     const ro = new ResizeObserver(() => chart.resize())
     ro.observe(elRef.current)

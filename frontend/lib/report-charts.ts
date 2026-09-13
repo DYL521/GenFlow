@@ -56,6 +56,11 @@ export function screeSpec(over?: Partial<ChartSpec>): ChartSpec {
 
 export type ChartKind = 'volcano' | 'enrich' | 'gsea' | 'proportion' | 'scree'
 
+// User's per-chart customization (labels + thresholds), stored on the report
+// config keyed by CSV filename — so it travels with the report (download) and
+// persists with the rest of the report settings.
+export type ChartOverride = { labels?: ChartSpec['labels']; options?: ChartSpec['options'] }
+
 export const CHART_BUILDERS: Record<ChartKind, (over?: Partial<ChartSpec>) => ChartSpec> = {
   volcano: volcanoSpec,
   enrich: enrichBarSpec,

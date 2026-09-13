@@ -9,18 +9,20 @@ import { Modal } from '@/components/primitives/Modal'
 import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type ReportConfig, type AccentName } from '@/components/business/CustomizePanel'
 
 import { useLang, useT } from '@/lib/i18n'
-import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
+import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, getDraft, putDraft, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/mock/results'
 import { PIPELINE, formatValue } from '@/lib/mock/pipeline'
 import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
-import { chartForFigure } from '@/lib/report-charts'
-
+import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
 // Provides the project id to ReportFigure (deeply nested) without threading it
 // through every call site, so figures can fetch their backing CSV for the
 // interactive chart view.
 const ProjectIdContext = createContext<string>('')
+// Per-figure chart overrides live on the report config, so edits travel with
+// the download and persist to the cloud alongside the rest of report settings.
+const ChartCfgContext = createContext<{ overrides: Record<string, ChartOverride>; setOverride: (file: string, o: ChartOverride) => void } | null>(null)
 
 // Summary fields remain unavailable until returned by the pipeline.
 type RealSummary = {
@@ -170,19 +172,24 @@ export default function ResultPage() {
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
 
   // Load saved config last-used (if any version) — fallback default.
+  // Load report config: cloud copy (cross-device) wins over the local one, else
+  // the local fallback, else defaults.
+  const cloudLoaded = useRef(false)
   useEffect(() => {
-    const lsKey = `gf.report.${id}.last`
-    try {
-      const raw = localStorage.getItem(lsKey)
-      if (raw) {
-        const saved = JSON.parse(raw)
-        setConfig(migrateReportConfig(saved))
-      }
-    } catch { /* ignore */ }
+    let local: unknown
+    try { const raw = localStorage.getItem(`gf.report.${id}.last`); if (raw) local = JSON.parse(raw) } catch { /* ignore */ }
+    if (local) setConfig(migrateReportConfig(local))
+    getDraft<ReportConfig>(id, 'report')
+      .then((cloud) => { if (cloud) setConfig(migrateReportConfig(cloud)) })
+      .catch(() => { /* cloud config optional */ })
+      .finally(() => { cloudLoaded.current = true })
   }, [id])
 
   useEffect(() => {
-    localStorage.setItem(`gf.report.${id}.last`, JSON.stringify(config))
+    try { localStorage.setItem(`gf.report.${id}.last`, JSON.stringify(config)) } catch { /* ignore */ }
+    if (!cloudLoaded.current) return  // don't overwrite cloud before the initial load resolves
+    const t = window.setTimeout(() => { void putDraft(id, 'report', config).catch(() => {}) }, 800)
+    return () => window.clearTimeout(t)
   }, [config, id])
 
   useEffect(() => {
@@ -289,6 +296,9 @@ export default function ResultPage() {
       section.replaceWith(slot)
     })
     report.querySelectorAll('input, select').forEach(el => el.remove())
+    // Strip interactive chart controls (toggle + edit toolbar); the SVG chart
+    // (ECharts SVG renderer, so it survives cloneNode/serialization) stays.
+    report.querySelectorAll('[data-chart-ui]').forEach((el) => el.remove())
     report.querySelectorAll(`.${styles.actions}`).forEach((el) => el.remove())
     const normalizeSrc = (src: string) => {
       const match = src.match(/\/api\/projects\/[^/]+\/figures\/([^?#]+)/)
@@ -365,6 +375,7 @@ export default function ResultPage() {
   if (projectLoading || !project) return <p role="status">{lang === 'zh' ? '正在加载项目…' : 'Loading project…'}</p>
   return (
     <ProjectIdContext.Provider value={id}>
+    <ChartCfgContext.Provider value={{ overrides: config.charts ?? {}, setOverride: (file, o) => setConfig((c) => ({ ...c, charts: { ...c.charts, [file]: o } })) }}>
     <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
       <div className={styles.mobileToc}>
         <label htmlFor="report-section-jump">{lang === 'zh' ? '报告目录' : 'Report contents'}</label>
@@ -990,6 +1001,7 @@ export default function ResultPage() {
         onChange={setConfig}
       />
     </div>
+    </ChartCfgContext.Provider>
     </ProjectIdContext.Provider>
   )
 }
@@ -1103,6 +1115,7 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
 }) {
   const { lang } = useLang()
   const projectId = useContext(ProjectIdContext)
+  const chartCfg = useContext(ChartCfgContext)
   const [open, setOpen] = useState(false)
   const [actualSize, setActualSize] = useState(false)
   const [view, setView] = useState<'png' | 'chart'>('png')
@@ -1114,7 +1127,11 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
     <figure className={`${styles.figure} ${wide ? styles.wideFigure : ''}`} style={{ ['--figure-height' as string]: `${height}px` }}>
       {chart && projectId && <ChartToggle mode={view} setMode={setView} lang={lang} />}
       {chart && projectId && view === 'chart' ? (
-        <InlineChart projectId={projectId} file={chart.csv} kind={chart.kind} height={height} lang={lang} />
+        <InlineChart
+          projectId={projectId} file={chart.csv} kind={chart.kind} height={height} lang={lang}
+          override={chartCfg?.overrides[chart.csv]}
+          onOverrideChange={chartCfg ? (o) => chartCfg.setOverride(chart.csv, o) : undefined}
+        />
       ) : (
       <>
       <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>

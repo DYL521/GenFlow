@@ -5,25 +5,30 @@ import { ResultImage } from '@/components/business/ResultImage'
 import { DataChart } from '@/components/business/DataChart'
 import { getProjectTable } from '@/lib/api'
 import type { ChartSpec, Row } from '@/lib/chart-spec'
-import { CHART_BUILDERS, type ChartKind } from '@/lib/report-charts'
+import { CHART_BUILDERS, type ChartKind, type ChartOverride } from '@/lib/report-charts'
 
 // Interactive core: fetch a figure's backing CSV and render it as an editable
-// ECharts chart. Axis/title edits (and volcano/top-N thresholds) persist per
-// project+file, so a re-open — and a later re-download — keeps them. Used both
-// standalone (ReportChart) and inline inside the report's ReportFigure.
+// ECharts chart. Edits (axis/title labels, volcano/top-N thresholds) are lifted
+// to `onOverrideChange` when provided (report config → travels with download and
+// cloud), else fall back to localStorage. Used inline in ReportFigure and
+// standalone via ReportChart.
 export function InlineChart({
-  projectId, file, kind, height = 360, lang = 'zh',
+  projectId, file, kind, height = 360, lang = 'zh', override, onOverrideChange,
 }: {
   projectId: string
   file: string
   kind: ChartKind
   height?: number
   lang?: 'zh' | 'en'
+  override?: ChartOverride
+  onOverrideChange?: (o: ChartOverride) => void
 }) {
+  const controlled = !!onOverrideChange
   const storageKey = `gf.chart.${projectId}.${file}`
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState('')
   const [spec, setSpec] = useState<ChartSpec>(() => {
+    if (override) return CHART_BUILDERS[kind](override)
     try {
       const raw = localStorage.getItem(storageKey)
       if (raw) return CHART_BUILDERS[kind](JSON.parse(raw))
@@ -49,20 +54,25 @@ export function InlineChart({
     return () => { alive = false }
   }, [projectId, file, lang])
 
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify({ labels: spec.labels, options: spec.options })) }
-    catch { /* storage unavailable */ }
-  }, [spec, storageKey])
-
-  const setLabel = (k: 'title' | 'xTitle' | 'yTitle', v: string) =>
-    setSpec((s) => ({ ...s, labels: { ...s.labels, [k]: v } }))
-  const reset = () => { try { localStorage.removeItem(storageKey) } catch { /* ignore */ }; setSpec(CHART_BUILDERS[kind]()) }
+  // Persist edits: to the report config (controlled) or localStorage (fallback).
+  const persist = (s: ChartSpec) => {
+    const o: ChartOverride = { labels: s.labels, options: s.options }
+    if (controlled) onOverrideChange!(o)
+    else { try { localStorage.setItem(storageKey, JSON.stringify(o)) } catch { /* ignore */ } }
+  }
+  const update = (fn: (s: ChartSpec) => ChartSpec) => setSpec((s) => { const n = fn(s); persist(n); return n })
+  const setLabel = (k: 'title' | 'xTitle' | 'yTitle', v: string) => update((s) => ({ ...s, labels: { ...s.labels, [k]: v } }))
+  const reset = () => {
+    if (controlled) onOverrideChange!({})
+    else { try { localStorage.removeItem(storageKey) } catch { /* ignore */ } }
+    setSpec(CHART_BUILDERS[kind]())
+  }
 
   if (error) return <p role="alert" style={{ fontSize: 13 }}>{error}</p>
   if (!rows) return <p role="status" style={{ fontSize: 13, color: 'var(--ink-dim)' }}>{lang === 'zh' ? '加载数据…' : 'Loading data…'}</p>
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
+      <div data-chart-ui style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
         <LabelInput label={lang === 'zh' ? '标题' : 'Title'} value={spec.labels.title ?? ''} onChange={(v) => setLabel('title', v)} />
         <LabelInput label={lang === 'zh' ? 'X 轴' : 'X axis'} value={spec.labels.xTitle ?? ''} onChange={(v) => setLabel('xTitle', v)} />
         <LabelInput label={lang === 'zh' ? 'Y 轴' : 'Y axis'} value={spec.labels.yTitle ?? ''} onChange={(v) => setLabel('yTitle', v)} />
@@ -70,14 +80,14 @@ export function InlineChart({
           <label style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
             |log2FC| ≥ {spec.options?.lfc}
             <input type="range" min={0} max={3} step={0.1} value={spec.options?.lfc ?? 1}
-              onChange={(e) => setSpec((s) => ({ ...s, options: { ...s.options, lfc: parseFloat(e.target.value) } }))} />
+              onChange={(e) => update((s) => ({ ...s, options: { ...s.options, lfc: parseFloat(e.target.value) } }))} />
           </label>
         )}
         {spec.type === 'barh' && (
           <label style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
             Top {spec.options?.topN}
             <input type="range" min={5} max={30} step={1} value={spec.options?.topN ?? 15}
-              onChange={(e) => setSpec((s) => ({ ...s, options: { ...s.options, topN: parseInt(e.target.value, 10) } }))} />
+              onChange={(e) => update((s) => ({ ...s, options: { ...s.options, topN: parseInt(e.target.value, 10) } }))} />
           </label>
         )}
         <button type="button" onClick={reset} style={resetBtnStyle} title={lang === 'zh' ? '恢复默认' : 'Reset'}>
@@ -111,7 +121,7 @@ export function ReportChart({
 
 export function ChartToggle({ mode, setMode, lang = 'zh' }: { mode: 'png' | 'chart'; setMode: (m: 'png' | 'chart') => void; lang?: 'zh' | 'en' }) {
   return (
-    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
+    <div data-chart-ui style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
       <ToggleBtn active={mode === 'png'} onClick={() => setMode('png')} icon={<ImageIcon size={13} />} label={lang === 'zh' ? '原图' : 'Figure'} />
       <ToggleBtn active={mode === 'chart'} onClick={() => setMode('chart')} icon={<BarChart3 size={13} />} label={lang === 'zh' ? '交互图' : 'Interactive'} />
     </div>

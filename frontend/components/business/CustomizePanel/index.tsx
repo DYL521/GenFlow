@@ -16,6 +16,8 @@ export type AccentName = 'jade' | 'magenta' | 'coral' | 'amber' | 'indigo'
 export type FigureScale = 'normal' | 'large' | 'xlarge'
 export type CaptionMode = 'full' | 'compact' | 'hidden'
 
+import type { ChartOverride } from '@/lib/report-charts'
+
 export interface ReportConfig {
   reportTitle: string
   reportSubtitle: string
@@ -37,6 +39,9 @@ export interface ReportConfig {
     ec: boolean
     macrophage: boolean
   }
+  // Per-chart customization (axis/title labels + thresholds), keyed by the
+  // figure's backing CSV filename. Travels with the report (download + cloud).
+  charts: Record<string, ChartOverride>
 }
 
 interface SavedVersion {
@@ -61,6 +66,7 @@ export const DEFAULT_REPORT_CONFIG: ReportConfig = {
   sections: Object.fromEntries(REPORT_STEPS.map((s) => [s.id, true])),
   subtypes: { ec: true, lsec: true, macrophage: true },
   enrichment: { go: true, kegg: true, gsea: true, ec: true, macrophage: true },
+  charts: {},
 }
 
 /** Migrate legacy section-based configs to the current visible-step shape. */
@@ -118,6 +124,7 @@ export function migrateReportConfig(raw: unknown): ReportConfig {
       sections,
       subtypes: { ...base.subtypes, ...(incoming.subtypes ?? {}), ...nextSubtypes },
       enrichment: { ...base.enrichment, ...(incoming.enrichment ?? {}) },
+      charts: { ...base.charts, ...(incoming.charts ?? {}) },
     }
   }
 
@@ -127,6 +134,7 @@ export function migrateReportConfig(raw: unknown): ReportConfig {
     sections,
     subtypes: { ...base.subtypes, ...(incoming.subtypes ?? {}) },
     enrichment: { ...base.enrichment, ...(incoming.enrichment ?? {}) },
+    charts: { ...base.charts, ...(incoming.charts ?? {}) },
   }
 }
 

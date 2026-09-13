@@ -249,7 +249,7 @@ async def delete_project(
 
 # ── Per-page UI drafts (cross-device continuation of unsaved work) ─────────────
 
-_DRAFT_KEYS = {"annotation", "markers"}
+_DRAFT_KEYS = {"annotation", "markers", "report"}
 _MAX_DRAFT_BYTES = 512 * 1024
 
 
