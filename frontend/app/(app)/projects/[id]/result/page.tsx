@@ -15,14 +15,14 @@ import { REPORT_STEPS } from '@/lib/mock/results'
 import { PIPELINE, formatValue } from '@/lib/mock/pipeline'
 import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
-import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
+import { chartForFigure, DEFAULT_PALETTE, type ChartOverride } from '@/lib/report-charts'
 // Provides the project id to ReportFigure (deeply nested) without threading it
 // through every call site, so figures can fetch their backing CSV for the
 // interactive chart view.
 const ProjectIdContext = createContext<string>('')
 // Per-figure chart overrides live on the report config, so edits travel with
 // the download and persist to the cloud alongside the rest of report settings.
-const ChartCfgContext = createContext<{ overrides: Record<string, ChartOverride>; setOverride: (file: string, o: ChartOverride) => void } | null>(null)
+const ChartCfgContext = createContext<{ overrides: Record<string, ChartOverride>; setOverride: (file: string, o: ChartOverride) => void; palette: string[] } | null>(null)
 
 // Summary fields remain unavailable until returned by the pipeline.
 type RealSummary = {
@@ -375,7 +375,7 @@ export default function ResultPage() {
   if (projectLoading || !project) return <p role="status">{lang === 'zh' ? '正在加载项目…' : 'Loading project…'}</p>
   return (
     <ProjectIdContext.Provider value={id}>
-    <ChartCfgContext.Provider value={{ overrides: config.charts ?? {}, setOverride: (file, o) => setConfig((c) => ({ ...c, charts: { ...c.charts, [file]: o } })) }}>
+    <ChartCfgContext.Provider value={{ overrides: config.charts ?? {}, setOverride: (file, o) => setConfig((c) => ({ ...c, charts: { ...c.charts, [file]: o } })), palette: config.chartPalette ?? DEFAULT_PALETTE }}>
     <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
       <div className={styles.mobileToc}>
         <label htmlFor="report-section-jump">{lang === 'zh' ? '报告目录' : 'Report contents'}</label>
@@ -1131,6 +1131,7 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
           projectId={projectId} file={chart.csv} kind={chart.kind} height={height} lang={lang}
           override={chartCfg?.overrides[chart.csv]}
           onOverrideChange={chartCfg ? (o) => chartCfg.setOverride(chart.csv, o) : undefined}
+          palette={chartCfg?.palette}
         />
       ) : (
       <>

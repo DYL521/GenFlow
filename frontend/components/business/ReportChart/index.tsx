@@ -13,7 +13,7 @@ import { CHART_BUILDERS, type ChartKind, type ChartOverride } from '@/lib/report
 // cloud), else fall back to localStorage. Used inline in ReportFigure and
 // standalone via ReportChart.
 export function InlineChart({
-  projectId, file, kind, height = 360, lang = 'zh', override, onOverrideChange,
+  projectId, file, kind, height = 360, lang = 'zh', override, onOverrideChange, palette,
 }: {
   projectId: string
   file: string
@@ -22,6 +22,7 @@ export function InlineChart({
   lang?: 'zh' | 'en'
   override?: ChartOverride
   onOverrideChange?: (o: ChartOverride) => void
+  palette?: string[]
 }) {
   const controlled = !!onOverrideChange
   const storageKey = `gf.chart.${projectId}.${file}`
@@ -62,6 +63,9 @@ export function InlineChart({
   }
   const update = (fn: (s: ChartSpec) => ChartSpec) => setSpec((s) => { const n = fn(s); persist(n); return n })
   const setLabel = (k: 'title' | 'xTitle' | 'yTitle', v: string) => update((s) => ({ ...s, labels: { ...s.labels, [k]: v } }))
+  const setColor = (k: 'color' | 'upColor' | 'downColor', v: string) => update((s) => ({ ...s, options: { ...s.options, [k]: v } }))
+  // Inject the global palette (per-chart color overrides in spec.options win).
+  const renderSpec: ChartSpec = { ...spec, options: { ...spec.options, palette } }
   const reset = () => {
     if (controlled) onOverrideChange!({})
     else { try { localStorage.removeItem(storageKey) } catch { /* ignore */ } }
@@ -90,11 +94,19 @@ export function InlineChart({
               onChange={(e) => update((s) => ({ ...s, options: { ...s.options, topN: parseInt(e.target.value, 10) } }))} />
           </label>
         )}
+        {spec.type === 'volcano' ? (
+          <>
+            <ColorInput label={lang === 'zh' ? '上调' : 'Up'} value={spec.options?.upColor ?? palette?.[0] ?? '#d62728'} onChange={(v) => setColor('upColor', v)} />
+            <ColorInput label={lang === 'zh' ? '下调' : 'Down'} value={spec.options?.downColor ?? palette?.[1] ?? '#1f77b4'} onChange={(v) => setColor('downColor', v)} />
+          </>
+        ) : spec.type !== 'barGrouped' && (
+          <ColorInput label={lang === 'zh' ? '颜色' : 'Color'} value={spec.options?.color ?? palette?.[0] ?? '#4c78a8'} onChange={(v) => setColor('color', v)} />
+        )}
         <button type="button" onClick={reset} style={resetBtnStyle} title={lang === 'zh' ? '恢复默认' : 'Reset'}>
           <RotateCcw size={12} /> {lang === 'zh' ? '重置' : 'Reset'}
         </button>
       </div>
-      <DataChart spec={spec} rows={rows} height={height} />
+      <DataChart spec={renderSpec} rows={rows} height={height} />
     </>
   )
 }
@@ -141,6 +153,16 @@ function ToggleBtn({ active, onClick, icon, label }: { active: boolean; onClick:
       borderRadius: 'var(--r-pill)', cursor: 'pointer', border: '1px solid var(--hairline)',
       background: active ? 'var(--ink)' : 'var(--surface)', color: active ? 'var(--bg)' : 'var(--ink-mid)',
     }}>{icon}{label}</button>
+  )
+}
+
+function ColorInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label style={{ fontSize: 11, color: 'var(--ink-dim)', display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center' }}>
+      {label}
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)}
+        style={{ width: 32, height: 26, padding: 0, border: '1px solid var(--hairline)', borderRadius: 6, background: 'none', cursor: 'pointer' }} />
+    </label>
   )
 }
 

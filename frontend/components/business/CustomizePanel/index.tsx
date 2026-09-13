@@ -16,7 +16,7 @@ export type AccentName = 'jade' | 'magenta' | 'coral' | 'amber' | 'indigo'
 export type FigureScale = 'normal' | 'large' | 'xlarge'
 export type CaptionMode = 'full' | 'compact' | 'hidden'
 
-import type { ChartOverride } from '@/lib/report-charts'
+import { type ChartOverride, CHART_PALETTES, DEFAULT_PALETTE } from '@/lib/report-charts'
 
 export interface ReportConfig {
   reportTitle: string
@@ -42,6 +42,8 @@ export interface ReportConfig {
   // Per-chart customization (axis/title labels + thresholds), keyed by the
   // figure's backing CSV filename. Travels with the report (download + cloud).
   charts: Record<string, ChartOverride>
+  // Global categorical palette for interactive charts.
+  chartPalette: string[]
 }
 
 interface SavedVersion {
@@ -67,6 +69,7 @@ export const DEFAULT_REPORT_CONFIG: ReportConfig = {
   subtypes: { ec: true, lsec: true, macrophage: true },
   enrichment: { go: true, kegg: true, gsea: true, ec: true, macrophage: true },
   charts: {},
+  chartPalette: DEFAULT_PALETTE,
 }
 
 /** Migrate legacy section-based configs to the current visible-step shape. */
@@ -258,6 +261,28 @@ export function CustomizePanel({ open, onClose, projectId, config, onChange }: P
               {config.accent === a.id && <Check size={14} color="#fff" />}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Chart palette (global, for interactive charts) */}
+      <div className={styles.section}>
+        <p className={styles.label}>{lang === 'zh' ? '图表配色' : 'Chart palette'}</p>
+        <p className={styles.hint}>{lang === 'zh' ? '交互图的全局分类配色；单张图可在报告里再调。' : 'Global palette for interactive charts; each chart can be tweaked in the report.'}</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {CHART_PALETTES.map((p) => {
+            const active = (config.chartPalette ?? DEFAULT_PALETTE).join(',') === p.colors.join(',')
+            return (
+              <button key={p.id} type="button" onClick={() => onChange({ ...config, chartPalette: p.colors })}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8, cursor: 'pointer',
+                  border: `1px solid ${active ? 'var(--ink)' : 'var(--hairline)'}`, background: 'var(--surface)' }}>
+                <span style={{ display: 'flex', borderRadius: 4, overflow: 'hidden' }}>
+                  {p.colors.slice(0, 6).map((c) => <span key={c} style={{ width: 16, height: 16, background: c }} />)}
+                </span>
+                <span style={{ fontSize: 12, color: 'var(--ink-mid)' }}>{p.name[lang]}</span>
+                {active && <Check size={13} style={{ marginLeft: 'auto' }} />}
+              </button>
+            )
+          })}
         </div>
       </div>
 

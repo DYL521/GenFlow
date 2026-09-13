@@ -262,3 +262,19 @@ test('chart registry: enrichment/proportion/scree specs build sane ECharts optio
   assert.equal(sOpt.series[0].type, 'line')
   assert.equal(sOpt.series[0].data.join(','), '20,5')
 })
+
+test('chart palette drives grouped colors and per-chart color overrides win', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { proportionSpec, volcanoSpec } = load('lib/report-charts.ts')
+  const pal = ['#111111', '#222222', '#333333']
+  // Grouped bar: the top-level ECharts color cycle = the global palette.
+  const p = specToEChartsOption({ ...proportionSpec(), options: { palette: pal } },
+    [{ group: 'a', cell_type: 'X', pct: 1 }, { group: 'b', cell_type: 'X', pct: 2 }])
+  assert.equal(p.color.join(','), pal.join(','))
+  // Volcano: up/down fall back to the palette, but a per-chart override wins.
+  const v = specToEChartsOption({ ...volcanoSpec(), options: { lfc: 1, p: 0.05, palette: pal, upColor: '#ff0000' } },
+    [{ avg_log2FC: 2, p_val_adj: 0.001 }, { avg_log2FC: -2, p_val_adj: 0.001 }])
+  assert.equal(v.series.find(s => s.name === 'Up').itemStyle.color, '#ff0000')
+  assert.equal(v.series.find(s => s.name === 'Down').itemStyle.color, pal[1])
+})

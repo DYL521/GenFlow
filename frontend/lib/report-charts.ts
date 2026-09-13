@@ -61,6 +61,15 @@ export type ChartKind = 'volcano' | 'enrich' | 'gsea' | 'proportion' | 'scree'
 // persists with the rest of the report settings.
 export type ChartOverride = { labels?: ChartSpec['labels']; options?: ChartSpec['options'] }
 
+// Global categorical palettes selectable for the whole report.
+export const CHART_PALETTES: { id: string; name: { zh: string; en: string }; colors: string[] }[] = [
+  { id: 'classic', name: { zh: '经典', en: 'Classic' }, colors: ['#4c78a8', '#f58518', '#54a24b', '#e45756', '#72b7b2', '#ff9da6', '#9d755d', '#bab0ac'] },
+  { id: 'colorblind', name: { zh: '色盲友好', en: 'Colorblind-safe' }, colors: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#CC79A7', '#56B4E9', '#F0E442', '#999999'] },
+  { id: 'npg', name: { zh: '科研 (NPG)', en: 'Science (NPG)' }, colors: ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000'] },
+  { id: 'pastel', name: { zh: '柔和', en: 'Pastel' }, colors: ['#a1c9f4', '#ffb482', '#8de5a1', '#ff9f9b', '#d0bbff', '#debb9b', '#fab0e4', '#cfcfcf'] },
+]
+export const DEFAULT_PALETTE = CHART_PALETTES[0].colors
+
 export const CHART_BUILDERS: Record<ChartKind, (over?: Partial<ChartSpec>) => ChartSpec> = {
   volcano: volcanoSpec,
   enrich: enrichBarSpec,
