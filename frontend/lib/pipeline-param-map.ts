@@ -1,7 +1,7 @@
-import type { ParamValues } from './mock/pipeline'
-import { buildDefaults, PIPELINE } from './mock/pipeline'
+import type { ParamValues } from './pipeline-steps'
+import { buildDefaults, PIPELINE } from './pipeline-steps'
 
-// The redesigned frontend pipeline schema (lib/mock/pipeline.ts) is richer than
+// The redesigned frontend pipeline schema (lib/pipeline-steps.ts) is richer than
 // the backend's STEP_DEFAULT_PARAMS (backend/models/project.py). This maps the
 // frontend param keys that have an exact backend equivalent (same semantics +
 // type) onto the backend's step_params keys, keyed by step number.

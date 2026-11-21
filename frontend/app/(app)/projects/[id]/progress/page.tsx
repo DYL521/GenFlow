@@ -16,10 +16,10 @@ import { useProgress, type StepEvent } from '@/lib/useProgress'
 import { api, assetUrl, getProject, runStep, runProject, cancelRun, updateStepParams, apiErrorMessage, type Project } from '@/lib/api'
 import {
   PIPELINE, PHASES, VISIBLE_STEPS, backendToVisible, visibleStepProgress,
-} from '@/lib/mock/pipeline'
+} from '@/lib/pipeline-steps'
 import { fromBackendStepParams, toBackendStepParams } from '@/lib/pipeline-param-map'
 import { StepCard } from '@/components/business/StepCard'
-import { REPORT_STEPS } from '@/lib/mock/results'
+import { REPORT_STEPS } from '@/lib/report-sections'
 import { toastBus } from '@/lib/toast-bus'
 import { terminalNotice } from '@/lib/run-notify'
 import styles from './styles.module.css'

@@ -14,4 +14,6 @@ data:
   OSS_BUCKET: {{ .Values.oss.bucket | quote }}
   OSS_ENDPOINT: {{ .Values.oss.endpoint | quote }}
   OSS_REGION: {{ .Values.oss.region | quote }}
-  CORS_ORIGINS: "https://{{ .Values.global.domain }}"
+  CORS_ORIGINS: "{{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.global.domain }}"
+  ALLOW_REGISTRATION: {{ .Values.auth.allowRegistration | quote }}
+  SMS_MOCK: {{ .Values.auth.smsMock | quote }}

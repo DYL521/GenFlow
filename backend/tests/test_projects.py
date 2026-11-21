@@ -161,3 +161,62 @@ async def test_update_grouping(client):
     }, headers=headers)
     assert r.status_code == 200
     assert r.json()["grouping"]["control_group"] == "Normal"
+
+
+# ── Tissue presets ────────────────────────────────────────────────────────────
+
+def _step_params(project: dict, step: int) -> dict:
+    return next(c for c in project["step_cache"] if c["step"] == step)["params"]
+
+
+@pytest.mark.asyncio
+async def test_default_preset_is_liver(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    data = (await client.post("/api/projects", json={"name": "Liver"}, headers=headers)).json()
+    assert data["tissue_preset"] == "liver"
+    assert all(_step_params(data, n)["enabled"] is True for n in (9, 10, 11))
+    assert _step_params(data, 8)["deg_cell_types"] == ["EC", "Macrophage"]
+
+
+@pytest.mark.asyncio
+async def test_pbmc_preset_disables_liver_subtypes(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    data = (await client.post("/api/projects", json={"name": "Blood", "tissue_preset": "pbmc"},
+                              headers=headers)).json()
+    assert data["tissue_preset"] == "pbmc"
+    assert all(_step_params(data, n)["enabled"] is False for n in (9, 10, 11))
+    assert "CD14_Monocyte" in _step_params(data, 8)["deg_cell_types"]
+
+    markers = (await client.get(f"/api/projects/{data['id']}/annotation/markers", headers=headers)).json()
+    assert "CD14_Monocyte" in markers["markers"] and "Hepatocyte" not in markers["markers"]
+    assert markers["default"] == markers["markers"]
+
+
+@pytest.mark.asyncio
+async def test_user_override_beats_preset(client):
+    token = await _register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    pid = (await client.post("/api/projects", json={"name": "G", "tissue_preset": "generic"},
+                             headers=headers)).json()["id"]
+    r = await client.patch(f"/api/projects/{pid}/steps/9/params", json={"params": {"enabled": True}},
+                           headers=headers)
+    assert r.status_code == 200
+    data = (await client.get(f"/api/projects/{pid}", headers=headers)).json()
+    assert _step_params(data, 9)["enabled"] is True
+    assert _step_params(data, 10)["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_unknown_preset_rejected(client):
+    token = await _register_and_login(client)
+    r = await client.post("/api/projects", json={"name": "X", "tissue_preset": "brain"},
+                          headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_system_config_lists_presets(client):
+    body = (await client.get("/api/admin/config")).json()
+    assert {p["id"] for p in body["tissue_presets"]} == {"liver", "pbmc", "generic"}

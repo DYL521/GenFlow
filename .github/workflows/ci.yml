@@ -17,6 +17,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hygiene:
+    name: No secrets committed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-secrets.sh
+
   backend:
     name: Backend (lint + test)
     runs-on: ubuntu-latest
@@ -88,12 +95,21 @@ jobs:
       - uses: azure/setup-helm@v4
         with: { version: "v3.16.0" }
 
+      # The chart refuses to render without a strong jwtSecret (real installs
+      # pass an untracked secrets file); CI uses a throwaway value.
       - name: Lint chart
-        run: helm lint deploy/helm/genflow
+        run: helm lint deploy/helm/genflow --set secrets.jwtSecret="ci-$(openssl rand -hex 24)"
+
+      - name: Refuses to render without secrets
+        run: |
+          if helm template genflow deploy/helm/genflow >/dev/null 2>&1; then
+            echo "chart rendered without secrets.jwtSecret"; exit 1
+          fi
 
       - name: Render all values files
         run: |
           for f in deploy/helm/genflow/values-*.yaml; do
             echo "==> $f"
-            helm template genflow deploy/helm/genflow -f "$f" > /dev/null
+            helm template genflow deploy/helm/genflow -f "$f" \
+              --set secrets.jwtSecret="ci-$(openssl rand -hex 24)" > /dev/null
           done

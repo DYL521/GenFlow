@@ -51,6 +51,7 @@ jobs:
   # ── Resolve which component + version ─────────────────────────────────────
   resolve:
     name: Resolve release
+    if: vars.ACR_NAMESPACE != ''   # 未配置私有镜像仓库（如 fork）时跳过
     runs-on: ubuntu-latest
     outputs:
       backend:  ${{ steps.r.outputs.backend }}
@@ -177,7 +178,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.worker
+          file: ./docker/worker.Dockerfile
           build-args: |
             R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.5.2
           push: true
@@ -191,7 +192,7 @@ jobs:
   deploy:
     name: Helm upgrade
     needs: [resolve, build-backend, build-frontend, build-worker]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: always() && vars.ACR_NAMESPACE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     environment:
       name: prod

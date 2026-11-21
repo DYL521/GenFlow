@@ -51,7 +51,9 @@
 | 9 | EC 亚群分析 | 内皮细胞细分亚型 |
 | 10 | LSEC 亚群分析 | 肝窦内皮细胞细分 |
 | 11 | 巨噬细胞亚群分析 | Macrophage 细分 |
-| 12 | 报告生成 | Quarto HTML / PDF + Jinja2 模板 |
+| 12 | 报告生成 | Quarto HTML / PDF |
+
+> **组织预设**：新建项目时选择「肝脏 / 外周血 (PBMC) / 通用组织」。预设决定第 6 步的默认 marker 库、第 8 步分析的细胞类型，以及是否运行肝脏专属的第 9–11 步；所有设置均可在各步骤中单独调整，marker 库也可按项目自定义。
 
 ## 快速开始（Docker Compose）
 
@@ -59,43 +61,88 @@
 # 1. 克隆仓库
 git clone <repo-url> && cd genflow
 
-# 2. 配置环境变量（可选，默认本地存储）
-cp backend/.env.example backend/.env  # 按需编辑
+# 2. 配置环境变量（必需）。JWT_SECRET / UPLOAD_SIGNATURE_KEY 须为 ≥32 字符随机串，否则后端拒绝启动
+cp backend/.env.example backend/.env
+python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
-# 3. 启动全栈服务
-docker-compose up -d
+# 3. 构建 R 分析基础镜像（R + Seurat / CellChat / Quarto，首次构建耗时较长）
+docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+#    （若已发布预构建镜像，可跳过本步：export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2）
 
-# 4. 访问
+# 4. 启动全栈服务
+docker compose up -d --build
+
+# 5. 访问
 # 前端: http://localhost
-# Prefect UI: http://localhost:4200
+# Prefect UI: http://localhost:4200（仅本机可访问，无认证）
 ```
+
+> 端口 80 已被占用时：`GENFLOW_HTTP_PORT=8080 docker compose up -d`（下文脚本相应加 `--api http://localhost:8080`）。
+
+### 用示例数据跑通一次（下载约 3 分钟，分析约 3–10 分钟）
+
+示例数据取自公开数据集 [GSE136103](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE136103)（Ramachandran et al., *Nature* 2019，人肝硬化 scRNA-seq）：healthy1 与 cirrhotic1 的 CD45⁺ / CD45⁻ 组分共 4 个样本，每个样本随机下采样至 1,000 个细胞（固定种子，可复现）。
+
+```bash
+# 下载并下采样（仅依赖 Python 标准库，约 32 MB）→ demo-data/GSE136103-mini/
+python3 scripts/fetch_demo_data.py
+
+# 方式 A：网页上传 —— 在「新建项目」页选中该目录下全部 12 个文件，
+#         healthy* / cirrhotic* 会自动归入对照组 / 疾病组。
+
+# 方式 B：一条命令创建项目并启动流水线（--register 会在账号不存在时自动注册）
+python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-password' --register
+```
+
+流水线在第 6 步（细胞注释）后会**有意暂停**，等待人工审核注释结果；脚本会打印审核页链接。加 `--auto-confirm` 可直接接受自动注释并一路跑到报告。
+
+> 未配置阿里云短信时，短信验证码为 Mock 模式，验证码打印在 backend 日志中（`docker compose logs backend`）。
+> Mongo / Redis 不映射宿主机端口，Prefect UI 仅绑定 `127.0.0.1`（均无认证），请勿暴露到公网。
 
 ## Kubernetes 部署
 
+本地集群（OrbStack / Docker Desktop / kind / minikube）一条命令：
+
 ```bash
-kubectl apply -f k8s/00-namespace.yaml
-kubectl apply -f k8s/01-secrets.yaml -n genflow   # 先编辑密钥
-kubectl apply -f k8s/02-configmap.yaml -n genflow
-kubectl apply -f k8s/infra/ -n genflow
-kubectl apply -f k8s/backend/ -n genflow
-kubectl apply -f k8s/frontend/ -n genflow
-kubectl apply -f k8s/ingress/ -n genflow
+deploy/scripts/k8s-local.sh up        # 构建镜像 → 生成密钥（git 忽略）→ helm 部署
+deploy/scripts/k8s-local.sh status    # 查看 Pod / Service / 分析 Job
+deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同数据删除）
 ```
 
-详见 [k8s/README.md](k8s/README.md)。
+默认使用 `orbstack` 上下文（`KUBE_CONTEXT=...` 可改），脚本拒绝指向非本地 API Server 的上下文。部署完成后访问 http://localhost:8090 。
+首次需先构建 R 基础镜像：`BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up`。
+
+生产集群见 [deploy/README.md](deploy/README.md) 与 [运维手册](deploy/sop/README.md)。
 
 ## 项目结构
 
 ```
 .
-├── backend/           # FastAPI 服务（认证、项目管理、上传、WebSocket）
-├── frontend/          # Next.js 14 前端（App Router）
-├── r_scripts/         # 12 步 R 分析脚本 + utils
-├── quarto_report/     # Quarto 报告模板与渲染配置
-├── report_template/   # Jinja2 HTML 报告构建器
-├── k8s/               # Kubernetes 部署清单
-├── ui/                # 静态 HTML 原型页面（备用）
-└── docs/              # 设计文档与交接材料
+├── backend/                 # FastAPI 服务：认证、项目、上传、WebSocket
+│   ├── api/ models/ schemas/ services/
+│   ├── flows/               # Prefect 流程：编排 12 步 R 流水线
+│   ├── scripts/             # 运维脚本（create_user.py 创建账号）
+│   └── tests/
+├── frontend/                # Next.js 14 前端（App Router）
+│   ├── app/                 # 页面路由
+│   ├── components/          # primitives / business / nav / brand
+│   └── lib/                 # API 客户端、流水线步骤定义、i18n、工具函数
+├── pipeline/                # 分析代码（运行在 worker 镜像内）
+│   ├── r_scripts/           # 12 步 R 分析脚本 + utils/
+│   └── quarto_report/       # Quarto 报告模板与 render.py
+├── docker/                  # 镜像与容器配置
+│   ├── r-base.Dockerfile    # R + Seurat / CellChat / Quarto 基础镜像
+│   ├── worker.Dockerfile    # 分析 worker（Python + R 流水线）
+│   ├── worker-entrypoint.sh
+│   └── nginx.conf           # docker compose 的反向代理
+├── deploy/
+│   ├── helm/genflow/        # Helm Chart（values-local / -test / -prod）
+│   ├── scripts/k8s-local.sh # 本地 K8s 一键部署（OrbStack / Docker Desktop / kind / minikube）
+│   └── sop/                 # 生产运维手册
+├── scripts/                 # 开发工具：示例数据下载、一键创建示例项目
+├── docs/                    # 设计文档
+├── docker-compose.yml       # 单机全栈
+└── docker-compose.local.yml # 本机端口冲突时的覆盖配置（可选）
 ```
 
 ## 环境要求
@@ -108,8 +155,10 @@ kubectl apply -f k8s/ingress/ -n genflow
 ## 相关文档
 
 - [项目创建流程设计](docs/project-creation-flow.md)
-- [K8s 部署指南](k8s/README.md)
-- [流式日志与运行控制](docs/handoff/streaming-logs-and-controls.md)
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。Worker 镜像中包含的第三方 R 包（如 Seurat、CellChat 等）遵循其各自的许可证。
 
 ---
 

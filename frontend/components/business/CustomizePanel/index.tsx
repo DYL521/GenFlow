@@ -6,7 +6,7 @@ import { Button } from '@/components/primitives/Button'
 import { Input } from '@/components/primitives/Input'
 import { Modal } from '@/components/primitives/Modal'
 import { useLang, useT } from '@/lib/i18n'
-import { REPORT_STEPS, LEGACY_SECTION_MAP } from '@/lib/mock/results'
+import { REPORT_STEPS, LEGACY_SECTION_MAP } from '@/lib/report-sections'
 import styles from './styles.module.css'
 
 export type ReportTheme = 'inherit' | 'light' | 'dark' | 'paper'

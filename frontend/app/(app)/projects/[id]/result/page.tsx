@@ -11,8 +11,8 @@ import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type Report
 import { useLang, useT } from '@/lib/i18n'
 import { api, apiErrorMessage, assetUrl, getProject, getProjectAssets, getProjectTable, getDraft, putDraft, type Project, type ProjectAssets, type ProjectTable } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
-import { REPORT_STEPS } from '@/lib/mock/results'
-import { PIPELINE, formatValue } from '@/lib/mock/pipeline'
+import { REPORT_STEPS } from '@/lib/report-sections'
+import { PIPELINE, formatValue } from '@/lib/pipeline-steps'
 import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
 import { chartForFigure, DEFAULT_PALETTE, type ChartOverride } from '@/lib/report-charts'
@@ -248,14 +248,15 @@ export default function ResultPage() {
   const tableNames = assets?.tables ?? []
   const pickFigures = (pattern: RegExp) => figureNames.filter((name) => pattern.test(name))
   const pickTables = (pattern: RegExp) => tableNames.filter((name) => pattern.test(name))
-  const volcanoFigures = pickFigures(/^08_volcano_(EC|Macrophage)(?:_|\.png)/)
-  const degTables = pickTables(/^08_deg_(EC|Macrophage)(?:_|\.csv)/)
-  const goFigures = pickFigures(/^08_go_(EC|Macrophage)(?:_|\.png)/)
-  const goTables = pickTables(/^08_go_(EC|Macrophage)(?:_|\.csv)/)
-  const keggFigures = pickFigures(/^08_kegg_(EC|Macrophage)(?:_|\.png)/)
-  const keggTables = pickTables(/^08_kegg_(EC|Macrophage)(?:_|\.csv)/)
-  const gseaFigures = pickFigures(/^08_gsea_go_(EC|Macrophage)(?:_|\.png)/)
-  const gseaTables = pickTables(/^08_gsea_go_(EC|Macrophage)(?:_|\.csv)/)
+  // Any step-8 cell type (set by the tissue preset), not just EC / Macrophage.
+  const volcanoFigures = pickFigures(/^08_volcano_[^.]+\.png$/)
+  const degTables = pickTables(/^08_deg_[^.]+\.csv$/)
+  const goFigures = pickFigures(/^08_go_[^.]+\.png$/)
+  const goTables = pickTables(/^08_go_[^.]+\.csv$/)
+  const keggFigures = pickFigures(/^08_kegg_[^.]+\.png$/)
+  const keggTables = pickTables(/^08_kegg_[^.]+\.csv$/)
+  const gseaFigures = pickFigures(/^08_gsea_go_[^.]+\.png$/)
+  const gseaTables = pickTables(/^08_gsea_go_[^.]+\.csv$/)
   const enrichmentTables = [...goTables, ...keggTables, ...gseaTables]
   const primaryCellchatComparison = project?.grouping?.disease_group && project?.grouping?.control_group
     ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`

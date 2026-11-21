@@ -194,7 +194,7 @@ workflow `deploy-test.yml` **自动检测改动路径**：
 |---|---|
 | `backend/` （不含 flows/models/config） | backend |
 | `frontend/` | frontend |
-| `Dockerfile.worker` / `backend/flows/` / `backend/models/` / `backend/config.py` / `r_scripts/` / `report_template/` | worker |
+| `docker/worker.Dockerfile` / `backend/flows/` / `backend/models/` / `backend/config.py` / `pipeline/` | worker |
 
 ```bash
 # 改了 frontend 文案，正常 commit + push
@@ -237,13 +237,13 @@ git push origin release-v1.0.0
 
 `r-base` 镜像 5GB，重 build 慢，**只在改 R 依赖时手动跑**：
 - Actions → `Build r-base image` → Run，输入新 tag（如 `4.5.3`）
-- 改 `Dockerfile.worker` 的 `ARG R_BASE_IMAGE` 默认值 + workflows 里的 R_BASE_IMAGE
+- 改 `docker/worker.Dockerfile` 的 `ARG R_BASE_IMAGE` 默认值 + workflows 里的 R_BASE_IMAGE
 - 提 PR → merge → worker 走自动 build 用新 r-base
 
 ### 改了 R 依赖（rare）
-- 改 `Dockerfile.r-base`，提 PR 合到 main
+- 改 `docker/r-base.Dockerfile`，提 PR 合到 main
 - 手动跑 `Build r-base image` workflow，输入新 tag（如 `4.5.3`）
-- 在 `Dockerfile.worker` 改 `ARG R_BASE_IMAGE` 默认值
+- 在 `docker/worker.Dockerfile` 改 `ARG R_BASE_IMAGE` 默认值
 - 在 `.github/workflows/deploy-{test,prod}.yml` 的 build-args 改 r-base tag
 - 提 PR → merge → 后续自动部署用新 r-base
 
@@ -282,7 +282,7 @@ TAG=v0.1.2-hotfix
 REG=registry.cn-hangzhou.aliyuncs.com/genflow
 for img in backend frontend worker; do
   if [ $img = worker ]; then
-    docker build -f Dockerfile.worker \
+    docker build -f docker/worker.Dockerfile \
       --build-arg R_BASE_IMAGE=$REG/r-base:4.5.2 \
       -t $REG/$img:$TAG .
   else

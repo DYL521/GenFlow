@@ -10,9 +10,11 @@ import { RunPreviewRail } from '@/components/business/RunPreviewRail'
 import { StepCard } from '@/components/business/StepCard'
 import { useLang, useT } from '@/lib/i18n'
 import { toastBus } from '@/lib/toast-bus'
-import { PIPELINE, buildDefaults, diffCount, totalEta, type ParamValues } from '@/lib/mock/pipeline'
-import { guessGroup, type DraftSample, type GroupKind } from '@/lib/mock/samples'
+import { PIPELINE, buildDefaults, diffCount, totalEta, type ParamValues } from '@/lib/pipeline-steps'
+import { guessGroup, type DraftSample, type GroupKind } from '@/lib/samples'
 import { createProject, getProject, updateGrouping, updateStepParams, apiErrorMessage } from '@/lib/api'
+import { applyTissuePreset, useTissuePresets } from '@/lib/tissue-presets'
+import { Select } from '@/components/primitives/Select'
 import { groupFiles, isCompleteSample, uploadSample, withConcurrency } from '@/lib/upload'
 import { loadDraft, saveDraft as storeDraft, type ProjectDraft } from '@/lib/project-draft'
 import { fromBackendStepParams } from '@/lib/pipeline-param-map'
@@ -38,6 +40,8 @@ export default function NewProjectPage() {
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [tissuePreset, setTissuePreset] = useState('liver')
+  const tissuePresets = useTissuePresets()
   const [samples, setSamples] = useState<DraftSample[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -58,6 +62,7 @@ export default function NewProjectPage() {
     const restore = (d: ProjectDraft) => {
       setName(d.name); setDescription(d.description); setSamples(d.samples)
       setProjectId(d.projectId); setParams(d.params); setLearnMode(d.learnMode)
+      setTissuePreset(d.tissuePreset || 'liver')
     }
     const editId = new URLSearchParams(window.location.search).get('project')
     const draft = loadDraft(editId || undefined)
@@ -69,9 +74,9 @@ export default function NewProjectPage() {
         // Seed the cloud-sync baseline from server truth before applying any
         // (possibly ahead) local draft, so local edits get pushed on load.
         syncBaseline.current = serverBaseline(p.grouping?.samples ?? [], p.step_cache)
-        if (draft && draft.projectId === p.id) restore({ ...draft, name: p.name, description: p.description })
+        if (draft && draft.projectId === p.id) restore({ ...draft, name: p.name, description: p.description, tissuePreset: p.tissue_preset })
         else {
-          setName(p.name); setDescription(p.description); setProjectId(p.id)
+          setName(p.name); setDescription(p.description); setProjectId(p.id); setTissuePreset(p.tissue_preset || 'liver')
           setParams(fromBackendStepParams(p.step_cache))
           setSamples((p.grouping?.samples ?? []).map(sample => ({
             id: sample.sample_id, name: sample.name, size: '—', tissue: '', estCells: 0,
@@ -86,10 +91,10 @@ export default function NewProjectPage() {
   useEffect(() => {
     if (!ready) return
     try {
-      storeDraft({ name, description, samples, projectId, params, learnMode })
+      storeDraft({ name, description, samples, projectId, params, learnMode, tissuePreset })
       setSaveState('saved')
     } catch { setSaveState('error') }
-  }, [ready, name, description, samples, projectId, params, learnMode])
+  }, [ready, name, description, samples, projectId, params, learnMode, tissuePreset])
 
   useEffect(() => {
     if (!uploading) return
@@ -152,7 +157,7 @@ export default function NewProjectPage() {
       // A project must exist before we can presign uploads into it.
       let pid = projectId
       if (!pid) {
-        const proj = await createProject(name.trim(), description)
+        const proj = await createProject(name.trim(), description, tissuePreset)
         pid = proj.id
         setProjectId(pid)
         syncBaseline.current = serverBaseline(proj.grouping?.samples ?? [], proj.step_cache)
@@ -220,7 +225,7 @@ export default function NewProjectPage() {
   const canStart = name.trim().length > 0 && allUploaded && !uploading && !!projectId
 
   const persistDraft = () => {
-    try { storeDraft({ name, description, samples, projectId, params, learnMode }); setSaveState('saved'); return true }
+    try { storeDraft({ name, description, samples, projectId, params, learnMode, tissuePreset }); setSaveState('saved'); return true }
     catch { setSaveState('error'); return false }
   }
   const start = () => {
@@ -256,7 +261,7 @@ export default function NewProjectPage() {
             <LearnModeToggle on={learnMode} setOn={setLearnMode} lang={lang} t={t} />
             {projectId && <Button variant="outline" disabled={uploading} onClick={() => {
               if (!persistDraft()) return
-              setName(''); setDescription(''); setSamples([]); setProjectId(null); setParams(buildDefaults()); setUploadError('')
+              setName(''); setDescription(''); setSamples([]); setProjectId(null); setParams(buildDefaults()); setTissuePreset('liver'); setUploadError('')
               syncBaseline.current = null; setCloudSync('')
               window.history.replaceState(null, '', '/new')
             }}>{lang === 'zh' ? '新建另一个分析' : 'Start another analysis'}</Button>}
@@ -301,6 +306,31 @@ export default function NewProjectPage() {
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
             />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 'var(--t-13)', fontWeight: 'var(--w-m)', color: 'var(--ink-mid)' }} id="tissue-preset-label">
+                {lang === 'zh' ? '组织类型' : 'Tissue'}
+              </span>
+              {projectId || uploading ? (
+                <span style={{ fontSize: 'var(--t-14)' }}>
+                  {tissuePresets.find((p) => p.id === tissuePreset)?.label[lang] ?? tissuePreset}
+                </span>
+              ) : (
+                <Select
+                  ariaLabel={lang === 'zh' ? '组织类型' : 'Tissue'}
+                  value={tissuePreset}
+                  options={tissuePresets.map((p) => ({ value: p.id, label: p.label[lang] }))}
+                  onChange={(v) => {
+                    setTissuePreset(v)
+                    setParams((prev) => applyTissuePreset(prev, tissuePresets.find((p) => p.id === v)))
+                  }}
+                />
+              )}
+              <span style={{ fontSize: 'var(--t-12)', color: 'var(--ink-dim)' }}>
+                {lang === 'zh'
+                  ? '决定细胞注释的默认 marker 库，以及是否运行肝脏专属的 EC / LSEC / 巨噬细胞亚群分析（步骤 9–11）。创建后仍可在各步骤中调整。'
+                  : 'Sets the default annotation marker library and whether the liver-specific EC / LSEC / macrophage subtype steps (9–11) run. Each step stays adjustable.'}
+              </span>
+            </div>
           </div>
         </section>
 

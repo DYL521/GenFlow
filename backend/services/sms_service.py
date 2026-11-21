@@ -48,7 +48,9 @@ async def send_otp(phone: str) -> dict:
         await r.setex(cooldown_key, OTP_COOLDOWN, "1")
 
         if not settings.sms_access_key_id:
-            # Mock 模式
+            if not settings.sms_mock:
+                raise RuntimeError("SMS is not configured")
+            # Mock 模式（SMS_MOCK=true，仅限本地开发）
             logger.warning("📱 [SMS MOCK] %s → OTP: %s", phone, code)
             return {"sent": True, "mock_code": code}
 

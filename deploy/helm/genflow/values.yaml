@@ -1,4 +1,4 @@
-# Default values — overlayed by values-local.yaml / values-staging.yaml / values-prod.yaml.
+# Default values — overlayed by values-local.yaml / values-test.yaml / values-prod.yaml.
 
 global:
   # Image registry. Local dev uses empty string + imagePullPolicy: Never.
@@ -117,7 +117,7 @@ redis:
   uri: ""
 
 # ── OSS (Aliyun) ──────────────────────────────────────────────────────────────
-# Always set in values-staging/prod. Leave blank in values-local for LocalStorage mode.
+# Always set in values-test/prod. Leave blank in values-local for LocalStorage mode.
 oss:
   endpoint: ""
   bucket: ""
@@ -126,9 +126,29 @@ oss:
   accessKeySecret: ""
 
 # ── Secrets (non-OSS) ─────────────────────────────────────────────────────────
+# Required: random strings of >= 32 chars (the backend refuses to start
+# otherwise). Never commit them — put them in an untracked values file, e.g.
+# values-secrets.local.yaml (see values-secrets.example.yaml).
 secrets:
-  jwtSecret: "change-me-in-staging-and-prod"
+  jwtSecret: ""
   uploadSignatureKey: ""
+
+# ── Auth / self-hosting switches (see backend/config.py) ──────────────────────
+auth:
+  allowRegistration: true
+  smsMock: false   # dev only: accept SMS login without Aliyun SMS (code in backend log)
+
+# ── Gateway (nginx) — single entrypoint when there is no ingress controller ───
+gateway:
+  enabled: false
+  image: nginx:1.27-alpine
+  service:
+    type: LoadBalancer   # OrbStack / Docker Desktop expose it on localhost:<port>
+    port: 8090
+    nodePort: null       # set when type=NodePort
+  resources:
+    requests: { cpu: "20m",  memory: "32Mi"  }
+    limits:   { cpu: "500m", memory: "128Mi" }
 
 # ── Ingress ───────────────────────────────────────────────────────────────────
 ingress:

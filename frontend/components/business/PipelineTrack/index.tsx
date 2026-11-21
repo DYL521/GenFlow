@@ -1,7 +1,7 @@
 'use client'
 import { Check } from 'lucide-react'
 import { useLang } from '@/lib/i18n'
-import { VISIBLE_STEPS, PHASES, type Phase, visibleStepStatus, visibleStepProgress } from '@/lib/mock/pipeline'
+import { VISIBLE_STEPS, PHASES, type Phase, visibleStepStatus, visibleStepProgress } from '@/lib/pipeline-steps'
 import type { StepEvent } from '@/lib/useProgress'
 import styles from './styles.module.css'
 
