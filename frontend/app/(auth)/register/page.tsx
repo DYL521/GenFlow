@@ -11,6 +11,7 @@ import { ThemeToggle } from '@/components/nav/ThemeToggle'
 import { useT } from '@/lib/i18n'
 import { authRegister, apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
+import { useAuthConfig } from '@/lib/auth-config'
 import styles from './styles.module.css'
 
 export default function RegisterPage() {
@@ -23,6 +24,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [loading, setLoading] = useState(false)
+  const { registrationEnabled } = useAuthConfig()
 
   useEffect(() => {
     if (typeof window !== 'undefined' && localStorage.getItem('token')) router.replace('/bench')
@@ -60,6 +62,9 @@ export default function RegisterPage() {
           <h1 className={styles.title}>{t('reg.title')}</h1>
           <p className={styles.sub}>{t('reg.sub')}</p>
         </div>
+        {!registrationEnabled ? (
+          <p className={styles.sub} role="status">{t('login.registration_closed')}</p>
+        ) : (<>
         <Tabs
           value={tab}
           onChange={(v) => setTab(v as 'phone' | 'email')}
@@ -114,6 +119,7 @@ export default function RegisterPage() {
             {t('reg.submit')}
           </Button>
         </form>
+        </>)}
         <p className={styles.footer}>
           {t('reg.has_account')}{' '}
           <Link href="/login" className={styles.link}>

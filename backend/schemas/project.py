@@ -28,12 +28,14 @@ class GroupingConfigIn(BaseModel):
 class ProjectIn(BaseModel):
     name: str = Field(description="项目名称", examples=["肝癌微环境分析"])
     description: str = Field(default="", description="项目描述")
+    tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | generic", examples=["liver"])
 
 
 class ProjectOut(BaseModel):
     id: str = Field(description="项目 ID")
     name: str = Field(description="项目名称")
     description: str = Field(description="项目描述")
+    tissue_preset: str = Field(default="liver", description="组织预设")
     grouping: Optional[GroupingConfigIn] = Field(default=None, description="样本分组配置")
     created_at: Optional[str] = Field(default=None, description="创建时间（ISO 8601）")
     updated_at: Optional[str] = Field(default=None, description="更新时间（ISO 8601）")

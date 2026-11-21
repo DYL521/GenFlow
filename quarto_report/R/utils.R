@@ -399,6 +399,14 @@ read_audit <- function(step_n) {
            error = function(e) NULL)
 }
 
+# Cell types step 8 actually analysed (tissue preset / user setting). Older
+# projects predate the audit field and always ran EC + Macrophage.
+get_deg_cell_types <- function() {
+  cts <- read_audit(8)$stats$cell_types_analysed
+  if (is.null(cts)) return(c("EC", "Macrophage"))
+  as.character(unlist(cts))
+}
+
 # ── 方法信息盒（每章节开头调用） ──────────────────────────────────────────────
 
 method_box <- function(step_n, description = NULL,

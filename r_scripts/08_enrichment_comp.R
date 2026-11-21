@@ -321,7 +321,21 @@ tryCatch({
     }
   }
 
-  # Run pairwise enrichment for EC and Macrophage across all group combinations.
+  # Target cell types come from the project's tissue preset (params$deg_cell_types,
+  # e.g. liver -> EC + Macrophage). An empty list means "the most abundant
+  # annotated types", so non-liver tissues still get a DEG/enrichment section.
+  ct_counts <- sort(table(seurat$cell_type), decreasing = TRUE)
+  ct_counts <- ct_counts[!names(ct_counts) %in% c("Unknown", "Unassigned", "Doublet")]
+  deg_cell_types <- unlist(params$deg_cell_types %||% list())
+  if (length(deg_cell_types) == 0) {
+    deg_cell_types <- head(names(ct_counts[ct_counts >= 20]), 3)
+  }
+  deg_cell_types <- deg_cell_types[deg_cell_types %in% names(ct_counts)]
+  if (length(deg_cell_types) == 0) {
+    log_step(STEP, STEP_NAME, 30, "No configured DEG cell type present in this dataset; nothing to compare.")
+  }
+
+  # Run pairwise enrichment for each target cell type across all group combinations.
   # The primary comparison (control vs first disease group) also writes legacy
   # unsuffixed filenames so the existing two-group report template still works.
   primary_dis <- disease_groups[1]
@@ -330,8 +344,7 @@ tryCatch({
     g1 <- comparisons[1, i]
     g2 <- comparisons[2, i]
     is_primary <- (g1 == ctrl_grp && g2 == primary_dis)
-    run_enrichment("EC",         g1, g2, legacy = is_primary)
-    run_enrichment("Macrophage", g1, g2, legacy = is_primary)
+    for (ct in deg_cell_types) run_enrichment(ct, g1, g2, legacy = is_primary)
   }
 
   write_audit(pid, STEP, STEP_NAME,
@@ -344,7 +357,7 @@ tryCatch({
       top_terms     = top_n
     ),
     stats = list(
-      cell_types_analysed = list("EC", "Macrophage")
+      cell_types_analysed = as.list(deg_cell_types)
     ),
     started_at = STEP_START,
     extra_pkgs = c("clusterProfiler")

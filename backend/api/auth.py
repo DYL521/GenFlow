@@ -16,6 +16,7 @@ from schemas.common import TokenOut
 from services.jwt_service import create_token, get_current_user
 from services.sms_service import send_otp, verify_otp
 from services import rate_limit
+from config import settings
 
 router = APIRouter()
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -31,6 +32,16 @@ OTP_WINDOW = 300          # matches OTP TTL
 
 def _token_resp(user: User) -> TokenOut:
     return TokenOut(access_token=create_token(str(user.id)), token_type="bearer")
+
+
+def _require_sms() -> None:
+    if not settings.sms_enabled():
+        raise HTTPException(status_code=503, detail="短信验证码登录未启用，请使用账号密码登录")
+
+
+def _require_registration() -> None:
+    if not settings.allow_registration:
+        raise HTTPException(status_code=403, detail="本站未开放注册，请联系管理员创建账号")
 
 
 async def _find_by_identifier(identifier: str) -> Optional[User]:
@@ -50,6 +61,7 @@ async def _find_by_identifier(identifier: str) -> Optional[User]:
 )
 async def send_otp_endpoint(body: SendOtpIn):
     """发送验证码到手机号。"""
+    _require_sms()
     phone = body.phone.strip()
     if not phone.isdigit() or len(phone) != 11:
         raise HTTPException(status_code=400, detail="手机号格式不正确")
@@ -68,6 +80,7 @@ async def send_otp_endpoint(body: SendOtpIn):
 )
 async def register(body: RegisterIn):
     """账号密码注册（手机号或邮箱均可）。"""
+    _require_registration()
     if not body.phone and not body.email:
         raise HTTPException(status_code=400, detail="手机号或邮箱至少填一项")
     if len(body.password) < 6:
@@ -118,6 +131,7 @@ async def login_password(body: LoginPasswordIn):
 )
 async def login_otp(body: LoginOtpIn):
     """手机验证码登录；若手机号未注册则自动创建账号（需传 name）。"""
+    _require_sms()
     phone = body.phone.strip()
     key = f"otp_fail:{phone}"
     if await rate_limit.too_many(key, OTP_MAX_FAILS):
@@ -130,6 +144,7 @@ async def login_otp(body: LoginOtpIn):
 
     user = await User.find_one(User.phone == phone)
     if not user:
+        _require_registration()
         name = (body.name or "").strip() or phone
         user = User(name=name, phone=phone, phone_verified=True)
         await user.insert()

@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     sms_sign_name: str = "GenFlow"
     sms_template_code: str = "SMS_000000"
 
+    # 自托管开关
+    # 是否开放自助注册（含验证码登录自动建号）。关闭后用 scripts/create_user.py 创建账号。
+    allow_registration: bool = True
+    # 未配置短信 AccessKey 时，是否启用 Mock 短信（验证码只打印到后端日志，仅限本地开发）。
+    sms_mock: bool = False
+
     local_storage_root: str = ""
     prefect_api_url: str = "http://localhost:4200/api"
 
@@ -51,6 +57,10 @@ class Settings(BaseSettings):
             if len(v) < 32 or v in _PLACEHOLDER_SECRETS or "change-me" in v:
                 weak.append(name)
         return weak
+
+    def sms_enabled(self) -> bool:
+        """验证码登录是否可用：配置了阿里云短信，或显式开启 Mock。"""
+        return bool(self.sms_access_key_id) or self.sms_mock
 
     def get_cors_origins(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

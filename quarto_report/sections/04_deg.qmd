@@ -4,7 +4,7 @@
 #| echo: false
 #| output: asis
 method_box(8,
-  description = "基于细胞类型注释结果，对内皮细胞（EC）和巨噬细胞（Macrophage）进行伪本量（pseudobulk）差异表达分析：按样本聚合 counts 后用 edgeR quasi-likelihood 做组间比较；样本数不足（每组 <2）时回退逐细胞 Wilcoxon。",
+  description = "基于细胞类型注释结果，对主要细胞类型进行伪本量（pseudobulk）差异表达分析：按样本聚合 counts 后用 edgeR quasi-likelihood 做组间比较；样本数不足（每组 <2）时回退逐细胞 Wilcoxon。",
   param_labels = c(
     organism      = "物种",
     pvalue_cutoff = "p 值阈值",
@@ -14,43 +14,43 @@ method_box(8,
 )
 ```
 
-以 **`r get_control_group()`** 为对照，对每个疾病组分别在主要细胞类型（内皮细胞 EC、巨噬细胞 Macrophage）上做**伪本量（pseudobulk）**差异表达分析——按样本聚合 counts 后用 `edgeR` 检验（多样本设计下比逐细胞检验更稳健，避免伪重复导致的假阳性膨胀 [@squair2021pseudobulk; @robinson2010edger]）；每组样本数不足时回退逐细胞 Wilcoxon。
+以 **`r get_control_group()`** 为对照，对每个疾病组分别在主要细胞类型（`r paste(get_deg_cell_types(), collapse = "、")`）上做**伪本量（pseudobulk）**差异表达分析——按样本聚合 counts 后用 `edgeR` 检验（多样本设计下比逐细胞检验更稳健，避免伪重复导致的假阳性膨胀 [@squair2021pseudobulk; @robinson2010edger]）；每组样本数不足时回退逐细胞 Wilcoxon。
 
 ```{r}
 #| output: asis
-# One EC + Macrophage table per (control vs disease) comparison. File names
+# One volcano + table per (cell type, control vs disease) comparison. File names
 # follow 08_enrichment_comp.R: 08_deg_<ct>_<disease>_vs_<control>.csv, with the
 # same non-alnum→"_" sanitization applied to group names. knit_child is used so
 # each DT/kable widget renders correctly inside the loop.
 .safe <- function(x) gsub("[^A-Za-z0-9_-]", "_", x)
+.ct_file <- function(x) gsub(" ", "_", x)   # matches safe_ct in 08_enrichment_comp.R
 cg <- get_control_group()
+cts <- get_deg_cell_types()
 blocks <- lapply(get_disease_groups(), function(dg) {
+  if (length(cts) == 0) {
+    return(sprintf("### %s vs %s\n\n> 本数据集中没有可用于差异分析的目标细胞类型。\n", dg, cg))
+  }
+  volcano <- unlist(lapply(cts, function(ct) c(
+    "```{r}",
+    sprintf('fig("08_volcano_%s_%s_vs_%s", caption = "%s — %s vs %s 火山图")',
+            .ct_file(ct), .safe(dg), .safe(cg), ct, dg, cg),
+    "```")))
+  tables <- unlist(lapply(cts, function(ct) c(
+    sprintf("#### %s 差异基因", ct),
+    "```{r}",
+    sprintf('tbl("08_deg_%s_%s_vs_%s", caption = "%s — %s vs %s 差异基因")',
+            .ct_file(ct), .safe(dg), .safe(cg), ct, dg, cg),
+    "```",
+    "")))
   knitr::knit_child(text = c(
     sprintf("### %s vs %s", dg, cg),
     "",
     "#### 差异火山图",
     "::: {layout-ncol=2}",
-    "```{r}",
-    sprintf('fig("08_volcano_EC_%s_vs_%s", caption = "EC — %s vs %s 火山图")',
-            .safe(dg), .safe(cg), dg, cg),
-    "```",
-    "```{r}",
-    sprintf('fig("08_volcano_Macrophage_%s_vs_%s", caption = "Macrophage — %s vs %s 火山图")',
-            .safe(dg), .safe(cg), dg, cg),
-    "```",
+    volcano,
     ":::",
     "",
-    "#### 内皮细胞（EC）差异基因",
-    "```{r}",
-    sprintf('tbl("08_deg_EC_%s_vs_%s", caption = "EC — %s vs %s 差异基因")',
-            .safe(dg), .safe(cg), dg, cg),
-    "```",
-    "",
-    "#### 巨噬细胞（Macrophage）差异基因",
-    "```{r}",
-    sprintf('tbl("08_deg_Macrophage_%s_vs_%s", caption = "Macrophage — %s vs %s 差异基因")',
-            .safe(dg), .safe(cg), dg, cg),
-    "```"
+    tables
   ), quiet = TRUE)
 })
 cat(unlist(blocks), sep = "\n")

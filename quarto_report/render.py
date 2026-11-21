@@ -12,6 +12,7 @@ GenFlow Quarto 报告渲染入口。
 
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -36,6 +37,48 @@ def find_quarto() -> str:
     raise RuntimeError(
         "未找到 Quarto 可执行文件。请安装 Quarto: https://quarto.org/docs/get-started/"
     )
+
+
+# Optional subtype chapters → the pipeline step that produces them. A step that
+# was disabled (tissue preset / user toggle) or found too few cells exits before
+# writing its audit file; its chapter is then dropped instead of rendering a page
+# of "skipped" placeholders.
+OPTIONAL_SECTIONS = {
+    "sections/07_ec_subtype.qmd": 9,
+    "sections/08_lsec_subtype.qmd": 10,
+    "sections/09_mac_subtype.qmd": 11,
+}
+_CN_NUMERALS = "一二三四五六七八九十"
+_CHAPTER_RE = re.compile(r"^## [一二三四五六七八九十]+、")
+
+
+def _prune_skipped_sections(workdir: Path, results_dir: Path) -> None:
+    """Drop chapters of steps that produced nothing, then renumber chapters."""
+    qmd = workdir / "report.qmd"
+    lines = qmd.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept, included = [], []
+    for line in lines:
+        m = re.match(r"\{\{< include (\S+) >\}\}", line.strip())
+        if m:
+            rel = m.group(1)
+            step = OPTIONAL_SECTIONS.get(rel)
+            if step is not None and not (results_dir / f"step_{step:02d}_audit.json").exists():
+                continue
+            included.append(rel)
+        kept.append(line)
+    qmd.write_text("".join(kept), encoding="utf-8")
+
+    n = 0
+    for rel in included:
+        path = workdir / rel
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if not _CHAPTER_RE.match(text):
+            continue  # appendix etc.
+        n += 1
+        if n <= len(_CN_NUMERALS):
+            path.write_text(_CHAPTER_RE.sub(f"## {_CN_NUMERALS[n - 1]}、", text, count=1), encoding="utf-8")
 
 
 def render(args):
@@ -76,6 +119,8 @@ def render(args):
             shutil.copytree(args.results_dir, local_results, dirs_exist_ok=True)
         else:
             local_results.mkdir()
+
+        _prune_skipped_sections(Path(tmpdir), local_results)
 
         # Pass params via a JSON params file (valid YAML) rather than inline
         # `-P key:value`. Inline values are parsed as YAML by Quarto, so a

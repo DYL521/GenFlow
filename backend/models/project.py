@@ -59,6 +59,10 @@ class Project(Document):
     user_id: PydanticObjectId = Field(description="项目所属用户 ID")
     name: str = Field(description="项目名称")
     description: str = Field(default="", description="项目描述")
+    # Tissue preset (see TISSUE_PRESETS): picks the default marker library for
+    # step 6, which subtype steps (9-11) run by default, and step 8's DEG cell
+    # types. Existing projects predate presets and were all liver → default.
+    tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | generic")
     grouping: Optional[GroupingConfig] = Field(default=None, description="样本分组与样本元数据配置")
 
     # Per-step user-configured params: {"1": {...}, "2": {...}, ...}
@@ -102,8 +106,16 @@ class Project(Document):
             for num, name, _ in STEP_DEFINITIONS
         ]
 
+    def get_preset(self) -> dict:
+        return TISSUE_PRESETS.get(self.tissue_preset) or TISSUE_PRESETS["liver"]
+
     def get_step_params(self, step_num: int) -> dict:
         defaults = dict(STEP_DEFAULT_PARAMS.get(step_num, {}))
+        preset = self.get_preset()
+        if step_num in SUBTYPE_STEPS:
+            defaults["enabled"] = step_num in preset["subtype_steps"]
+        if step_num == 8:
+            defaults["deg_cell_types"] = list(preset["deg_cell_types"])
         defaults.update(self.step_params.get(str(step_num), {}))
         return defaults
 
@@ -118,11 +130,11 @@ class Project(Document):
 
     def get_celltype_markers(self) -> dict:
         """Effective marker library: the user's edited set if present, else the
-        builtin default (DEFAULT_CELLTYPE_MARKERS)."""
+        tissue preset's builtin library."""
         custom = (self.step_params.get("6") or {}).get("custom_markers")
         if isinstance(custom, dict) and len(custom) > 0:
             return custom
-        return {k: list(v) for k, v in DEFAULT_CELLTYPE_MARKERS.items()}
+        return {k: list(v) for k, v in self.get_preset()["markers"].items()}
 
     class Settings:
         name = "projects"
@@ -245,6 +257,63 @@ DEFAULT_CELLTYPE_MARKERS: dict = {
     "Fibroblast":  ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
                     "RGS5", "TAGLN", "MYL9"],
 }
+
+# ── Tissue presets ───────────────────────────────────────────────────────────
+# Steps 9-11 (EC / LSEC / macrophage subtyping) are liver-specific, and step 8
+# runs DEG + enrichment on a fixed set of cell types. A preset bundles sensible
+# defaults for a tissue; every value stays user-editable per project.
+#   markers         step-6 annotation library (cell_type names written to Seurat)
+#   subtype_steps   which of steps 9-11 run by default
+#   deg_cell_types  step-8 targets; [] = the most abundant annotated types
+SUBTYPE_STEPS = (9, 10, 11)
+
+PBMC_CELLTYPE_MARKERS: dict = {
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD2"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "KLRF1", "PRF1", "NCAM1"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "TNFRSF17", "XBP1"],
+    "CD14_Monocyte": ["CD14", "LYZ", "S100A8", "S100A9", "VCAN", "FCN1"],
+    "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
+    "DC":            ["FCER1A", "CD1C", "CLEC10A"],
+    "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
+    "Platelet":      ["PPBP", "PF4"],
+}
+
+GENERIC_CELLTYPE_MARKERS: dict = {
+    "Epithelial":   ["EPCAM", "KRT8", "KRT18", "KRT19", "CDH1"],
+    "EC":           ["PECAM1", "VWF", "CDH5", "CLDN5", "KDR"],
+    "Fibroblast":   ["COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"],
+    "Pericyte_SMC": ["RGS5", "ACTA2", "TAGLN", "MYH11", "PDGFRB"],
+    "Macrophage":   ["CD68", "CD163", "C1QA", "C1QB", "AIF1"],
+    "Monocyte":     ["CD14", "LYZ", "S100A8", "S100A9", "FCN1"],
+    "T_cell":       ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R"],
+    "NK_cell":      ["GNLY", "NKG7", "KLRD1", "PRF1"],
+    "B_cell":       ["MS4A1", "CD79A", "CD79B", "CD19"],
+    "Plasma_cell":  ["JCHAIN", "MZB1", "TNFRSF17"],
+    "Mast_cell":    ["TPSAB1", "CPA3", "KIT", "MS4A2"],
+}
+
+TISSUE_PRESETS: dict = {
+    "liver": {
+        "label": {"zh": "肝脏", "en": "Liver"},
+        "markers": DEFAULT_CELLTYPE_MARKERS,
+        "subtype_steps": [9, 10, 11],
+        "deg_cell_types": ["EC", "Macrophage"],
+    },
+    "pbmc": {
+        "label": {"zh": "外周血 (PBMC)", "en": "Blood (PBMC)"},
+        "markers": PBMC_CELLTYPE_MARKERS,
+        "subtype_steps": [],
+        "deg_cell_types": ["T_cell", "CD14_Monocyte", "B_cell"],
+    },
+    "generic": {
+        "label": {"zh": "通用组织", "en": "Other tissue"},
+        "markers": GENERIC_CELLTYPE_MARKERS,
+        "subtype_steps": [],
+        "deg_cell_types": [],
+    },
+}
+
 
 # Reference sub-lineage panels. NOT used by step 6. Steps 9/10/11 currently
 # hardcode their own subtype markers; kept here so the taxonomy is documented in

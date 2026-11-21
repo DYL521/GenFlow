@@ -24,7 +24,7 @@ method_box(8,
 # Render every pairwise enrichment comparison step 8 produced. Uses knit_child so
 # each fig()/tbl() widget renders reliably inside the loop. 2-group projects write
 # 08_go_Macrophage.csv; 3+ group projects write 08_go_Macrophage_LC_vs_Control.csv.
-cell_types <- c("EC", "Macrophage")
+cell_types <- get_deg_cell_types()
 
 find_comparisons <- function(prefix, cell_type) {
   base <- file.path(params$tables_dir, sprintf("%s_%s.csv", prefix, cell_type))
@@ -41,7 +41,8 @@ find_comparisons <- function(prefix, cell_type) {
 }
 
 blocks <- list()
-for (ct in cell_types) {
+for (ct_label in cell_types) {
+  ct <- gsub(" ", "_", ct_label)   # file-name form, matches safe_ct in 08_enrichment_comp.R
   comps <- unique(c(find_comparisons("08_go", ct), find_comparisons("08_kegg", ct)))
   lines <- c(sprintf("### %s", ct), "")
   if (length(comps) == 0L) {

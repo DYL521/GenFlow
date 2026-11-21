@@ -115,6 +115,8 @@ def main() -> None:
     ap.add_argument("--register", action="store_true", help="create the account if login fails")
     ap.add_argument("--data", type=Path, default=ROOT / "demo-data" / "GSE136103-mini")
     ap.add_argument("--name", default="Demo · GSE136103 liver (mini)")
+    ap.add_argument("--tissue", default="liver", choices=["liver", "pbmc", "generic"],
+                    help="tissue preset (default liver; the demo data is liver)")
     ap.add_argument("--auto-confirm", action="store_true",
                     help="accept automatic annotation and continue to the final report")
     ap.add_argument("--no-wait", action="store_true", help="start the run and exit immediately")
@@ -128,7 +130,7 @@ def main() -> None:
     samples = discover_samples(args.data)
     login(api, args.email, args.password, args.register)
 
-    proj = api.call("POST", "/api/projects", {"name": args.name, "description":
+    proj = api.call("POST", "/api/projects", {"name": args.name, "tissue_preset": args.tissue, "description":
                     "Ramachandran et al. 2019 (GEO GSE136103), healthy1 vs cirrhotic1, downsampled demo."})
     pid = proj["id"]
     print(f"project {pid}")

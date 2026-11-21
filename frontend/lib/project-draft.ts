@@ -4,6 +4,7 @@ import type { DraftSample } from './mock/samples'
 export type ProjectDraft = {
   name: string; description: string; samples: DraftSample[]
   projectId: string | null; params: ParamValues; learnMode: boolean; savedAt?: string
+  tissuePreset?: string
 }
 
 // Scope browser drafts to the signed-in account, never to a shared global key.
