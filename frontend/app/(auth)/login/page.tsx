@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n'
 import { authLogin, authLoginOtp, authSendOtp, apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import { safeReturnPath } from '@/lib/auth-navigation'
+import { useAuthConfig } from '@/lib/auth-config'
 import styles from './styles.module.css'
 
 export default function LoginPage() {
@@ -28,6 +29,7 @@ export default function LoginPage() {
   const [cooldown, setCooldown] = useState(0)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const { registrationEnabled, smsLoginEnabled } = useAuthConfig()
   const nextPath = () => safeReturnPath(new URLSearchParams(window.location.search).get('next'))
 
   useEffect(() => {
@@ -134,15 +136,17 @@ export default function LoginPage() {
           <h2 className={styles.welcome}>{t('login.welcome')}</h2>
           <p className={styles.welcomeSub}>{t('login.welcome_sub')}</p>
           {error && <p role="alert">{error}</p>}
-          <Tabs
-            value={tab}
-            onChange={(v) => setTab(v as 'pw' | 'otp')}
-            items={[
-              { value: 'pw', label: t('login.tab_pw') },
-              { value: 'otp', label: t('login.tab_otp') },
-            ]}
-          />
-          {tab === 'pw' ? (
+          {smsLoginEnabled && (
+            <Tabs
+              value={tab}
+              onChange={(v) => setTab(v as 'pw' | 'otp')}
+              items={[
+                { value: 'pw', label: t('login.tab_pw') },
+                { value: 'otp', label: t('login.tab_otp') },
+              ]}
+            />
+          )}
+          {tab === 'pw' || !smsLoginEnabled ? (
             <form className={styles.fields} onSubmit={onPwLogin}>
               <Input
                 label={t('login.identifier')}
@@ -210,12 +214,16 @@ export default function LoginPage() {
               </Button>
             </form>
           )}
-          <p className={styles.footer}>
-            {t('login.no_account')}{' '}
-            <Link href="/register" className={styles.link}>
-              {t('login.register')}
-            </Link>
-          </p>
+          {registrationEnabled ? (
+            <p className={styles.footer}>
+              {t('login.no_account')}{' '}
+              <Link href="/register" className={styles.link}>
+                {t('login.register')}
+              </Link>
+            </p>
+          ) : (
+            <p className={styles.footer}>{t('login.registration_closed')}</p>
+          )}
         </div>
       </section>
     </div>

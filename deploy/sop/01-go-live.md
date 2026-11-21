@@ -20,7 +20,7 @@
 - [ ] 预估月度预算（参考 [deploy/README.md](../README.md) 容量章节）
 
 文档同步：
-- [ ] 看一眼 [values-staging.yaml](../helm/genflow/values-staging.yaml) / [values-prod.yaml](../helm/genflow/values-prod.yaml)，了解需要填的占位符
+- [ ] 看一眼 [values-test.yaml](../helm/genflow/values-test.yaml) / [values-prod.yaml](../helm/genflow/values-prod.yaml)，了解需要填的占位符
 
 ---
 
@@ -247,8 +247,8 @@ TAG=v0.1.0
 REG=registry.cn-hangzhou.aliyuncs.com/genflow-prod
 
 # Build
-docker build -f Dockerfile.r-base -t $REG/r-base:4.5.2 .
-docker build -f Dockerfile.worker -t $REG/worker:$TAG .
+docker build -f docker/r-base.Dockerfile -t $REG/r-base:4.5.2 .
+docker build -f docker/worker.Dockerfile -t $REG/worker:$TAG .
 docker build -t $REG/backend:$TAG ./backend
 docker build -t $REG/frontend:$TAG ./frontend
 

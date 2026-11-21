@@ -14,7 +14,7 @@ from typing import List, Optional
 from beanie import PydanticObjectId
 
 from models.project import (
-    Project, GroupingConfig, GroupDef, SampleMeta, StepCache, STEP_DEFINITIONS, DEFAULT_CELLTYPE_MARKERS,
+    Project, GroupingConfig, GroupDef, SampleMeta, StepCache, STEP_DEFINITIONS, TISSUE_PRESETS,
 )
 from models.run import PipelineRun
 from models.user import User
@@ -119,6 +119,7 @@ async def _proj_out(proj: Project, active=_UNSET) -> dict:
         "id": str(proj.id),
         "name": proj.name,
         "description": proj.description,
+        "tissue_preset": proj.tissue_preset,
         "grouping": proj.grouping,
         "created_at": _aware_iso(proj.created_at),
         "updated_at": _aware_iso(proj.updated_at),
@@ -164,11 +165,14 @@ async def create_project(
     body: ProjectIn,
     user: User = Depends(get_current_user),
 ):
+    if body.tissue_preset not in TISSUE_PRESETS:
+        raise HTTPException(400, f"未知的组织预设：{body.tissue_preset}（可选：{', '.join(TISSUE_PRESETS)}）")
     now = datetime.now(timezone.utc)
     proj = Project(
         user_id=user.id,
         name=body.name,
         description=body.description,
+        tissue_preset=body.tissue_preset,
         created_at=now,
         updated_at=now,
     )
@@ -913,7 +917,7 @@ async def get_annotation_markers(
         "project_id": project_id,
         "markers": proj.get_celltype_markers(),
         "is_custom": proj.has_custom_markers(),
-        "default": DEFAULT_CELLTYPE_MARKERS,
+        "default": proj.get_preset()["markers"],
     }
 
 
@@ -963,7 +967,7 @@ async def reset_annotation_markers(
         _mark_step6_stale(proj)
         proj.updated_at = datetime.now(timezone.utc)
         await proj.save()
-    return {"markers": DEFAULT_CELLTYPE_MARKERS, "is_custom": False}
+    return {"markers": proj.get_celltype_markers(), "is_custom": False}
 
 
 @router.get(

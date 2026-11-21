@@ -36,6 +36,7 @@ export const STRINGS: Record<string, StringEntry> = {
   'login.submit_otp':    { zh: '登录 / 注册',    en: 'Sign in / register' },
   'login.no_account':    { zh: '还没有账号？',   en: 'No account yet?' },
   'login.register':      { zh: '立即注册',       en: 'Create one' },
+  'login.registration_closed': { zh: '本站未开放注册，请联系管理员创建账号。', en: 'Sign-up is closed on this server. Ask an administrator for an account.' },
   'login.stat.steps':    { zh: '分析步骤',       en: 'Pipeline steps' },
   'login.stat.auto':     { zh: '参数推荐',       en: 'Auto params' },
   'login.stat.report':   { zh: '交互报告',       en: 'Interactive report' },

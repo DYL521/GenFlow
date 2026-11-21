@@ -6,7 +6,7 @@ import { Select } from '@/components/primitives/Select'
 import { Switch } from '@/components/primitives/Switch'
 import { Slider } from '@/components/primitives/Slider'
 import { useLang, useT } from '@/lib/i18n'
-import type { Param } from '@/lib/mock/pipeline'
+import type { Param } from '@/lib/pipeline-steps'
 import styles from './styles.module.css'
 
 interface Props {

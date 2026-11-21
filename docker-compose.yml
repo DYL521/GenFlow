@@ -14,7 +14,7 @@ services:
   mongo:
     image: mongo:7
     restart: unless-stopped
-    ports: ["27017:27017"]
+    # 不映射宿主机端口：服务间走内部网络（Mongo 未开启认证）。调试时见 docker-compose.local.yml
     volumes:
       - mongo_data:/data/db
     environment:
@@ -28,7 +28,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports: ["6380:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -86,7 +85,7 @@ services:
       PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:prefect@prefect-db:5432/prefect
       PREFECT_SERVER_API_HOST: 0.0.0.0
     ports:
-      - "4200:4200"
+      - "127.0.0.1:4200:4200"   # Prefect UI 无认证，仅本机访问
     depends_on:
       prefect-db: { condition: service_healthy }
     healthcheck:
@@ -100,14 +99,17 @@ services:
   worker:
     build:
       context: .
-      dockerfile: Dockerfile.worker
+      dockerfile: docker/worker.Dockerfile
+      args:
+        # 本地构建的 r-base，或预构建镜像，如 ghcr.io/<owner>/genflow-r-base:4.5.2
+        R_BASE_IMAGE: ${R_BASE_IMAGE:-genflow-r-base:4.5.2}
     restart: unless-stopped
     <<: *backend-env
     environment:
       MONGO_URI: mongodb://mongo:27017
       PREFECT_API_URL: http://prefect-server:4200/api
       PREFECT_WORKER_NAME: genflow-worker-1
-      # Thread caps for the OpenBLAS-backed R (see Dockerfile.r-base). Bounds
+      # Thread caps for the OpenBLAS-backed R (see docker/r-base.Dockerfile). Bounds
       # PCA/Harmony/UMAP/SCTransform parallelism and qs2 (de)serialization so a
       # single step uses multiple cores without oversubscribing the box. Keep
       # comfortably below the cpus limit below; revisit once step 7-11 run
@@ -118,9 +120,8 @@ services:
     volumes:
       - ./backend:/app
       - ./data:/data/analysis
-      - ./r_scripts:/r_scripts:ro
-      - ./report_template:/report_template:ro
-      - ./quarto_report:/quarto_report:ro
+      - ./pipeline/r_scripts:/r_scripts:ro
+      - ./pipeline/quarto_report:/quarto_report:ro
     depends_on:
       mongo:          { condition: service_healthy }
       redis:          { condition: service_healthy }
@@ -165,8 +166,8 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "${GENFLOW_HTTP_PORT:-80}:80"   # 80 被占用时：GENFLOW_HTTP_PORT=8080 docker compose up -d
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       backend: { condition: service_healthy }

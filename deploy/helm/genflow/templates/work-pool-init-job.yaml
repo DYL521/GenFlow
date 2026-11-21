@@ -39,7 +39,11 @@ spec:
             - name: PREFECT_WORK_POOL
               value: {{ .Values.prefectWorker.pool | quote }}
             - name: PREFECT_JOB_IMAGE
-              value: {{ include "genflow.image" (dict "Values" .Values "image" .Values.prefectWorker.image) | quote }}
+              value: {{ include "genflow.image" (dict "Values" .Values "image" .Values.prefectWorker.image "tag" .Values.prefectWorker.imageTag) | quote }}
+            - name: PREFECT_JOB_IMAGE_PULL_POLICY
+              value: {{ .Values.prefectWorker.imagePullPolicy | quote }}
+            - name: PREFECT_JOB_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
             - name: PREFECT_JOB_CPU
               value: {{ .Values.jobTiers.standard.cpu | quote }}
             - name: PREFECT_JOB_MEMORY

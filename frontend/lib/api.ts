@@ -99,6 +99,8 @@ export type StepCache = {
 // ── Project ───────────────────────────────────────────────────────────────────
 export type Project = {
   id: string; name: string; description: string
+  /** Tissue preset (liver | pbmc | generic); older projects report liver. */
+  tissue_preset?: string
   grouping: Grouping | null
   created_at: string; updated_at: string
   result_url?: string
@@ -134,8 +136,8 @@ export type PipelineRun = {
 // ── Project API ───────────────────────────────────────────────────────────────
 export const listProjects  = () => api.get<Project[]>('/api/projects').then(r => r.data)
 export const getProject    = (id: string) => api.get<Project>(`/api/projects/${id}`).then(r => r.data)
-export const createProject = (name: string, description = '') =>
-  api.post<Project>('/api/projects', { name, description }).then(r => r.data)
+export const createProject = (name: string, description = '', tissuePreset = 'liver') =>
+  api.post<Project>('/api/projects', { name, description, tissue_preset: tissuePreset }).then(r => r.data)
 export const deleteProject = (id: string) =>
   api.delete<{ status: string; id: string }>(`/api/projects/${id}`).then(r => r.data)
 // Per-page cross-device drafts (key: 'annotation' | 'markers').
@@ -227,5 +229,23 @@ export const uploadComplete = (project_id: string, sample_name: string, sample_i
   api.post('/api/upload/complete', { project_id, sample_name, sample_id, oss_key, file_type }).then(r => r.data)
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
-export type SystemConfig = { max_file_size_gb: number; max_samples_per_project: number; max_files_per_upload: number }
+export type TissuePreset = {
+  id: string
+  label: { zh: string; en: string }
+  /** Subtype steps (9-11) enabled by default for this tissue. */
+  subtype_steps: number[]
+  /** Step-8 DEG cell types; empty = most abundant annotated types. */
+  deg_cell_types: string[]
+}
+
+export type SystemConfig = {
+  max_file_size_gb: number
+  max_samples_per_project: number
+  max_files_per_upload: number
+  /** Self-registration open (ALLOW_REGISTRATION). */
+  registration_enabled?: boolean
+  /** SMS one-time-code login available (Aliyun SMS configured, or SMS_MOCK in dev). */
+  sms_login_enabled?: boolean
+  tissue_presets?: TissuePreset[]
+}
 export const getSystemConfig = () => api.get<SystemConfig>('/api/admin/config').then(r => r.data)

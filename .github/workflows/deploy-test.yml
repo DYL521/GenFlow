@@ -36,6 +36,7 @@ jobs:
   # ── 1. Detect which components changed ────────────────────────────────────
   detect:
     name: Detect changes
+    if: vars.ACR_NAMESPACE != ''   # 未配置私有镜像仓库（如 fork）时跳过
     runs-on: ubuntu-latest
     outputs:
       backend:  ${{ steps.f.outputs.backend  || inputs.force_all }}
@@ -54,13 +55,11 @@ jobs:
             frontend:
               - 'frontend/**'
             worker:
-              - 'Dockerfile.worker'
-              - 'scripts/worker-entrypoint.sh'
+              - 'docker/**'
               - 'backend/flows/**'
               - 'backend/models/**'
               - 'backend/config.py'
-              - 'r_scripts/**'
-              - 'report_template/**'
+              - 'pipeline/**'
 
   # ── 2. Wait for CI to pass on the same SHA ────────────────────────────────
   wait-for-ci:
@@ -147,7 +146,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.worker
+          file: ./docker/worker.Dockerfile
           build-args: |
             R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.5.2
           push: true

@@ -117,3 +117,44 @@ async def test_login_wrong_password(client):
         "identifier": "wp@example.com", "password": "wrong12"
     })
     assert r.status_code == 401
+
+
+# ── Self-hosting switches ─────────────────────────────────────────────────────
+
+async def test_register_disabled(client, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, "allow_registration", False)
+    r = await client.post("/api/auth/register", json={
+        "name": "Nope", "email": "nope@example.com", "password": "secret123"})
+    assert r.status_code == 403
+
+
+async def test_otp_disabled_without_sms(client, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, "sms_mock", False)
+    monkeypatch.setattr(settings, "sms_access_key_id", "")
+    assert (await client.post("/api/auth/send-otp", json={"phone": "13900000001"})).status_code == 503
+    r = await client.post("/api/auth/login-otp", json={"phone": "13900000001", "otp": "123456"})
+    assert r.status_code == 503
+
+
+async def test_otp_login_does_not_create_account_when_registration_closed(client, monkeypatch):
+    from config import settings
+    import api.auth as auth_api
+
+    async def _ok(phone, code):
+        return True
+    monkeypatch.setattr(auth_api, "verify_otp", _ok)
+    monkeypatch.setattr(settings, "allow_registration", False)
+    r = await client.post("/api/auth/login-otp", json={"phone": "13900000002", "otp": "123456"})
+    assert r.status_code == 403
+
+
+async def test_system_config_exposes_auth_switches(client, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, "allow_registration", False)
+    monkeypatch.setattr(settings, "sms_mock", False)
+    monkeypatch.setattr(settings, "sms_access_key_id", "")
+    body = (await client.get("/api/admin/config")).json()
+    assert body["registration_enabled"] is False
+    assert body["sms_login_enabled"] is False

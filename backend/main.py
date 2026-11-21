@@ -7,6 +7,7 @@ try:
 except Exception:
     pass
 
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +18,15 @@ from models import ALL_MODELS
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    weak = settings.insecure_secrets()
+    if weak:
+        msg = (
+            f"Insecure secrets: {', '.join(weak)} are default, placeholder or shorter than 32 chars. "
+            "Generate with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+        if not settings.allow_insecure_secrets:
+            raise RuntimeError(msg + " (set ALLOW_INSECURE_SECRETS=true for local development only)")
+        logging.getLogger("genflow").warning(msg + " — ALLOW_INSECURE_SECRETS=true, local development only.")
     client = AsyncIOMotorClient(settings.mongo_uri)
     await init_beanie(database=client[settings.mongo_db], document_models=ALL_MODELS)
     yield

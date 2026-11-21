@@ -7,27 +7,33 @@ Helm chart that deploys the full GenFlow stack (Prefect server + worker, FastAPI
 ## Layout
 
 ```
-deploy/helm/genflow/
-├── Chart.yaml
-├── values.yaml              # defaults — do not edit
-├── values-local.yaml        # Docker Desktop K8s
-├── values-staging.yaml      # Aliyun ACK staging
-├── values-prod.yaml         # Aliyun ACK production
-└── templates/
-    ├── _helpers.tpl
-    ├── secrets.yaml
-    ├── configmap.yaml
-    ├── prefect-postgres.yaml
-    ├── prefect-server.yaml
-    ├── prefect-worker.yaml
-    ├── backend.yaml
-    ├── frontend.yaml
-    ├── mongo.yaml
-    ├── redis.yaml
-    ├── analysis-pvc.yaml
-    ├── ingress.yaml
-    └── work-pool-init-job.yaml   # post-install hook: creates pool + registers deployments
+deploy/
+├── scripts/k8s-local.sh         # local cluster: build images, generate secrets, helm deploy
+├── sop/                         # operations SOP (go-live, scaling, CI/CD)
+└── helm/genflow/
+    ├── Chart.yaml
+    ├── values.yaml                  # defaults — do not edit
+    ├── values-local.yaml            # OrbStack / Docker Desktop / kind / minikube
+    ├── values-test.yaml             # Aliyun ACK test environment
+    ├── values-prod.yaml             # Aliyun ACK production
+    ├── values-burst.yaml            # optional: burst node pool for heavy Jobs
+    ├── values-secrets.example.yaml  # template for the untracked secrets file
+    └── templates/
+        ├── secrets.yaml             # fails the render if jwtSecret is missing / weak
+        ├── configmap.yaml
+        ├── prefect-{postgres,server,worker}.yaml
+        ├── backend.yaml  frontend.yaml  mongo.yaml  redis.yaml
+        ├── analysis-pvc.yaml        # shared /data/analysis in local-storage mode
+        ├── gateway.yaml             # optional nginx entrypoint (no ingress controller needed)
+        ├── ingress.yaml
+        ├── pdb.yaml
+        └── work-pool-init-job.yaml  # post-install hook: creates pool + registers deployments
 ```
+
+Secrets never live in tracked files. Every install needs a values file with
+`secrets.jwtSecret` / `secrets.uploadSignatureKey` (>= 32 random chars) and
+`prefectPostgres.password`; name it `values-secrets*.yaml` or `*-secrets.yaml`
+and git ignores it.
 
 ## Architecture
 
@@ -50,44 +56,53 @@ backend (FastAPI) ←→ MongoDB / Redis / Prefect API / OSS
 frontend (Next.js) ─── served via Ingress
 ```
 
-## Local — Docker Desktop K8s
+## Local — OrbStack / Docker Desktop / kind / minikube
 
-Prereqs:
-- Docker Desktop with Kubernetes enabled (Settings → Kubernetes → Enable)
-- `helm` ≥ 3.12
-- ingress-nginx in the cluster: `helm install ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --create-namespace`
-
-Build and load images into the local Docker daemon (Docker Desktop K8s reads from there):
+Prereqs: a local cluster, `kubectl`, `helm` ≥ 3.12, Docker. No ingress
+controller is needed — `values-local.yaml` enables a small nginx gateway
+exposed as a LoadBalancer on port 8090.
 
 ```bash
-# from project root
-docker build -f Dockerfile.r-base   -t genflow-r-base:4.5.2 .
-docker build -f Dockerfile.worker   -t genflow-worker:latest .
-docker build -t genflow-backend:latest  ./backend
-docker build -t genflow-frontend:latest ./frontend
+# first run: also build the R base image (slow, once)
+BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up
+
+deploy/scripts/k8s-local.sh up          # rebuild images (tag local-<git sha>) + helm upgrade --install
+deploy/scripts/k8s-local.sh status      # pods / services / PVCs / analysis Jobs
+deploy/scripts/k8s-local.sh logs backend    # or frontend | prefect-worker | prefect-server | gateway | jobs
+deploy/scripts/k8s-local.sh url
+deploy/scripts/k8s-local.sh down        # uninstall, keep data PVCs
+deploy/scripts/k8s-local.sh down --purge    # also delete the namespace and all data
 ```
 
-Deploy:
+What `up` does:
+
+1. Builds `genflow-{backend,frontend,worker}:local-<sha>` from the working tree
+   (kind / minikube: also loads them into the cluster).
+2. Generates `deploy/helm/genflow/values-secrets.local.yaml` once (git-ignored,
+   mode 600) with random JWT / upload / Postgres secrets, and reuses it after.
+3. `helm upgrade --install genflow deploy/helm/genflow -n genflow
+   -f values-local.yaml -f values-secrets.local.yaml --set global.imageTag=<tag> --wait`.
+
+Safety: the script always passes an explicit `--kube-context` (default
+`orbstack`, override with `KUBE_CONTEXT=docker-desktop`, `kind-genflow`, …) and
+refuses any context whose API server is not a local address unless
+`ALLOW_REMOTE_CONTEXT=1`.
+
+Each pipeline run is a Prefect-created K8s Job in the release namespace using
+the worker image; it mounts the shared analysis PVC. Resources come from
+`jobTiers.standard` (local default 2 CPU / 8Gi).
+
+Manual equivalent:
 
 ```bash
-helm install genflow ./deploy/helm/genflow -f ./deploy/helm/genflow/values-local.yaml
-```
-
-Wait for everything to be Ready (`kubectl get pods -w`). The `work-pool-init` Job will register Prefect deployments after the server is healthy.
-
-Add to `/etc/hosts`:
-
-```
-127.0.0.1  genflow.local
-```
-
-Open http://genflow.local — frontend served, API at `/api/...`, WebSocket at `/ws/...`.
-
-Tear down:
-
-```bash
-helm uninstall genflow
-kubectl delete pvc -l app.kubernetes.io/instance=genflow   # PVCs are NOT auto-deleted
+docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+docker build -f docker/worker.Dockerfile -t genflow-worker:dev .
+docker build -t genflow-backend:dev  ./backend
+docker build -t genflow-frontend:dev ./frontend
+cp deploy/helm/genflow/values-secrets.example.yaml deploy/helm/genflow/values-secrets.local.yaml   # fill in
+helm upgrade --install genflow ./deploy/helm/genflow --kube-context <ctx> -n genflow --create-namespace \
+  -f ./deploy/helm/genflow/values-local.yaml -f ./deploy/helm/genflow/values-secrets.local.yaml \
+  --set global.imageTag=dev
 ```
 
 ## Staging — Aliyun ACK
@@ -107,9 +122,9 @@ Prereqs:
     --docker-password=<your-acr-password>
   ```
 
-Replace the `REPLACE_VIA_secrets_management` placeholders in `values-staging.yaml` with real values. **Don't commit real secrets** — use one of:
+Replace the `REPLACE_VIA_secrets_management` placeholders in `values-test.yaml` with real values. **Don't commit real secrets** — use one of:
 - `--set` on the command line (one-off)
-- A separate untracked `values-staging.secrets.yaml` (and `helm install -f` both)
+- A separate untracked `values-secrets.test.yaml` (git-ignored; `helm install -f` both)
 - External Secrets Operator pointing at Aliyun KMS
 
 Deploy:
@@ -117,8 +132,8 @@ Deploy:
 ```bash
 helm upgrade --install genflow ./deploy/helm/genflow \
   -n genflow-staging --create-namespace \
-  -f ./deploy/helm/genflow/values-staging.yaml \
-  -f ./values-staging.secrets.yaml         # gitignored
+  -f ./deploy/helm/genflow/values-test.yaml \
+  -f ./values-secrets.test.yaml            # gitignored
 ```
 
 DNS: point `staging.genflow.example.com` at the LoadBalancer IP of `ingress-nginx`.

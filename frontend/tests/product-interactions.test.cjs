@@ -119,7 +119,7 @@ test('a report with missing summary shows unavailable values, never demo statist
 test('launch validates numeric bounds and QC ordering while ignoring unsupported controls', () => {
   const load = loader()
   const { validatePipelineParams } = load('lib/pipeline-param-map.ts')
-  const params = load('lib/mock/pipeline.ts').buildDefaults()
+  const params = load('lib/pipeline-steps.ts').buildDefaults()
   assert.equal(validatePipelineParams(params).length, 0)
   params.step2.min_features = 1500
   params.step2.max_features = 1000
@@ -150,7 +150,7 @@ test('completion notice fires only on a real running to terminal transition', ()
 test('draft auto-save only writes real changes and preserves excluded samples', () => {
   const load = loader()
   const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
-  const { buildDefaults } = load('lib/mock/pipeline.ts')
+  const { buildDefaults } = load('lib/pipeline-steps.ts')
 
   // Reopening an unchanged project writes nothing.
   const base0 = serverBaseline([], [])

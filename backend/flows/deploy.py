@@ -55,14 +55,27 @@ def _passthrough_env() -> dict:
 
 
 def _job_vars(cpu: str = "", memory: str = "") -> dict:
-    """K8s job_variables. Empty dict for process pool (ignored)."""
+    """K8s job_variables. Empty dict for process pool (ignored).
+
+    Keys must match the prefect-kubernetes base job template variables
+    (cpu_request / memory_request / memory_limit …); unknown keys are silently
+    ignored, which is how the old "cpu"/"memory" keys never took effect.
+    """
     if not JOB_IMAGE:
         return {}
     vars_: dict = {"image": JOB_IMAGE, "env": _passthrough_env()}
+    # Jobs must run in the release namespace: the analysis PVC and the
+    # worker's RBAC Role are namespaced. The template default is "default".
+    if os.getenv("PREFECT_JOB_NAMESPACE"):
+        vars_["namespace"] = os.environ["PREFECT_JOB_NAMESPACE"]
+    if os.getenv("PREFECT_JOB_IMAGE_PULL_POLICY"):
+        vars_["image_pull_policy"] = os.environ["PREFECT_JOB_IMAGE_PULL_POLICY"]
     if cpu:
-        vars_["cpu"] = cpu
+        vars_["cpu_request"] = cpu
     if memory:
-        vars_["memory"] = memory
+        vars_["memory_request"] = memory
+        vars_["memory_limit"] = memory
+    vars_["finished_job_ttl"] = int(os.getenv("PREFECT_JOB_TTL_SECONDS", "3600"))
     return vars_
 
 
@@ -75,7 +88,12 @@ async def main() -> None:
     await pipeline_source.deploy(
         name="pipeline-run",
         work_pool_name=POOL_NAME,
-        job_variables=_job_vars(cpu="500m", memory="1Gi"),
+        # pipeline_flow runs every R step as a subprocess of this pod, so it
+        # needs the same resources as a standalone step, not a poller's 1Gi.
+        job_variables=_job_vars(
+            cpu=os.getenv("PREFECT_JOB_CPU", "4"),
+            memory=os.getenv("PREFECT_JOB_MEMORY", "16Gi"),
+        ),
     )
 
     step_source = await step_flow.from_source(

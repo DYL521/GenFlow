@@ -27,6 +27,14 @@ async def setup_db():
     await client[TEST_DB].drop_collection("projects")
     client.close()
 
+@pytest.fixture(autouse=True)
+def _auth_settings(monkeypatch):
+    """Tests exercise OTP flows via mock SMS and assume open registration."""
+    from config import settings
+    monkeypatch.setattr(settings, "sms_mock", True)
+    monkeypatch.setattr(settings, "allow_registration", True)
+
+
 @pytest_asyncio.fixture
 async def client(setup_db):
     from main import app

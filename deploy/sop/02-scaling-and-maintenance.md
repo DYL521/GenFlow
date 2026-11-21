@@ -120,7 +120,7 @@ docker build -t $REG/backend:$TAG ./backend
 docker push $REG/backend:$TAG
 
 # 若改了 R script 或 flows：worker 镜像也要 rebuild
-docker build -f Dockerfile.worker -t $REG/worker:$TAG .
+docker build -f docker/worker.Dockerfile -t $REG/worker:$TAG .
 docker push $REG/worker:$TAG
 ```
 
@@ -217,7 +217,7 @@ kubectl -n $NS get pod $LATEST -o yaml | grep -A 20 "env:\|volumeMounts:"
 ```
 
 历史踩过的坑：
-- `pyproject.toml` 在 /app 触发 Prefect 自动重建 venv → 已在 Dockerfile.worker 修复
+- `pyproject.toml` 在 /app 触发 Prefect 自动重建 venv → 已在 docker/worker.Dockerfile 修复
 - Job 没有 MONGO_URI / REDIS_URL → 通过 `job_variables.env` 注入（[flows/deploy.py](../../backend/flows/deploy.py)）
 - Job 没挂 PVC → [flows/init_pool.py](../../backend/flows/init_pool.py) patch base job template
 

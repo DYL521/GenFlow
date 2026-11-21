@@ -1,14 +1,18 @@
-# Docker Desktop K8s overrides.
-# - No image registry; images built locally with `docker build`, pulled with IfNotPresent.
-# - hostpath storage class.
-# - LocalStorage backend (PVC) so we don't need real OSS creds.
+# Local single-node clusters: OrbStack, Docker Desktop, kind, minikube.
+# Deploy with deploy/scripts/k8s-local.sh, which builds the images, generates
+# values-secrets.local.yaml (git-ignored) and runs helm against an explicit context.
+# - No image registry: images come from the local Docker daemon (pullPolicy Never).
+# - Cluster default storage class (OrbStack: local-path, Docker Desktop: hostpath).
+# - LocalStorage backend (PVC) so no OSS credentials are needed.
+# - No ingress controller needed: the bundled nginx gateway is exposed as a
+#   LoadBalancer on localhost:8090.
 # - Resource requests trimmed for laptop memory.
 
 global:
   imageRegistry: ""       # use local docker daemon images
   imageTag: "latest"
-  storageClass: "hostpath"
-  domain: genflow.local
+  storageClass: ""        # cluster default
+  domain: localhost:8090   # gateway address; used for CORS_ORIGINS
 
 prefectServer:
   resources:
@@ -26,11 +30,11 @@ prefectWorker:
   pool: genflow-k8s
 
 jobTiers:
-  # Tight on Docker Desktop's VM RAM (default 8GB); bump Docker Desktop
-  # memory in Settings if you want larger Jobs. Step 6 (FindAllMarkers)
-  # needs presto installed in r-base OR ≥6Gi without presto.
-  standard: { cpu: "1", memory: "4Gi" }
-  heavy:    { cpu: "2", memory: "8Gi" }
+  # Each pipeline run is one Job pod running all R steps. 8Gi fits the demo
+  # dataset and small cohorts; raise for large datasets (and give the
+  # OrbStack / Docker Desktop VM enough memory).
+  standard: { cpu: "2", memory: "8Gi" }
+  heavy:    { cpu: "4", memory: "16Gi" }
 
 backend:
   imagePullPolicy: Never
@@ -52,10 +56,16 @@ storage:
   pvc:
     enabled: true
     storageSize: 10Gi
-    accessMode: ReadWriteOnce  # hostpath doesn't do RWX
+    accessMode: ReadWriteOnce  # single node: RWO is shared by all pods on it
+
+gateway:
+  enabled: true
+  service:
+    type: LoadBalancer
+    port: 8090
 
 ingress:
-  enabled: true
+  enabled: false             # flip on if the cluster has ingress-nginx
   className: nginx
   tls:
     enabled: false

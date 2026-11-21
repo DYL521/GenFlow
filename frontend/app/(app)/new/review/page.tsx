@@ -15,7 +15,7 @@ import {
   formatValue,
   type Phase,
   type ParamValues,
-} from '@/lib/mock/pipeline'
+} from '@/lib/pipeline-steps'
 import { runProject, updateStepParams, updateGrouping, apiErrorMessage, type Grouping } from '@/lib/api'
 import { toBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import { loadDraft, clearDraft, type ProjectDraft } from '@/lib/project-draft'

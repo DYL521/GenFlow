@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { ClipboardCheck, AlertTriangle, Activity, ChevronRight } from 'lucide-react'
 import { useLang } from '@/lib/i18n'
-import type { AttentionItem } from '@/lib/mock/bench'
+import type { AttentionItem } from '@/lib/attention'
 import styles from './styles.module.css'
 
 const ICONS = {

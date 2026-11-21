@@ -42,8 +42,9 @@ from flows.storage import get_storage
 LOG_FLUSH_INTERVAL_S = 0.1
 LOG_FRAME_VERSION    = 1
 
-R_SCRIPTS_DIR = Path(os.environ.get("R_SCRIPTS_DIR", "")) or \
-                Path(__file__).parent.parent.parent / "r_scripts"
+# Path("") is truthy ("."), so test the env var itself rather than the Path.
+R_SCRIPTS_DIR = (Path(os.environ["R_SCRIPTS_DIR"]) if os.environ.get("R_SCRIPTS_DIR")
+                 else Path(__file__).parent.parent.parent / "pipeline" / "r_scripts")
 
 
 # ── Beanie bootstrap (each flow subprocess needs its own connection) ──────────
