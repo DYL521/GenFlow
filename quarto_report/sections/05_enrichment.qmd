@@ -1,0 +1,70 @@
+## 五、通路富集分析 {#sec-enrichment}
+
+```{r}
+#| echo: false
+#| output: asis
+method_box(8,
+  description = "使用 clusterProfiler 对差异基因进行 GO（BP）和 KEGG 通路富集分析。物种：{p$organism}，p 值阈值：{p$pvalue_cutoff}，q 值阈值：{p$qvalue_cutoff}。",
+  param_labels = c(
+    organism      = "物种",
+    pvalue_cutoff = "p 值阈值",
+    qvalue_cutoff = "q 值阈值"
+  ),
+  default_vals = c(organism = "human", pvalue_cutoff = "0.05", qvalue_cutoff = "0.2")
+)
+```
+
+对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 过表征富集（ORA），
+并以全转录组 log2FC 排序做 **GSEA**（clusterProfiler，BH adjusted p < 0.05）
+[@wu2021clusterprofiler; @subramanian2005gsea]。
+
+```{r}
+#| echo: false
+#| output: asis
+# Render every pairwise enrichment comparison step 8 produced. Uses knit_child so
+# each fig()/tbl() widget renders reliably inside the loop. 2-group projects write
+# 08_go_Macrophage.csv; 3+ group projects write 08_go_Macrophage_LC_vs_Control.csv.
+cell_types <- c("EC", "Macrophage")
+
+find_comparisons <- function(prefix, cell_type) {
+  base <- file.path(params$tables_dir, sprintf("%s_%s.csv", prefix, cell_type))
+  if (file.exists(base)) return("")
+  prefix_pat <- sprintf("%s_%s_", prefix, cell_type)
+  files <- list.files(params$tables_dir, full.names = FALSE)
+  comps <- character(0)
+  for (f in files) {
+    if (!startsWith(f, prefix_pat) || !endsWith(f, ".csv")) next
+    comp <- substr(f, nchar(prefix_pat) + 1, nchar(f) - 4)
+    if (nzchar(comp)) comps <- c(comps, comp)
+  }
+  unique(comps)
+}
+
+blocks <- list()
+for (ct in cell_types) {
+  comps <- unique(c(find_comparisons("08_go", ct), find_comparisons("08_kegg", ct)))
+  lines <- c(sprintf("### %s", ct), "")
+  if (length(comps) == 0L) {
+    lines <- c(lines, sprintf("> 未找到 %s 的富集结果。", ct), "")
+  }
+  for (comp in comps) {
+    sfx <- if (comp == "") "" else paste0("_", comp)
+    lab <- if (comp == "") "" else paste0("（", comp, "）")
+    go_name <- paste0("08_go_", ct, sfx)
+    kegg_name <- paste0("08_kegg_", ct, sfx)
+    gsea_name <- paste0("08_gsea_go_", ct, sfx)
+    lines <- c(lines,
+      sprintf("#### %s%s", ct, lab),
+      "::: {layout-ncol=2}",
+      "```{r}", sprintf('fig("%s", caption="%s%s — GO 富集 Top 20")', go_name, ct, lab), "```",
+      "```{r}", sprintf('fig("%s", caption="%s%s — KEGG 通路 Top 20")', kegg_name, ct, lab), "```",
+      ":::",
+      "```{r}", sprintf('fig("%s", caption="%s%s — GSEA GO-BP（激活/抑制）")', gsea_name, ct, lab), "```",
+      "```{r}", sprintf('tbl("%s", caption="%s%s GO 富集结果")', go_name, ct, lab), "```",
+      "```{r}", sprintf('tbl("%s", caption="%s%s KEGG 富集结果")', kegg_name, ct, lab), "```",
+      "")
+  }
+  blocks[[ct]] <- knitr::knit_child(text = lines, quiet = TRUE)
+}
+cat(unlist(blocks), sep = "\n")
+```

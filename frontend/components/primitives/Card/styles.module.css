@@ -1,0 +1,12 @@
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  transition: box-shadow var(--d) var(--ease), border-color var(--d) var(--ease);
+}
+.padded { padding: var(--s-5); }
+.tight { padding: var(--s-3) var(--s-4); }
+.noBorder { border-color: transparent; }
+.e1 { box-shadow: var(--shadow-1); }
+.e2 { box-shadow: var(--shadow-2); }
+.e3 { box-shadow: var(--shadow-3); }

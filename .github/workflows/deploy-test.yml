@@ -1,0 +1,240 @@
+name: Deploy → Test (Aliyun)
+
+# Auto-deploy on push to main. Each component (backend / frontend / worker) is
+# independent — only those whose source changed are rebuilt and rolled out.
+#
+# Image tag = git short SHA, so every deploy is uniquely identifiable in
+# `helm history` and the rollback story is trivial.
+#
+# `--reuse-values` preserves the imageTag of components that didn't change,
+# so backend can ship without disturbing frontend pods (and vice versa).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "Rebuild + deploy all 3 components (ignore path filter)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+env:
+  ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
+  ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+  K8S_NAMESPACE: genflow-test
+
+jobs:
+  # ── 1. Detect which components changed ────────────────────────────────────
+  detect:
+    name: Detect changes
+    if: vars.ACR_NAMESPACE != ''   # 未配置私有镜像仓库（如 fork）时跳过
+    runs-on: ubuntu-latest
+    outputs:
+      backend:  ${{ steps.f.outputs.backend  || inputs.force_all }}
+      frontend: ${{ steps.f.outputs.frontend || inputs.force_all }}
+      worker:   ${{ steps.f.outputs.worker   || inputs.force_all }}
+      any: ${{ steps.f.outputs.backend == 'true' || steps.f.outputs.frontend == 'true' || steps.f.outputs.worker == 'true' || inputs.force_all }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '!backend/flows/**'
+            frontend:
+              - 'frontend/**'
+            worker:
+              - 'Dockerfile.worker'
+              - 'scripts/worker-entrypoint.sh'
+              - 'backend/flows/**'
+              - 'backend/models/**'
+              - 'backend/config.py'
+              - 'r_scripts/**'
+              - 'quarto_report/**'
+
+  # ── 2. Wait for CI to pass on the same SHA ────────────────────────────────
+  wait-for-ci:
+    name: Wait for CI
+    needs: detect
+    if: needs.detect.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: lewagon/wait-on-check-action@v1.3.4
+        with:
+          ref: ${{ github.sha }}
+          check-regexp: '^(Backend|Frontend|Helm).*$'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-interval: 15
+
+  # ── 3. Build + push only changed components ───────────────────────────────
+  build-backend:
+    name: Build backend
+    needs: [detect, wait-for-ci]
+    if: needs.detect.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - id: tag
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/backend:git-${{ steps.tag.outputs.sha }}
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/backend:test-latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  build-frontend:
+    name: Build frontend
+    needs: [detect, wait-for-ci]
+    if: needs.detect.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - id: tag
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/frontend:git-${{ steps.tag.outputs.sha }}
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/frontend:test-latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  build-worker:
+    name: Build worker
+    needs: [detect, wait-for-ci]
+    if: needs.detect.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - id: tag
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.worker
+          build-args: |
+            R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.5.2
+          push: true
+          tags: |
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/worker:git-${{ steps.tag.outputs.sha }}
+            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/worker:test-latest
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
+
+  # ── 4. Deploy only the changed components ─────────────────────────────────
+  deploy:
+    name: Helm upgrade
+    needs: [detect, build-backend, build-frontend, build-worker]
+    # Run if any of the build jobs succeeded OR was skipped intentionally
+    if: always() && needs.detect.outputs.any == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with: { version: "v3.16.0" }
+
+      - name: Load kubeconfig
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Load secret values
+        run: |
+          echo "${{ secrets.VALUES_SECRETS_B64 }}" | base64 -d > /tmp/values-secrets.yaml
+          chmod 600 /tmp/values-secrets.yaml
+
+      - id: tag
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Helm upgrade (selective tag override)
+        run: |
+          set -eu
+          SHA="git-${{ steps.tag.outputs.sha }}"
+
+          # Build the --set arguments for only the components that changed.
+          SET_ARGS=()
+          if [ "${{ needs.detect.outputs.backend }}"  = "true" ]; then SET_ARGS+=(--set backend.imageTag=$SHA);        fi
+          if [ "${{ needs.detect.outputs.frontend }}" = "true" ]; then SET_ARGS+=(--set frontend.imageTag=$SHA);       fi
+          if [ "${{ needs.detect.outputs.worker }}"   = "true" ]; then SET_ARGS+=(--set prefectWorker.imageTag=$SHA);  fi
+          echo "Changed components → ${SET_ARGS[*]:-<none>}"
+
+          if helm -n ${{ env.K8S_NAMESPACE }} status genflow >/dev/null 2>&1; then
+            echo "Existing release — reusing values, overriding only changed tags"
+            helm -n ${{ env.K8S_NAMESPACE }} upgrade genflow ./deploy/helm/genflow \
+              --reuse-values \
+              "${SET_ARGS[@]}" \
+              --wait --timeout 10m
+          else
+            echo "First install — applying full values-test.yaml + secrets"
+            helm -n ${{ env.K8S_NAMESPACE }} upgrade --install genflow ./deploy/helm/genflow \
+              --create-namespace \
+              -f deploy/helm/genflow/values-test.yaml \
+              -f /tmp/values-secrets.yaml \
+              "${SET_ARGS[@]}" \
+              --wait --timeout 10m
+          fi
+
+      - name: Smoke test
+        run: |
+          # Only check components we just deployed
+          if [ "${{ needs.detect.outputs.backend }}"  = "true" ]; then kubectl -n ${{ env.K8S_NAMESPACE }} rollout status deploy/genflow-backend  --timeout=5m; fi
+          if [ "${{ needs.detect.outputs.frontend }}" = "true" ]; then kubectl -n ${{ env.K8S_NAMESPACE }} rollout status deploy/genflow-frontend --timeout=5m; fi
+          if [ "${{ needs.detect.outputs.worker }}"   = "true" ]; then kubectl -n ${{ env.K8S_NAMESPACE }} rollout status deploy/genflow-prefect-worker --timeout=5m; fi
+          kubectl -n ${{ env.K8S_NAMESPACE }} exec deploy/genflow-backend -- curl -fsS http://localhost:8000/health
+
+      - name: Clean up secrets
+        if: always()
+        run: shred -u /tmp/values-secrets.yaml ~/.kube/config 2>/dev/null || true
+
+      - name: Summary
+        if: success()
+        run: |
+          {
+            echo "## Test deploy :rocket:"
+            echo ""
+            echo "| Component | Action | Tag |"
+            echo "|---|---|---|"
+            [ "${{ needs.detect.outputs.backend }}"  = "true" ] && echo "| backend  | redeployed | git-${{ steps.tag.outputs.sha }} |" || echo "| backend  | unchanged | (kept previous) |"
+            [ "${{ needs.detect.outputs.frontend }}" = "true" ] && echo "| frontend | redeployed | git-${{ steps.tag.outputs.sha }} |" || echo "| frontend | unchanged | (kept previous) |"
+            [ "${{ needs.detect.outputs.worker }}"   = "true" ] && echo "| worker   | redeployed | git-${{ steps.tag.outputs.sha }} |" || echo "| worker   | unchanged | (kept previous) |"
+          } >> $GITHUB_STEP_SUMMARY

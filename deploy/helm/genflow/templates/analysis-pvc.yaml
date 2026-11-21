@@ -1,0 +1,17 @@
+{{- if and (eq (include "genflow.storageBackend" .) "local") .Values.storage.pvc.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-analysis-data
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.storage.pvc.accessMode }}
+  {{- with .Values.global.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.pvc.storageSize }}
+{{- end }}

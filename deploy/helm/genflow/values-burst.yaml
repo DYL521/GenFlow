@@ -1,0 +1,47 @@
+# ── Burst overlay — apply on top of values-prod.yaml during peak events ──────
+#
+# Use when expecting >300 concurrent users (campaigns, demos, livestream spikes).
+# Costs ~¥1,500-2,500/day extra while active. Switch back to baseline by
+# re-running `helm upgrade -f values-prod.yaml` without this overlay.
+#
+# Usage:
+#   helm upgrade genflow ./deploy/helm/genflow \
+#     -f values-prod.yaml -f values-burst.yaml
+#
+# Database scaling: if user growth is also sustained (not a one-day spike),
+# you usually want to also bump Aliyun ApsaraDB instance classes via the
+# console — that's not driven by this overlay.
+
+backend:
+  replicas: 6
+  resources:
+    requests: { cpu: "2", memory: "2Gi" }
+    limits:   { cpu: "4", memory: "4Gi" }
+  autoscaling:
+    minReplicas: 6
+    maxReplicas: 16
+
+frontend:
+  replicas: 4
+  autoscaling:
+    minReplicas: 4
+    maxReplicas: 10
+
+prefectServer:
+  resources:
+    requests: { cpu: "500m", memory: "1Gi" }
+    limits:   { cpu: "2",    memory: "4Gi" }
+
+prefectWorker:
+  replicas: 2
+
+# Bigger Job tiers if the burst comes with heavy analyses scheduled.
+jobTiers:
+  standard:
+    cpu: "4"
+    memory: "16Gi"
+  heavy:
+    cpu: "16"
+    memory: "128Gi"
+    nodeSelector:
+      workload: memory-optimized

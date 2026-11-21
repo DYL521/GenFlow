@@ -1,0 +1,112 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding-bottom: var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: var(--s-5);
+}
+.eyebrow {
+  font-family: var(--ff-mono);
+  font-size: var(--t-11);
+  font-weight: var(--w-m);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.spacer { flex: 1; }
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  font-size: var(--t-11);
+  color: var(--ink-dim);
+}
+.legendItem { display: inline-flex; align-items: center; gap: 4px; }
+.legendDot { width: 6px; height: 6px; border-radius: 50%; }
+
+.scroll { overflow-x: auto; padding: 4px 0; }
+.track {
+  display: grid;
+  grid-template-columns: repeat(var(--visible-steps, 10), minmax(72px, 1fr));
+  gap: 6px;
+  min-width: 760px;
+}
+
+.node {
+  position: relative;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s-2);
+}
+
+/* horizontal connecting line to the next node */
+.connector {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  right: -50%;
+  height: 2px;
+  z-index: 0;
+}
+
+.dot {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--ff-mono);
+  font-size: var(--t-10);
+  font-weight: var(--w-b);
+}
+.dot.pending {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink-dim);
+}
+.dot.done { background: var(--stain-jade); color: #fff; }
+.dot.failed { background: var(--stain-rose); color: #fff; }
+.dot.cancelled {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink-faint);
+}
+.dot.running {
+  border: 2px solid var(--primary);
+  color: #fff;
+  animation: breathe 2s var(--ease) infinite;
+}
+
+.label {
+  font-size: var(--t-10);
+  font-weight: var(--w-s);
+  color: var(--ink-mid);
+  line-height: 1.2;
+}
+.node.active .label { color: var(--ink); }
+.node.active .dot.pending { border-color: var(--border-strong); }
+
+.pct {
+  font-family: var(--ff-mono);
+  font-size: 9px;
+  color: var(--ink-dim);
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}

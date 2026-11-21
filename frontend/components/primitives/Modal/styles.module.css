@@ -1,0 +1,79 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 18, 12, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-5);
+  animation: fadeIn var(--d) var(--ease-out);
+}
+:global([data-theme="dark"]) .overlay { background: rgba(0,0,0,0.6); }
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-3);
+  width: 100%;
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  animation: rise var(--d) var(--ease-out);
+}
+.s_sm { max-width: 380px; }
+.s_md { max-width: 560px; }
+.s_lg { max-width: 820px; }
+.s_xl { max-width: 1080px; }
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s-5) var(--s-6) var(--s-3);
+  border-bottom: 1px solid var(--hairline);
+}
+.title {
+  font-family: var(--ff-display);
+  font-weight: var(--w-s);
+  font-size: var(--t-20);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0;
+}
+.close {
+  border: 0;
+  background: transparent;
+  padding: 6px;
+  color: var(--ink-mid);
+  cursor: pointer;
+  border-radius: var(--r-1);
+}
+.close:hover { background: var(--ink-overlay); color: var(--ink); }
+
+.body {
+  padding: var(--s-5) var(--s-6);
+  overflow-y: auto;
+  flex: 1;
+}
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-6) var(--s-5);
+  border-top: 1px solid var(--hairline);
+}
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media(max-width: 600px) {
+  .overlay { padding: 10px; }
+  .modal { max-height: calc(100dvh - 20px); border-radius: 10px; }
+  .header { padding: 14px; gap: 10px; align-items: flex-start; }
+  .title { min-width: 0; font-family: var(--ff-sans); font-size: 16px; overflow-wrap: anywhere; }
+  .close { flex-shrink: 0; }
+  .body { padding: 14px; min-height: 0; }
+  .footer { padding: 12px 14px; flex-wrap: wrap; }
+}

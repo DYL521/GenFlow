@@ -1,0 +1,52 @@
+{{- /*
+PodDisruptionBudgets — prevent voluntary disruption (node drain, autoscaling
+scale-in, cluster upgrade) from taking all replicas of a component down at once.
+Only emitted when replica counts make it meaningful (>= 2).
+*/ -}}
+
+{{- if ge (int .Values.backend.replicas) 2 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-backend
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: backend
+{{- end }}
+
+{{- if ge (int .Values.frontend.replicas) 2 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-frontend
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontend
+{{- end }}
+
+{{- if ge (int (.Values.prefectWorker.replicas | default 1)) 2 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-prefect-worker
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: prefect-worker
+{{- end }}

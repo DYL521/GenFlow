@@ -1,0 +1,152 @@
+# Render every cell_type-dependent Step-6 output (figures + tables) from an
+# annotated Seurat object.
+#
+# Shared by 06_annotation.R (auto-annotation) and 06b_apply_overrides.R
+# (post-override). Before this existed, 06b patched only the RDS and the
+# per-group proportion CSV, so the UMAP, proportion plots and per-sample /
+# proportion-test tables still showed the *pre-override* labels — e.g. an
+# "Unknown" cluster the user dropped in review kept appearing in the report.
+# Routing both paths through one function keeps the whole Step-6 output set
+# consistent with the final cell_type labels.
+#
+# Assumes the caller has already sourced Seurat, ggplot2, dplyr, palette.R,
+# oss_io.R (save_plot/save_csv), progress.R (log_step) and params.R (`%||%`).
+render_annotation_outputs <- function(seurat, all_markers, pid, params,
+                                      top_n_markers = 10,
+                                      has_speckle = requireNamespace("speckle", quietly = TRUE),
+                                      step = 6, step_name = "细胞类型注释") {
+
+  # Per-cell annotation table: barcode -> cluster -> cell_type (+ sample/group),
+  # so "which cells make up each final cell type" is answerable from the report.
+  md6 <- seurat@meta.data
+  cluster_col <- if ("seurat_clusters" %in% colnames(md6)) as.character(md6$seurat_clusters) else NA
+  save_csv(
+    data.frame(
+      cell_barcode = rownames(md6),
+      sample       = md6$sample,
+      group        = md6$group,
+      cluster      = cluster_col,
+      cell_type    = as.character(seurat$cell_type),
+      stringsAsFactors = FALSE
+    ),
+    pid, "06_cell_annotation.csv"
+  )
+
+  log_step(step, step_name, 80, "Generating annotation plots...")
+  # Annotation plots are QC visuals — downsampling to 50k keeps them responsive.
+  plot_cells <- min(50000, ncol(seurat))
+  plot_idx   <- sort(sample.int(ncol(seurat), plot_cells))
+  plot_obj   <- seurat[, plot_idx]
+  p_ann <- DimPlot(plot_obj, group.by = "cell_type", label = TRUE, label.size = 3,
+                   reduction = "umap",
+                   cols = celltype_palette(plot_obj$cell_type)) +
+    ggtitle("Cell Type Annotation") + theme(legend.position = "right")
+  save_plot(p_ann, pid, "06_umap_annotated", width = 12, height = 8)
+
+  # Dot plot of marker genes — cap cells for responsiveness
+  plot_cells_dot <- min(50000, ncol(seurat))
+  plot_idx_dot   <- sort(sample.int(ncol(seurat), plot_cells_dot))
+  plot_obj_dot   <- seurat[, plot_idx_dot]
+  top_markers <- all_markers %>% group_by(cluster) %>%
+    slice_max(avg_log2FC, n = top_n_markers) %>% pull(gene) %>% unique()
+  top_markers <- top_markers[top_markers %in% rownames(seurat)]
+  if (length(top_markers) > 0) {
+    p_dot <- DotPlot(plot_obj_dot, features = top_markers, group.by = "cell_type") +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+    save_plot(p_dot, pid, "06_dotplot_markers",
+              width = max(14, length(top_markers) * 0.35), height = 6)
+  }
+
+  # Cell type proportion per group
+  prop_df <- seurat@meta.data %>%
+    group_by(group, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
+    group_by(group) %>% mutate(pct = n / sum(n) * 100)
+  p_bar <- ggplot(prop_df, aes(x = group, y = pct, fill = cell_type)) +
+    geom_bar(stat = "identity") + labs(y = "Cell proportion (%)") +
+    scale_fill_celltype(prop_df$cell_type) +
+    theme_classic()
+  save_plot(p_bar, pid, "06_celltype_proportion", width = 8, height = 6)
+  save_csv(prop_df, pid, "06_celltype_proportion.csv")
+
+  # FeaturePlots of canonical lineage markers on the UMAP.
+  canonical <- c("ALB","PECAM1","CLEC4G","CD68","LYZ","CD3D","NKG7","MS4A1","COL1A1")
+  canonical <- canonical[canonical %in% rownames(plot_obj)]
+  if (length(canonical) > 0) {
+    tryCatch({
+      p_feat <- FeaturePlot(plot_obj, features = canonical, reduction = "umap",
+                            ncol = 3, order = TRUE, cols = c("lightgrey", "#b2182b")) &
+        theme(plot.title = element_text(size = 10), axis.title = element_blank())
+      save_plot(p_feat, pid, "06_feature_markers",
+                width = 12, height = 3.2 * ceiling(length(canonical) / 3))
+    }, error = function(e) message("feature plot skipped: ", conditionMessage(e)))
+  }
+
+  # Cell-cycle phase UMAP (phase scored in step 3).
+  if ("Phase" %in% colnames(seurat@meta.data)) {
+    tryCatch({
+      p_phase <- DimPlot(plot_obj, group.by = "Phase", reduction = "umap") +
+        ggtitle("Cell Cycle Phase")
+      save_plot(p_phase, pid, "06_cellcycle_phase", width = 8, height = 6)
+    }, error = function(e) message("phase plot skipped: ", conditionMessage(e)))
+  }
+
+  # Top-marker heatmap grouped by cell type (DoHeatmap).
+  tryCatch({
+    top_hm <- all_markers %>% group_by(cluster) %>%
+      slice_max(avg_log2FC, n = 5) %>% pull(gene) %>% unique()
+    top_hm <- head(top_hm[top_hm %in% rownames(seurat)], 60)
+    if (length(top_hm) >= 3) {
+      hm_cells <- min(20000, ncol(seurat))
+      hm_obj   <- seurat[, sort(sample.int(ncol(seurat), hm_cells))]
+      Idents(hm_obj) <- factor(hm_obj$cell_type)
+      hm_obj <- ScaleData(hm_obj, features = top_hm, verbose = FALSE)
+      p_hm <- DoHeatmap(hm_obj, features = top_hm, group.by = "cell_type",
+                        group.colors = celltype_palette(hm_obj$cell_type),
+                        size = 3) +
+        theme(axis.text.y = element_text(size = 6))
+      save_plot(p_hm, pid, "06_marker_heatmap", width = 12, height = 10)
+    }
+  }, error = function(e) message("marker heatmap skipped: ", conditionMessage(e)))
+
+  # Per-sample cell-type composition (stacked bar).
+  tryCatch({
+    prop_s <- seurat@meta.data %>%
+      group_by(sample, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
+      group_by(sample) %>% mutate(pct = n / sum(n) * 100)
+    p_bar_s <- ggplot(prop_s, aes(x = sample, y = pct, fill = cell_type)) +
+      geom_bar(stat = "identity") + labs(y = "Cell proportion (%)", x = NULL) +
+      scale_fill_celltype(prop_s$cell_type) +
+      theme_classic() +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+    save_plot(p_bar_s, pid, "06_celltype_proportion_sample",
+              width = max(8, length(unique(prop_s$sample)) * 0.5), height = 6)
+    save_csv(prop_s, pid, "06_celltype_proportion_sample.csv")
+  }, error = function(e) message("per-sample proportion skipped: ", conditionMessage(e)))
+
+  # Statistical test of cell-type proportion differences across groups.
+  if (isTRUE(params$proportion_test %||% TRUE) && has_speckle &&
+      length(unique(seurat$group)) >= 2) {
+    tryCatch({
+      log_step(step, step_name, 88, "Testing cell-type proportions (propeller)...")
+      pres <- speckle::propeller(clusters = seurat$cell_type,
+                                 sample   = seurat$sample,
+                                 group    = seurat$group)
+      pres_df <- data.frame(cell_type = rownames(pres), pres, row.names = NULL)
+      save_csv(pres_df, pid, "06_proportion_test.csv")
+      samp_grp <- unique(seurat@meta.data[, c("sample", "group")])
+      prop_box <- seurat@meta.data %>%
+        group_by(sample, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
+        group_by(sample) %>% mutate(pct = n / sum(n) * 100) %>% ungroup() %>%
+        left_join(samp_grp, by = "sample")
+      p_box <- ggplot(prop_box, aes(x = group, y = pct, fill = group)) +
+        geom_boxplot(outlier.size = 0.5) +
+        facet_wrap(~ cell_type, scales = "free_y") +
+        labs(y = "Cell proportion (%)", x = NULL) +
+        theme_bw() + theme(legend.position = "none",
+                           axis.text.x = element_text(angle = 45, hjust = 1))
+      save_plot(p_box, pid, "06_proportion_boxplot", width = 12, height = 8)
+    }, error = function(e) message("proportion test skipped: ", conditionMessage(e)))
+  }
+
+  invisible(NULL)
+}

@@ -1,0 +1,94 @@
+## 六、细胞通讯分析 {#sec-cellchat}
+
+```{r}
+#| echo: false
+#| output: asis
+method_box(7,
+  description = "使用 CellChat 分析细胞间通讯网络（Secreted Signaling 数据库）。分别对对照组与各疾病组构建网络后，以对照组为基准逐一进行比较分析。",
+  param_labels = c(
+    database  = "配体-受体数据库",
+    min_cells = "最小细胞数"
+  ),
+  default_vals = c(database = "human", min_cells = "10")
+)
+```
+
+使用 **CellChat v2** 对 `r get_control_group()` 与各疾病组（`r paste(get_disease_groups(), collapse="、")`）分别构建细胞通讯网络，并以对照组为基准逐一比较，识别疾病状态下增强或减弱的信号通路。以下主图展示对照组 vs **`r get_disease_groups()[1]`**（主要疾病组）的比较；其余疾病组的差异网络见本节末尾。
+
+### 交互数量对比
+
+```{r}
+fig("07_cellchat_compare_count",
+    caption = sprintf("各细胞类型间交互数量（左：%s，右：%s）", get_control_group(), get_disease_groups()[1]))
+```
+
+### 差异通讯网络
+
+```{r}
+fig("07_cellchat_diff_network",
+    caption = sprintf("差异通讯网络（红：%s 增强，蓝：%s 增强）", get_disease_groups()[1], get_control_group()))
+```
+
+### 配体-受体互作
+
+::: {.callout-tip collapse="true" title="什么是配体-受体互作？"}
+**配体 (Ligand)** 是细胞分泌的信号分子 (例如细胞因子 TNF、生长因子 TGFB1、趋化因子 CXCL12); **受体 (Receptor)** 是接收信号的细胞表面蛋白 (例如 TNFRSF1A, TGFBR1, CXCR4). 一对配体-受体 (LR pair) 描述了「**哪一类细胞通过哪条信号分子, 影响哪一类细胞**」.
+
+CellChat 根据每个细胞类型的基因表达谱 + 内置 LR 数据库 (Secreted Signaling / ECM-Receptor / Cell-Cell Contact), 推断每对细胞类型之间显著的 LR 通讯, 并通过 permutation 检验给出 p 值. 例如「LSEC → Macrophage 的 TGFB1-TGFBR1」表示肝窦内皮细胞分泌 TGFB1 激活巨噬细胞的 TGFBR1 受体 — 这是肝纤维化中已知的纤维化信号轴.
+
+**如何看下图**: 每个**列**是一对 source→target 细胞类型 (例如 `LSEC→Mac`); 每个**行**是一对 LR (例如 `TGFB1-TGFBR1`); **点的大小**反映通讯概率 (大=强), **颜色**反映 p 值 (深=更显著).
+:::
+
+```{r}
+#| fig-cap: "显著配体-受体对 Bubble Plot (top 30 通讯概率最强的 LR 对)"
+fig("07_cellchat_bubble", width = "1400px")
+```
+
+::: {.callout-note collapse="true" title="查看全部 LR 对 (高分辨率)"}
+头图只显示 top 30 最强的 LR 对以保证可读性. 全部 LR 对的高分辨率版本见下图 (横向滚动可查看):
+
+```{r}
+#| fig-cap: "全部显著配体-受体对 (完整版, 横向可滚动)"
+fig("07_cellchat_bubble_full", width = "1600px")
+```
+:::
+
+### 信号通路强度散点图
+
+```{r}
+fig("07_cellchat_pathway_scatter",
+    caption = sprintf("各信号通路在 %s 与 %s 间的强度变化", get_control_group(), get_disease_groups()[1]))
+```
+
+### 通路信号明细
+
+```{r}
+tbl("07_cellchat_pathways", caption = "CellChat 显著信号通路汇总")
+```
+
+```{r}
+#| output: asis
+# Additional disease groups (beyond the primary one shown above). 07_cellchat.R
+# writes their figures with a "_<control>_vs_<disease>" suffix; render each one's
+# diff network + bubble. Emits nothing when there is only one disease group.
+.safe <- function(x) gsub("[^A-Za-z0-9_-]", "_", x)
+cg <- get_control_group()
+extra <- get_disease_groups()[-1]
+if (length(extra) > 0) {
+  blocks <- lapply(extra, function(dg) {
+    sfx <- sprintf("_%s_vs_%s", .safe(cg), .safe(dg))
+    knitr::knit_child(text = c(
+      sprintf("### 其他对比：%s vs %s", cg, dg),
+      "```{r}",
+      sprintf('fig("07_cellchat_diff_network%s", caption = "差异通讯网络（红：%s 增强，蓝：%s 增强）")',
+              sfx, dg, cg),
+      "```",
+      "```{r}",
+      sprintf('fig("07_cellchat_bubble%s", caption = "显著配体-受体对 Bubble Plot — %s vs %s", width = "1400px")',
+              sfx, dg, cg),
+      "```"
+    ), quiet = TRUE)
+  })
+  cat(unlist(blocks), sep = "\n")
+}
+```

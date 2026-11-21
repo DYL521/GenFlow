@@ -1,0 +1,82 @@
+## 三、细胞类型注释 {#sec-annotation}
+
+```{r}
+#| echo: false
+#| output: asis
+method_box(6,
+  description = "使用 Seurat 基于 marker 基因模块得分对各聚类进行细胞类型注释。共识别出 {st$n_cell_types} 种细胞类型。",
+  param_labels = c(
+    marker_source = "标记基因来源",
+    min_pct       = "最低表达比例"
+  ),
+  default_vals = c(marker_source = "builtin", min_pct = "0.25")
+)
+```
+
+基于经典 marker 基因对各 cluster 进行注释：每个 cluster 用 `FindAllMarkers` (Wilcoxon 检验) 鉴定特异性标志基因，并对典型 lineage marker 基因集用 `AddModuleScore` 打分、经跨 cluster 标准化后取最高分类型作为该 cluster 的注释。marker 基因集参考人肝单细胞图谱 [@macparland2018liver; @aizarani2019liver]，方法学参考 Seurat 标准流程 [@hao2024seurat5]。
+
+```{r}
+#| fig-cap: "细胞类型注释 UMAP"
+fig("06_umap_annotated")
+```
+
+### 标志基因表达
+
+```{r}
+fig("06_feature_markers",
+    caption = "典型 lineage marker 基因在 UMAP 上的表达分布（FeaturePlot）")
+```
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "各细胞类型 Marker 基因 DotPlot"
+fig("06_dotplot_markers")
+```
+
+```{r}
+#| fig-cap: "各细胞类型 Top marker 基因表达热图"
+fig("06_marker_heatmap")
+```
+:::
+
+### 细胞类型比例
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "各组细胞类型比例"
+fig("06_celltype_proportion")
+```
+
+```{r}
+#| fig-cap: "各样本细胞类型比例"
+fig("06_celltype_proportion_sample")
+```
+:::
+
+### 细胞比例组间差异检验
+
+用 `speckle::propeller` 检验各细胞类型比例在组间是否有显著差异（基于每样本比例，
+经 logit 变换后做方差分析）[@phipson2022propeller]。
+
+::: {layout-ncol=2}
+```{r}
+fig("06_proportion_boxplot", caption = "各细胞类型比例的组间分布（每样本）")
+```
+
+```{r}
+tbl("06_proportion_test", caption = "细胞比例组间差异检验（propeller）")
+```
+:::
+
+### 细胞周期
+
+```{r}
+fig("06_cellcycle_phase", caption = "细胞周期时相（S/G2M/G1）在 UMAP 上的分布")
+```
+
+### 细胞类型组成表
+
+```{r}
+tbl("06_celltype_proportion",
+    caption = "各组细胞类型数量及比例")
+```

@@ -1,0 +1,48 @@
+.card {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--stain-rose) 30%, transparent);
+  border-left: 3px solid var(--stain-rose);
+  border-radius: var(--r-3);
+  padding: var(--s-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.head { display: flex; align-items: center; gap: var(--s-3); }
+.iconChip {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-2);
+  background: var(--stain-rose-soft);
+  color: var(--stain-rose);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.headText { flex: 1; min-width: 0; }
+.eyebrow {
+  font-family: var(--ff-mono);
+  font-size: var(--t-11);
+  font-weight: var(--w-m);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--stain-rose);
+}
+.title { margin: 4px 0 0; font-family: var(--ff-display); font-weight: var(--w-s); font-size: var(--t-18); color: var(--ink); }
+.body { color: var(--ink-mid); font-size: var(--t-13); line-height: 1.65; margin: 0; }
+.err {
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-2);
+  padding: var(--s-3) var(--s-4);
+  font-family: var(--ff-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--stain-rose);
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  margin: 0;
+}
+.actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }

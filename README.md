@@ -1,0 +1,119 @@
+# GenFlow · 单细胞转录组分析平台
+
+<p align="center">
+  <a href="README.md">🇨🇳 中文</a> | <a href="README_EN.md">🇺🇸 English</a>
+</p>
+
+---
+
+**GenFlow** 是一个面向生物医学研究人员的单细胞 RNA 测序（scRNA-seq）交互式分析平台。它通过 Web 界面将复杂的生信分析流程封装为可点击的流水线，让没有编程背景的研究者也能独立完成从原始数据到发表级图表的全流程分析。
+
+## 核心特性
+
+| 特性 | 说明 |
+|------|------|
+| 🧬 **一站式分析流水线** | 覆盖数据解析、质控、标准化、批次校正、聚类、细胞注释、差异表达、通路富集、细胞通讯（CellChat）及亚群分析等 12 个标准步骤 |
+| 🖱️ **零代码交互界面** | 基于 Next.js + Ant Design 的现代化 Web UI，拖拽上传、可视化分组配置、渐进式参数披露 |
+| 📊 **自动报告生成** | 基于 Quarto 渲染生成自包含 HTML / PDF 报告，包含全部图表、统计结果与交互式表格 |
+| ⚡ **实时进度追踪** | WebSocket 流式推送分析日志，支持步骤级重试、取消与状态回溯 |
+| 🔧 **可扩展架构** | Prefect 工作流编排，R 分析脚本与 Python 服务解耦，支持水平扩展 Worker 节点 |
+| ☁️ **多云存储适配** | 兼容阿里云 OSS 与本地文件系统，支持大文件分片上传 |
+
+## 技术架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Nginx (Reverse Proxy)                   │
+├─────────────────────────┬───────────────────────────────────┤
+│   Next.js Frontend      │      FastAPI Backend              │
+│   (App Router / SWR)    │      (Beanie + Motor + MongoDB)   │
+├─────────────────────────┴───────────────────────────────────┤
+│              Prefect Server (Workflow Orchestration)         │
+├─────────────────────────────────────────────────────────────┤
+│  Worker Pool (Docker / K8s)                                 │
+│  ├── R 4.x + Seurat / CellChat / ggplot2 / patchwork        │
+│  └── Python 3.11 + Quarto CLI + Jinja2 报告渲染              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+## 分析流水线（12 步）
+
+| 步骤 | 名称 | 关键工具 |
+|:---:|------|---------|
+| 1 | 数据解析 | Seurat `Read10X` / `Read10X_h5` |
+| 2 | 质量控制 | `nFeature_RNA`、`percent.mt` 过滤 |
+| 3 | 标准化 | LogNormalize / SCTransform |
+| 4 | 批次校正 | Harmony（多样本场景） |
+| 5 | 聚类降维 | PCA + UMAP / t-SNE |
+| 6 | 细胞注释 | 标记基因 + 自动注释 |
+| 7 | 细胞通讯 | CellChat（配体-受体推断） |
+| 8 | 差异表达与富集 | FindAllMarkers + clusterProfiler |
+| 9 | EC 亚群分析 | 内皮细胞细分亚型 |
+| 10 | LSEC 亚群分析 | 肝窦内皮细胞细分 |
+| 11 | 巨噬细胞亚群分析 | Macrophage 细分 |
+| 12 | 报告生成 | Quarto HTML / PDF + Jinja2 模板 |
+
+## 快速开始（Docker Compose）
+
+```bash
+# 1. 克隆仓库
+git clone <repo-url> && cd genflow
+
+# 2. 配置环境变量（必需）。JWT_SECRET / UPLOAD_SIGNATURE_KEY 须为 ≥32 字符随机串，否则后端拒绝启动
+cp backend/.env.example backend/.env
+python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
+
+# 3. 构建 R 分析基础镜像（R + Seurat / CellChat / Quarto，首次构建耗时较长）
+docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+
+# 4. 启动全栈服务
+docker compose up -d --build
+
+# 5. 访问
+# 前端: http://localhost
+# Prefect UI: http://localhost:4200（仅本机可访问，无认证）
+```
+
+> 未配置阿里云短信时，短信验证码为 Mock 模式，验证码打印在 backend 日志中（`docker compose logs backend`）。
+> Mongo / Redis / Prefect 端口仅绑定 `127.0.0.1`，请勿直接暴露到公网。
+
+## Kubernetes 部署
+
+使用 Helm Chart：
+
+```bash
+helm install genflow ./deploy/helm/genflow -f ./deploy/helm/genflow/values-local.yaml
+```
+
+详见 [deploy/README.md](deploy/README.md) 与 [运维手册](deploy/sop/README.md)。
+
+## 项目结构
+
+```
+.
+├── backend/           # FastAPI 服务（认证、项目管理、上传、WebSocket、Prefect 流程）
+├── frontend/          # Next.js 14 前端（App Router）
+├── r_scripts/         # 12 步 R 分析脚本 + utils
+├── quarto_report/     # Quarto 报告模板与渲染配置
+├── deploy/            # Helm Chart 与运维手册
+└── docs/              # 设计文档
+```
+
+## 环境要求
+
+- **Docker** & **Docker Compose**（本地开发）
+- **Kubernetes** >= 1.27（生产部署）
+- **R** >= 4.2（Worker 镜像已内置）
+- **Quarto** >= 1.4（Worker 镜像已内置）
+
+## 相关文档
+
+- [项目创建流程设计](docs/project-creation-flow.md)
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。Worker 镜像中包含的第三方 R 包（如 Seurat、CellChat 等）遵循其各自的许可证。
+
+---
+
+<p align="center">Made with ❤️ for single-cell research.</p>

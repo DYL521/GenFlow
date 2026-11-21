@@ -1,0 +1,96 @@
+# Aliyun ACK production.
+# Differences from staging:
+#   - Larger pools, more replicas
+#   - Heavy tier on dedicated node pool with node selector + tolerations
+#   - HPA enabled, higher replica caps
+#   - Mongo strongly recommended external (managed)
+
+global:
+  imageRegistry: registry.cn-hangzhou.aliyuncs.com/genflow-prod
+  imagePullSecrets:
+    - name: acr-pull-secret
+  imageTag: "0.1.0"
+  storageClass: alicloud-disk-essd
+  domain: genflow.example.com
+
+prefectServer:
+  # Daily baseline; bump via values-burst.yaml when needed.
+  resources:
+    requests: { cpu: "300m", memory: "768Mi" }
+    limits:   { cpu: "1",    memory: "2Gi"   }
+
+prefectPostgres:
+  password: "REPLACE_VIA_secrets_management"
+  storageSize: 50Gi
+  resources:
+    requests: { cpu: "300m", memory: "512Mi" }
+    limits:   { cpu: "1",    memory: "2Gi"   }
+
+prefectWorker:
+  pool: genflow-k8s
+  replicas: 2   # HA: 2 always-on pollers. They're tiny, just create K8s Jobs.
+
+jobTiers:
+  standard:
+    cpu: "4"
+    memory: "16Gi"
+  heavy:
+    cpu: "16"
+    memory: "128Gi"
+    nodeSelector:
+      workload: memory-optimized
+
+backend:
+  # Daily baseline: 2 replicas (HA + headroom for ~30 concurrent users).
+  # HPA bumps up to 12 automatically under CPU pressure (burst → 1000 users).
+  replicas: 2
+  resources:
+    requests: { cpu: "500m", memory: "1Gi" }
+    limits:   { cpu: "2",    memory: "2Gi" }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 12        # set high once; HPA scales on demand
+    targetCPUUtilizationPercentage: 65
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "1",    memory: "1Gi"   }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+mongo:
+  external: true     # Strongly recommend managed Aliyun MongoDB in prod
+  uri: "REPLACE_VIA_secrets_management"
+  database: genflow
+
+oss:
+  endpoint: "https://oss-cn-hangzhou-internal.aliyuncs.com"  # intranet endpoint = no egress fee
+  region: "cn-hangzhou"
+  bucket: "genflow-prod"
+  accessKeyId: "REPLACE_VIA_secrets_management"
+  accessKeySecret: "REPLACE_VIA_secrets_management"
+
+secrets:
+  jwtSecret: "REPLACE_VIA_secrets_management"
+  uploadSignatureKey: "REPLACE_VIA_secrets_management"
+
+storage:
+  backend: oss
+
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    enabled: true
+    secretName: genflow-prod-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "10g"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"

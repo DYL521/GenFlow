@@ -1,0 +1,93 @@
+## 附录 A · 术语表 {#sec-glossary}
+
+本附录解释报告中频繁出现的生信术语. 不熟悉单细胞 RNA 测序的读者可以先看此节再回到分析章节.
+
+### 数据与质控
+
+::: {.glossary-term}
+**scRNA-seq (单细胞 RNA 测序)** · 在单个细胞水平测量基因表达 (而非整个组织的平均). 每个细胞产出一列基因表达量, 通常 10x Genomics 平台每个样本 3,000–10,000 个细胞.
+:::
+
+::: {.glossary-term}
+**UMI** · Unique Molecular Identifier, 标记每条 RNA 分子以去除 PCR 扩增重复. `nCount_RNA` = 一个细胞的 UMI 总数.
+:::
+
+::: {.glossary-term}
+**nFeature_RNA** · 一个细胞检测到至少 1 个 UMI 的基因数. 低 (<200) 通常是空液滴或破裂细胞, 高 (>6000) 可能是双联体 (doublet).
+:::
+
+::: {.glossary-term}
+**percent.mt / mt%** · 线粒体基因 UMI 占该细胞总 UMI 的比例. 高 mt% (>20-25%) 通常意味细胞处于应激或正在凋亡, 应过滤掉.
+:::
+
+::: {.glossary-term}
+**Doublet (双联体)** · 一个微滴中混入 2 个细胞产生的"假细胞", 表达谱看起来像两个 cell type 的混合. DoubletFinder / Scrublet 可识别.
+:::
+
+### 降维与聚类
+
+::: {.glossary-term}
+**PCA (主成分分析)** · 把高维基因表达数据 (~20,000 个基因) 压缩到少数主成分 (~30 个 PC) 上, 保留方差最大的信号方向.
+:::
+
+::: {.glossary-term}
+**UMAP** · Uniform Manifold Approximation and Projection. 把 PCA 后的 30 维进一步降到 2 维, 用于可视化. 邻近的点在原始空间也邻近, 但**远距离没有线性意义**.
+:::
+
+::: {.glossary-term}
+**Louvain / Leiden 聚类** · 基于细胞邻接图找出"社群" (相似细胞的 cluster). `resolution` 越大 cluster 越多. 0.3–0.6 通常给出主要 cell type 的 cluster, 1.0+ 开始细分亚型.
+:::
+
+::: {.glossary-term}
+**Harmony** · 批次校正算法. 不同样本/技术/批次之间的系统性差异会让相同 cell type 的细胞分到不同 cluster. Harmony 在 PCA 空间对齐这些批次. `theta` 越大越激进 (默认 2).
+:::
+
+### 注释与差异分析
+
+::: {.glossary-term}
+**Cell type 注释** · 根据已知 marker 基因 (例如 CD3D = T cell, CD68 = 巨噬细胞) 给每个 cluster 命名. 自动注释可能错, 应人工 review.
+:::
+
+::: {.glossary-term}
+**Module Score** · 用一组 marker 基因 (例如 5-10 个) 的平均表达 - 背景表达, 给每个细胞打分. 分数越高越可能是该 cell type.
+:::
+
+::: {.glossary-term}
+**DEG (差异表达基因)** · 两组之间表达量显著不同的基因. `log2FC` 是 fold change 的对数, `p_val_adj` 是多重检验校正后的 p 值. 典型阈值: |log2FC| > 0.5, p_val_adj < 0.05.
+:::
+
+::: {.glossary-term}
+**GO / KEGG / GSEA 富集** · 输入一组 DEG, 输出"它们共同富集在哪些生物学功能或通路". GO = 基因本体 (BP/MF/CC), KEGG = 通路数据库, GSEA = 全基因排序富集.
+:::
+
+### 细胞通讯
+
+::: {.glossary-term}
+**CellChat** · 一个 R 包, 推断细胞类型之间通过**配体-受体 (LR) 对**进行的信号交流. 例如 "LSEC → 巨噬细胞 经 TGFB1-TGFBR1 通讯" — 意味肝窦内皮细胞分泌 TGFB1 激活巨噬细胞的 TGFBR1 受体.
+:::
+
+::: {.glossary-term}
+**Ligand (配体)** · 由 source 细胞分泌的信号分子, 例如细胞因子 (TNF / IL6)、生长因子 (TGFB1 / VEGFA)、趋化因子 (CXCL12 / CCL2).
+:::
+
+::: {.glossary-term}
+**Receptor (受体)** · target 细胞表面接收配体的蛋白. 配体与受体结合触发 target 细胞内的信号通路.
+:::
+
+::: {.glossary-term}
+**LR pair (配体-受体对)** · 一对 (ligand, receptor) 的组合. 内置数据库 (CellChatDB.human) 包含约 1900 对人源 LR 对, 分三大类: **Secreted Signaling** (分泌型, 如细胞因子)、**ECM-Receptor** (细胞外基质受体, 如 COL-integrin)、**Cell-Cell Contact** (直接接触, 如 Notch-Delta).
+:::
+
+### 肝脏细胞类型
+
+::: {.glossary-term}
+**LSEC** · Liver Sinusoidal Endothelial Cells, 肝窦内皮细胞. 排列在肝窦壁, 高表达 CLEC4G/CLEC4M/FCN2/STAB2, 行使滤过功能. 肝硬化中 LSEC 失分化 (de-capillarization).
+:::
+
+::: {.glossary-term}
+**Kupffer cell** · 肝脏常驻巨噬细胞, 高表达 CD68/MARCO/VSIG4. 来源于胎儿肝祖细胞, 自更新.
+:::
+
+::: {.glossary-term}
+**HSC (Hepatic Stellate Cell)** · 肝星状细胞, 静息时储维生素 A; 激活时 (肝纤维化中) 分化为肌成纤维细胞, 表达 ACTA2/COL1A1, 是纤维化的主要细胞来源.
+:::

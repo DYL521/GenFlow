@@ -1,0 +1,80 @@
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.iml
+.jbeval/
+
+# ── Claude Code internal ──────────────────────────────────────────────────────
+.claude/
+.playwright-mcp/
+
+# ── Secrets / local env ───────────────────────────────────────────────────────
+backend/.env
+backend/.env.host
+.env
+.env.local
+.env.*.local
+
+# Helm values containing real DB passwords / OSS keys — loaded by CI/CD via
+# VALUES_SECRETS_B64 environment secret, never committed.
+*-secrets.yaml
+values-secrets*.yaml
+kubeconfig-*
+
+# ── Analysis data (can be huge — mount as volume or manage separately) ────────
+data/
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.uv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ── Node / Next.js ────────────────────────────────────────────────────────────
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tsbuildinfo
+next-env.d.ts
+
+# ── R ────────────────────────────────────────────────────────────────────────
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+# (docker-compose.yml is committed; ignore local override)
+docker-compose.override.yml
+.superpowers/
+
+
+desgin
+
+# ── Local-only / internal notes (not part of the open-source tree) ────────────
+AGENTS.md
+docs/handoff/
+docs/superpowers/
+docs/TEST_REPORT_*.md
+docs/acceptance-*.md
+docs/product-interaction-*.md
+*.bak
+/[0-9][0-9]-*.png
+/progress_done.png
+/picture/
