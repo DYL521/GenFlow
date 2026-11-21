@@ -1,0 +1,498 @@
+"""Analysis results: HTML/PDF report, result bundles, summary, figures, tables, asset listing."""
+import csv
+import io
+import json
+import re
+import zipfile
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+from typing import List, Optional
+
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+
+from api.project_common import active_run, aware_iso, get_owned_project
+from config import settings
+from models.project import (
+    STEP_DEFINITIONS,
+    Project,
+)
+from models.user import User
+from schemas.project import (
+    AssetsOut,
+    ProjectSummaryOut,
+    ResultZipIn,
+    TablePreviewOut,
+)
+from services.jwt_service import get_current_user
+from services.report_snapshot import safe_archive_file, write_snapshot_tables
+
+_SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
+_LINK_TAG_RE = re.compile(r'<link\b[^>]*>', re.IGNORECASE)
+router = APIRouter()
+
+
+# ── Report endpoints ─────────────────────────────────────────────────────────
+
+@router.get(
+    "/{project_id}/report",
+    summary="查看 HTML 报告",
+    response_description="渲染后的 HTML 报告",
+    response_class=HTMLResponse,
+)
+async def get_report(project_id: str = PathParam(description="项目 ID")):
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if not proj.result_url:
+        raise HTTPException(400, "Report not ready")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        report_path = (
+            Path(settings.local_storage_root) / "projects" / project_id / "report" / "index.html"
+        )
+        if not report_path.exists():
+            raise HTTPException(404, "Report file not found")
+        return HTMLResponse(content=report_path.read_text(encoding="utf-8"))
+    raise HTTPException(501, "OSS report serving not implemented")
+
+
+@router.get(
+    "/{project_id}/report.pdf",
+    summary="下载 PDF 报告",
+    response_description="PDF 文件",
+    response_class=FileResponse,
+)
+async def get_report_pdf(project_id: str = PathParam(description="项目 ID")):
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if not proj.result_url:
+        raise HTTPException(400, "Report not ready")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        pdf = Path(settings.local_storage_root) / "projects" / project_id / "report" / "report.pdf"
+        if not pdf.exists():
+            raise HTTPException(404, "PDF not found")
+        fname = f"GenFlow_report_{project_id[:8]}.pdf"
+        return FileResponse(str(pdf), media_type="application/pdf", filename=fname)
+    raise HTTPException(501, "OSS PDF serving not implemented")
+
+
+@router.get(
+    "/{project_id}/report.zip",
+    summary="下载报告 zip 包",
+    response_description="包含完整报告目录的 zip 文件",
+    response_class=StreamingResponse,
+)
+async def get_report_zip(project_id: str = PathParam(description="项目 ID")):
+    """Return the whole rendered report directory as a zip archive."""
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if not proj.result_url:
+        raise HTTPException(400, "Report not ready")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        report_dir = Path(settings.local_storage_root) / "projects" / project_id / "report"
+        if not report_dir.exists():
+            raise HTTPException(404, "Report directory not found")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in report_dir.rglob("*"):
+                if f.is_file():
+                    zf.write(f, f.relative_to(report_dir))
+        buf.seek(0)
+        fname = f"GenFlow_report_{project_id[:8]}.zip"
+        return StreamingResponse(
+            buf,
+            media_type="application/zip",
+            headers={"Content-Disposition": f"attachment; filename={fname}"},
+        )
+    raise HTTPException(501, "OSS report zip serving not implemented")
+
+
+def _inline_report_css(html: str) -> str:
+    """Replace Next.js stylesheet links with inline <style> blocks.
+
+    The exported result-report.html is meant to be viewed offline.  Browser-side
+    fetch() cannot read http://localhost CSS when the file is opened from
+    file://, so the backend resolves the /_next/static/css/*.css URLs against
+    the local Next.js build directory and inlines the contents.
+    """
+    # Try project-root relative paths first (works regardless of CWD), then
+    # common container layouts and finally the current working directory.
+    project_root = Path(__file__).resolve().parents[2]
+    candidates = [
+        project_root / "frontend" / ".next" / "static" / "css",
+        project_root / ".next" / "static" / "css",
+    ]
+    cwd = Path.cwd()
+    for rel in ("frontend/.next", ".next", "app/frontend/.next", "app/.next"):
+        candidates.append(cwd / rel / "static" / "css")
+    for absolute in ("/app/frontend/.next/static/css", "/app/.next/static/css"):
+        candidates.append(Path(absolute))
+
+    _HREF_RE = re.compile(r'\bhref=["\']([^"\']+)["\']', re.IGNORECASE)
+    _REL_RE = re.compile(r'\brel=["\']([^"\']+)["\']', re.IGNORECASE)
+
+    def replace_link(match: re.Match) -> str:
+        tag = match.group(0)
+        rel_match = _REL_RE.search(tag)
+        href_match = _HREF_RE.search(tag)
+        if not rel_match or rel_match.group(1).lower() != "stylesheet" or not href_match:
+            return tag
+        href = href_match.group(1)
+        if "/_next/static/css/" not in href:
+            return tag
+        filename = href.split("/_next/static/css/")[-1].split("?")[0]
+        if not _SAFE_FILENAME.match(filename):
+            return tag
+        for directory in candidates:
+            css_path = directory / filename
+            if css_path.is_file():
+                try:
+                    css = css_path.read_text(encoding="utf-8")
+                    return f"<style>/* {escape(href)} */\n{css}</style>"
+                except Exception:
+                    continue
+        return tag
+
+    return _LINK_TAG_RE.sub(replace_link, html)
+
+
+async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
+    proj = await get_owned_project(project_id, user)
+    if await active_run(project_id):
+        raise HTTPException(409, "Analysis is running; export after it finishes")
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS result zip serving not implemented")
+
+    sr = Path(settings.local_storage_root).resolve()
+    base = (sr / "projects" / project_id).resolve()
+    if not base.is_relative_to(sr) or not base.exists():
+        raise HTTPException(404, "Project files not found")
+
+    buf = io.BytesIO()
+    include_dirs = ("figures", "tables", "results")
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirname in include_dirs:
+            root = (base / dirname).resolve()
+            if not root.exists() or not str(root).startswith(str(base)):
+                continue
+            for f in root.rglob("*"):
+                if not safe_archive_file(f, base):
+                    continue
+                if dirname == "results" and f.suffix.lower() not in {".json", ".csv"}:
+                    continue
+                zf.write(f, f.relative_to(base))
+        manifest_extra = dict(extra_manifest or {})
+        html = manifest_extra.pop("report_html", None)
+        zf.writestr("manifest.json", json.dumps({
+            "project_id": project_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "project_updated_at": proj.updated_at.isoformat(),
+            "step_cache": [c.model_dump(mode="json") for c in proj.step_cache],
+            "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
+            **manifest_extra,
+        }, ensure_ascii=False, indent=2))
+        if isinstance(html, str) and html.strip():
+            html = write_snapshot_tables(zf, _inline_report_css(html))
+            zf.writestr("result-report.html", html)
+    buf.seek(0)
+    fname = f"GenFlow_result_{project_id[:8]}.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )
+
+
+@router.get(
+    "/{project_id}/result.zip",
+    summary="下载结果资源 zip 包",
+    response_description="包含图表、表格、结果文件的 zip",
+    response_class=StreamingResponse,
+)
+async def get_result_zip(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    """Package the assets that power the unified /result page."""
+    return await _build_result_zip(project_id, user)
+
+
+@router.post(
+    "/{project_id}/result.zip",
+    summary="下载带前端报告配置的结果资源 zip 包",
+    response_description="包含前端报告配置的结果 zip",
+    response_class=StreamingResponse,
+)
+async def post_result_zip(
+    project_id: str = PathParam(description="项目 ID"),
+    body: ResultZipIn = Body(description="报告配置与 HTML"),
+    user: User = Depends(get_current_user),
+):
+    """Package result assets plus the current browser-side report settings."""
+    return await _build_result_zip(project_id, user, {
+        "report_title": body.report_title,
+        "report_config": body.report_config,
+        "report_html": body.report_html,
+    })
+
+
+@router.get(
+    "/{project_id}/summary",
+    summary="获取项目结果摘要",
+    response_description="项目 headline 指标汇总",
+    response_model=ProjectSummaryOut,
+)
+async def get_project_summary(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    """Aggregate the few headline numbers the Result page needs (cells, clusters,
+    cell types, retention, duration) from on-disk audit JSONs so the page
+    doesn't have to keep using mock fixtures. Returns null fields when a
+    step hasn't run yet — frontend should fall back to its placeholders."""
+    proj = await get_owned_project(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        return {}
+    import json as _json
+    sr = Path(settings.local_storage_root).resolve()
+    base = sr / "projects" / project_id / "results"
+
+    def _read(p: Path):
+        try:
+            return _json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    parse = _read(base / "parse_stats.json") or {}
+    qc = _read(base / "step_02_audit.json") or {}
+    ann = _read(base / "step_06_audit.json") or {}
+    clu = _read(base / "step_05_audit.json") or {}
+    enr = _read(base / "step_08_audit.json") or {}
+
+    def _fmt_duration(s: float) -> str:
+        if not s:
+            return ""
+        h = int(s // 3600)
+        m = int((s % 3600) // 60)
+        return f"{h}h {m}min" if h else f"{m}min"
+
+    # Pipeline wall-clock = sum of all step durations we can find.
+    duration_sec = 0.0
+    step_timings = []
+    for n in range(1, 13):
+        a = _read(base / f"step_{n:02d}_audit.json") or {}
+        d = a.get("duration_sec")
+        if isinstance(d, (int, float)):
+            seconds = float(d)
+            duration_sec += seconds
+            step_name = next((name for step, name, _script in STEP_DEFINITIONS if step == n), f"Step {n:02d}")
+            step_timings.append({
+                "step": n,
+                "name": step_name,
+                "duration_sec": round(seconds, 1),
+                "duration_human": _fmt_duration(seconds),
+            })
+
+    # DEG / pathway / cell-comm counts — scan the step-8/11/7 CSV outputs.
+    # Each CSV's row count (minus header) is the natural metric. Failures
+    # (missing file / unreadable) just leave the key absent so the frontend
+    # falls back to mock.
+    tables = sr / "projects" / project_id / "tables"
+    def _count_csv_rows(name: str) -> int:
+        fp = tables / name
+        if not fp.exists():
+            return 0
+        try:
+            with fp.open("rb") as fh:
+                # subtract 1 for header; some files end with newline (don't count)
+                lines = sum(1 for _ in fh)
+                return max(0, lines - 1)
+        except Exception:
+            return 0
+
+    total_degs = sum(
+        _count_csv_rows(f.name) for f in tables.glob("08_deg_*.csv")
+    ) if tables.exists() else 0
+    go_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_go_*.csv")) if tables.exists() else 0
+    kegg_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_kegg_*.csv")) if tables.exists() else 0
+    significant_pathways = go_terms + kegg_terms
+
+    # CellChat LR pair count — Step 7 dumps `07_cellchat_lr_pairs.csv` on success.
+    # If CellChat was skipped (`07_cellchat_skipped.json` exists) report 0.
+    lr_pairs = _count_csv_rows("07_cellchat_lr_pairs.csv")
+    cellchat_skipped = (base / "07_cellchat_skipped.json").exists()
+    samples_by_group = {}
+    cells_by_group = {}
+    for sample in (parse.get("samples") or {}).values():
+        group = sample.get("group") or "Unknown"
+        samples_by_group[group] = samples_by_group.get(group, 0) + 1
+        cells_by_group[group] = cells_by_group.get(group, 0) + int(sample.get("cells") or 0)
+
+    artifacts = []
+    for c in proj.step_cache or []:
+        for out in c.outputs:
+            artifacts.append({
+                "step": c.step,
+                "step_name": c.name,
+                "key": out.key,
+                "filename": out.filename,
+                "size_bytes": out.size_bytes,
+                "file_type": out.file_type,
+            })
+
+    # Per-step resolved params (defaults + user overrides) — the actual values a
+    # run used, for the report to display instead of hardcoded method text. The
+    # project-level organism lives on step 1 and drives species everywhere.
+    resolved_params = [
+        {
+            "step": n,
+            "name": next((name for step, name, _s in STEP_DEFINITIONS if step == n), f"Step {n:02d}"),
+            "params": proj.get_step_params(n),
+        }
+        for n in range(1, 13)
+    ]
+
+    return {
+        "project_name": proj.name,
+        "updated_at": aware_iso(proj.updated_at),
+        "total_cells": qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
+        "samples": parse.get("n_samples"),
+        "samples_by_group": samples_by_group,
+        "cells_by_group": cells_by_group,
+        "retained_pct": qc.get("stats", {}).get("retention_pct"),
+        "clusters": clu.get("stats", {}).get("n_clusters"),
+        "cell_types": ann.get("stats", {}).get("n_cell_types"),
+        "top_types": ann.get("stats", {}).get("top_types") or [],
+        "duration_sec": round(duration_sec, 1) if duration_sec else None,
+        "duration_human": _fmt_duration(duration_sec),
+        "step_timings": step_timings,
+        "deg_cell_types": enr.get("stats", {}).get("cell_types_analysed") or [],
+        "total_degs": total_degs or None,
+        "significant_pathways": significant_pathways or None,
+        "go_terms": go_terms or None,
+        "kegg_terms": kegg_terms or None,
+        "lr_pairs": lr_pairs or None,
+        "cellchat_skipped": cellchat_skipped,
+        "artifacts": artifacts,
+        "step_params": resolved_params,
+    }
+
+
+@router.get(
+    "/{project_id}/figures/{filename}",
+    summary="下载图片文件",
+    response_description="PNG 等图片文件",
+    response_class=FileResponse,
+)
+async def get_figure(
+    project_id: str = PathParam(description="项目 ID"),
+    filename: str = PathParam(description="图片文件名"),
+):
+    if not _SAFE_FILENAME.match(filename):
+        raise HTTPException(400, "Invalid filename")
+    proj = await Project.get(PydanticObjectId(project_id))
+    if not proj:
+        raise HTTPException(404, "Project not found")
+    if settings.local_storage_root and not settings.oss_access_key_id:
+        sr = Path(settings.local_storage_root).resolve()
+        fig = (sr / "projects" / project_id / "figures" / filename).resolve()
+        if not str(fig).startswith(str(sr)):
+            raise HTTPException(403, "Access denied")
+        if not fig.exists():
+            raise HTTPException(404, "Figure not found")
+        return FileResponse(str(fig))
+    raise HTTPException(501, "OSS figure serving not implemented")
+
+
+@router.get(
+    "/{project_id}/tables/{filename}",
+    summary="预览 CSV 表格",
+    response_description="CSV 文件的 JSON 预览",
+    response_model=TablePreviewOut,
+)
+async def get_project_table(
+    project_id: str = PathParam(description="项目 ID"),
+    filename: str = PathParam(description="CSV 文件名"),
+    limit: int = Query(default=80, description="每页行数，范围 1-300"),
+    offset: int = Query(default=0, description="分页偏移量"),
+    q: str = Query(default="", description="行内搜索关键字"),
+    user: User = Depends(get_current_user),
+):
+    """Serve generated CSV outputs as a small JSON preview for the Result page."""
+    await get_owned_project(project_id, user)
+    if not _SAFE_FILENAME.match(filename) or not filename.endswith(".csv"):
+        raise HTTPException(400, "Invalid filename")
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS table serving not implemented")
+
+    limit = max(1, min(limit, 300))
+    offset = max(0, offset)
+    sr = Path(settings.local_storage_root).resolve()
+    fp = (sr / "projects" / project_id / "tables" / filename).resolve()
+    if not str(fp).startswith(str(sr)):
+        raise HTTPException(403, "Access denied")
+    if not fp.exists():
+        raise HTTPException(404, "Table not found")
+
+    with fp.open("r", encoding="utf-8-sig", newline="") as fh:
+        reader = csv.DictReader(fh)
+        columns = reader.fieldnames or []
+        rows = []
+        total_rows = 0
+        filtered_rows = 0
+        needle = q.strip().lower()
+        for row in reader:
+            total_rows += 1
+            if needle and not any(needle in str(value).lower() for value in row.values()):
+                continue
+            if filtered_rows >= offset and len(rows) < limit:
+                rows.append(row)
+            filtered_rows += 1
+
+    return {
+        "filename": filename,
+        "columns": columns,
+        "rows": rows,
+        "total_rows": total_rows,
+        "filtered_rows": filtered_rows,
+        "offset": offset,
+        "limit": limit,
+        "q": q,
+    }
+
+
+@router.get(
+    "/{project_id}/assets",
+    summary="列出结果资源文件",
+    response_description="项目的图片与表格文件名列表",
+    response_model=AssetsOut,
+)
+async def get_project_assets(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    """List generated figures and CSV tables for the unified Result page."""
+    await get_owned_project(project_id, user)
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS asset listing not implemented")
+
+    sr = Path(settings.local_storage_root).resolve()
+    base = (sr / "projects" / project_id).resolve()
+    if not str(base).startswith(str(sr)):
+        raise HTTPException(403, "Access denied")
+
+    def _names(dirname: str, suffix: str) -> List[str]:
+        root = (base / dirname).resolve()
+        if not root.exists() or not str(root).startswith(str(base)):
+            return []
+        return sorted(f.name for f in root.iterdir() if f.is_file() and f.name.endswith(suffix))
+
+    return {
+        "figures": _names("figures", ".png"),
+        "tables": _names("tables", ".csv"),
+    }
