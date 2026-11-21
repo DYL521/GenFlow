@@ -65,6 +65,7 @@ python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); pr
 
 # 3. 构建 R 分析基础镜像（R + Seurat / CellChat / Quarto，首次构建耗时较长）
 docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+#    （若已发布预构建镜像，可跳过本步：export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2）
 
 # 4. 启动全栈服务
 docker compose up -d --build
@@ -74,8 +75,27 @@ docker compose up -d --build
 # Prefect UI: http://localhost:4200（仅本机可访问，无认证）
 ```
 
+> 端口 80 已被占用时：`GENFLOW_HTTP_PORT=8080 docker compose up -d`（下文脚本相应加 `--api http://localhost:8080`）。
+
+### 用示例数据跑通一次（下载约 3 分钟，分析约 3–10 分钟）
+
+示例数据取自公开数据集 [GSE136103](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE136103)（Ramachandran et al., *Nature* 2019，人肝硬化 scRNA-seq）：healthy1 与 cirrhotic1 的 CD45⁺ / CD45⁻ 组分共 4 个样本，每个样本随机下采样至 1,000 个细胞（固定种子，可复现）。
+
+```bash
+# 下载并下采样（仅依赖 Python 标准库，约 32 MB）→ demo-data/GSE136103-mini/
+python3 scripts/fetch_demo_data.py
+
+# 方式 A：网页上传 —— 在「新建项目」页选中该目录下全部 12 个文件，
+#         healthy* / cirrhotic* 会自动归入对照组 / 疾病组。
+
+# 方式 B：一条命令创建项目并启动流水线（--register 会在账号不存在时自动注册）
+python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-password' --register
+```
+
+流水线在第 6 步（细胞注释）后会**有意暂停**，等待人工审核注释结果；脚本会打印审核页链接。加 `--auto-confirm` 可直接接受自动注释并一路跑到报告。
+
 > 未配置阿里云短信时，短信验证码为 Mock 模式，验证码打印在 backend 日志中（`docker compose logs backend`）。
-> Mongo / Redis / Prefect 端口仅绑定 `127.0.0.1`，请勿直接暴露到公网。
+> Mongo / Redis 不映射宿主机端口，Prefect UI 仅绑定 `127.0.0.1`（均无认证），请勿暴露到公网。
 
 ## Kubernetes 部署
 

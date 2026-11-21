@@ -5,7 +5,10 @@
 services:
   mongo:
     ports: !override
-      - "27018:27017"   # host 27017 is taken; internal stays 27017
+      - "127.0.0.1:27018:27017"   # host 27017 is taken; internal stays 27017
+  redis:
+    ports:
+      - "127.0.0.1:6380:6379"
   backend:
     ports:
       - "8001:8000"     # host 8000 taken by an unrelated PyCharm process; map to 8001

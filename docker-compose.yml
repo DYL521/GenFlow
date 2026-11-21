@@ -14,7 +14,7 @@ services:
   mongo:
     image: mongo:7
     restart: unless-stopped
-    ports: ["127.0.0.1:27017:27017"]   # 仅本机；Mongo 未开启认证
+    # 不映射宿主机端口：服务间走内部网络（Mongo 未开启认证）。调试时见 docker-compose.local.yml
     volumes:
       - mongo_data:/data/db
     environment:
@@ -28,7 +28,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports: ["127.0.0.1:6380:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -101,6 +100,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
+      args:
+        # 本地构建的 r-base，或预构建镜像，如 ghcr.io/<owner>/genflow-r-base:4.5.2
+        R_BASE_IMAGE: ${R_BASE_IMAGE:-genflow-r-base:4.5.2}
     restart: unless-stopped
     <<: *backend-env
     environment:
@@ -164,7 +166,7 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "${GENFLOW_HTTP_PORT:-80}:80"   # 80 被占用时：GENFLOW_HTTP_PORT=8080 docker compose up -d
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:

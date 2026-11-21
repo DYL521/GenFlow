@@ -66,6 +66,7 @@ python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); pr
 
 # 3. Build the R analysis base image (R + Seurat / CellChat / Quarto; the first build takes a while)
 docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+#    (or skip this with a prebuilt image: export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2)
 
 # 4. Start the full stack
 docker compose up -d --build
@@ -75,8 +76,28 @@ docker compose up -d --build
 # Prefect UI: http://localhost:4200 (localhost only, no auth)
 ```
 
+> If port 80 is taken: `GENFLOW_HTTP_PORT=8080 docker compose up -d` (and pass `--api http://localhost:8080` to the scripts below).
+
+### Try it with demo data (~3 min download, ~3–10 min analysis)
+
+The demo dataset comes from the public [GSE136103](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE136103) study (Ramachandran et al., *Nature* 2019, human liver cirrhosis scRNA-seq): the CD45⁺ / CD45⁻ fractions of healthy1 and cirrhotic1 (4 samples), each randomly downsampled to 1,000 cells with a fixed seed.
+
+```bash
+# Download + downsample (Python standard library only, ~32 MB) -> demo-data/GSE136103-mini/
+python3 scripts/fetch_demo_data.py
+
+# Option A: web upload — on the New Project page select all 12 files in that folder;
+#           healthy* / cirrhotic* are assigned to Control / Disease automatically.
+
+# Option B: one command creates the project and starts the pipeline
+#           (--register creates the account if it does not exist)
+python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-password' --register
+```
+
+The pipeline **pauses on purpose** after step 6 (cell annotation) so a human can review the labels; the script prints the review link. Add `--auto-confirm` to accept the automatic annotation and run straight through to the report.
+
 > Without Aliyun SMS credentials, OTP runs in mock mode and codes are printed to the backend log (`docker compose logs backend`).
-> Mongo / Redis / Prefect ports bind to `127.0.0.1` only — do not expose them publicly.
+> Mongo / Redis publish no host ports and the Prefect UI binds to `127.0.0.1` only (none have auth) — do not expose them publicly.
 
 ## Kubernetes Deployment
 
