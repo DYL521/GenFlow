@@ -1,4 +1,5 @@
 from typing import List
+
 from pydantic_settings import BaseSettings
 
 _PLACEHOLDER_SECRETS = {"", "dev-secret", "change-me-in-production", "secret", "changeme"}

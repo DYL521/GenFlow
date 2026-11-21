@@ -10,24 +10,24 @@ POST   /api/projects/{id}/runs/{run_id}/reset → force-clear zombie
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Depends, Path, Query, Body
-from beanie import PydanticObjectId
+from datetime import datetime, timezone
+from typing import List, Optional
 
-from models.project import Project, StepCache, STEP_DEFINITIONS, STEP_DEFAULT_PARAMS
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
+
+from models.project import STEP_DEFINITIONS, Project
 from models.run import PipelineRun, StepState
 from models.user import User
 from schemas.runs import (
-    RunIn,
-    RunOut,
-    RunListOut,
     CurrentRunOut,
     RunCancelOut,
+    RunIn,
+    RunListOut,
+    RunOut,
     RunResetOut,
 )
 from services.jwt_service import get_current_user
-from config import settings
 
 router = APIRouter()
 
@@ -193,7 +193,6 @@ async def create_run(
     await proj.save()
 
     # Dispatch Prefect flow run
-    import uuid as _uuid
     from prefect.client.orchestration import get_client as _get_prefect_client
 
     deployment_name = (
@@ -292,6 +291,7 @@ async def cancel_run(
     if run.prefect_flow_run_id:
         try:
             import uuid as _uuid
+
             from prefect.client.orchestration import get_client as _get_prefect_client
             async with _get_prefect_client() as prefect_client:
                 await prefect_client.cancel_flow_run(

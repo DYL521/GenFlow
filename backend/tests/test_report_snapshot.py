@@ -1,7 +1,10 @@
 import io
 import zipfile
+
 import pytest
-from services.report_snapshot import write_snapshot_tables, safe_archive_file
+
+from services.report_snapshot import safe_archive_file, write_snapshot_tables
+
 
 @pytest.fixture(autouse=True)
 def setup_db():

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Fail if env files, secret values files, kubeconfigs or private keys are tracked
 # (or staged, with --staged). Templates (*.env.example, values-secrets.example.yaml)
-# are allowed. Used by CI and by the optional pre-commit hook:
-#   git config core.hooksPath .githooks
+# are allowed. Used by CI and by the `check-secrets` hook in .pre-commit-config.yaml.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -18,7 +17,7 @@ bad="$(printf '%s\n' "$files" \
 
 if [ -n "$bad" ]; then
   echo "Refusing: secret-like files are tracked/staged:" >&2
-  printf '  %s\n' $bad >&2
+  printf '%s\n' "$bad" | sed 's/^/  /' >&2
   echo "Remove them from git (git rm --cached <file>) — they are already in .gitignore." >&2
   exit 1
 fi

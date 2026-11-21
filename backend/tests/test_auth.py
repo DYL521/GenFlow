@@ -1,5 +1,6 @@
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_health(client):
     r = await client.get("/health")
@@ -139,8 +140,8 @@ async def test_otp_disabled_without_sms(client, monkeypatch):
 
 
 async def test_otp_login_does_not_create_account_when_registration_closed(client, monkeypatch):
-    from config import settings
     import api.auth as auth_api
+    from config import settings
 
     async def _ok(phone, code):
         return True

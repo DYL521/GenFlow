@@ -1,6 +1,6 @@
 # backend/tests/test_prefect_model.py
-import pytest
 from models.run import PipelineRun
+
 
 def test_pipeline_run_has_prefect_field():
     """PipelineRun must carry the Prefect flow run ID for cancel/status lookups."""

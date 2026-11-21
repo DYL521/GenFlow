@@ -1,6 +1,7 @@
 import pytest
 from httpx import AsyncClient
 
+
 async def _register_and_login(client: AsyncClient) -> str:
     await client.post("/api/auth/register", json={
         "email": "proj@example.com", "password": "pw12345", "name": "Proj User"
@@ -71,9 +72,10 @@ async def test_delete_project_rejects_other_user(client):
 async def test_list_projects_reflects_running_run(client):
     # Guards the batched active-run lookup (no N+1): a project with a running
     # PipelineRun must surface as running, others as idle, in one list call.
+    from beanie import PydanticObjectId
+
     from models.project import Project as ProjectModel
     from models.run import PipelineRun
-    from beanie import PydanticObjectId
     token = await _register_and_login(client)
     headers = {"Authorization": f"Bearer {token}"}
     p1 = (await client.post("/api/projects", json={"name": "Running"}, headers=headers)).json()["id"]

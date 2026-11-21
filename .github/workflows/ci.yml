@@ -17,12 +17,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hygiene:
-    name: No secrets committed
+  pre-commit:
+    name: pre-commit (hygiene, secrets, ruff, shell, helm, Dockerfiles)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check-secrets.sh
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: azure/setup-helm@v4
+        with: { version: "v3.16.0" }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: pip install pre-commit==4.2.0
+      # Frontend hooks are covered by the frontend job; R by the r-lint job.
+      - run: pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: frontend-eslint,frontend-tsc,r-lint
+
+  r-lint:
+    name: R (parse + lintr on changed lines)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: r-lib/actions/setup-r@v2
+        with: { r-version: "4.5", use-public-rspm: true }
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::lintr
+          dependencies: '"hard"'
+          install-pandoc: false
+      - name: Lint R files changed in this PR / push
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || base="$(git rev-list --max-parents=0 HEAD | tail -1)"
+          base="$(git merge-base "$base" HEAD)"   # only lines this PR / push changed
+          files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.R' '*.r')
+          # Every R file must still parse, changed or not.
+          all=$(git ls-files '*.R' '*.r')
+          Rscript -e 'for (f in commandArgs(TRUE)) invisible(parse(f))' $all
+          if [ -n "$files" ]; then
+            Rscript scripts/pre-commit/r-lint.R --base "$base" $files
+          else
+            echo "no R files changed"
+          fi
 
   backend:
     name: Backend (lint + test)
@@ -49,8 +94,7 @@ jobs:
       - run: uv sync --frozen
 
       - name: Ruff lint
-        run: uv run --with ruff ruff check .
-        continue-on-error: true   # graceful until ruff config is added
+        run: uv run ruff check .   # pinned in the dev group, config in pyproject.toml
 
       - name: Pytest
         run: uv run pytest -q
@@ -72,7 +116,7 @@ jobs:
       - run: npm ci
 
       - name: ESLint
-        run: npm run lint --if-present
+        run: npm run lint -- --max-warnings=0
 
       - name: Typecheck
         run: npx tsc --noEmit

@@ -6,13 +6,14 @@ Serve GenFlow Prefect flows. Blocks forever — intended as the container entryp
 for scheduled runs and executes them as subprocesses in this same container.
 No separate `prefect worker start` or work-pool configuration required.
 """
-import sys
 import os
+import sys
 
 # Ensure /app is on the path when run as `python flows/serve.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from prefect import serve
+
 from flows.pipeline import pipeline_flow, step_flow
 
 if __name__ == "__main__":

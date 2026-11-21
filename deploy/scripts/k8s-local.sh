@@ -65,7 +65,7 @@ check_context() {
   cluster="$(kubectl config view -o jsonpath="{.contexts[?(@.name==\"$KUBE_CONTEXT\")].context.cluster}")"
   server="$(kubectl config view -o jsonpath="{.clusters[?(@.name==\"$cluster\")].cluster.server}")"
   case "$server" in
-    https://127.0.0.1:*|https://localhost:*|https://[::1]:*|https://kubernetes.docker.internal:*|https://*.orb.local:*|https://192.168.*|https://10.*|https://172.*) ;;
+    https://127.0.0.1:*|https://localhost:*|'https://[::1]':*|https://kubernetes.docker.internal:*|https://*.orb.local:*|https://192.168.*|https://10.*|https://172.*) ;;
     *)
       [ "${ALLOW_REMOTE_CONTEXT:-0}" = 1 ] \
         || die "context '$KUBE_CONTEXT' points at $server, which is not a local cluster (set ALLOW_REMOTE_CONTEXT=1 to override)" ;;

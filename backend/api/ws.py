@@ -1,7 +1,9 @@
 import asyncio
 import json
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Path
+
+from fastapi import APIRouter, Path, Query, WebSocket, WebSocketDisconnect
 from redis.asyncio import Redis as AsyncRedis
+
 from config import settings
 from services.jwt_service import decode_token
 

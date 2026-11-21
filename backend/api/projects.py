@@ -1,44 +1,49 @@
-import re
-import io
 import csv
+import io
 import json
+import re
 import zipfile
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Depends, Query, Body
-from fastapi import Path as PathParam
-from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
-from pydantic import BaseModel
 from typing import List, Optional
-from beanie import PydanticObjectId
 
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+
+from config import settings
 from models.project import (
-    Project, GroupingConfig, GroupDef, SampleMeta, StepCache, STEP_DEFINITIONS, TISSUE_PRESETS,
+    STEP_DEFINITIONS,
+    TISSUE_PRESETS,
+    GroupDef,
+    GroupingConfig,
+    Project,
+    SampleMeta,
 )
 from models.run import PipelineRun
 from models.user import User
 from schemas.project import (
-    GroupingConfigIn,
-    ProjectIn,
-    ProjectOut,
-    GroupingOut,
-    SampleDeleteOut,
-    ConfirmAnnotationIn,
+    AnnotationClustersOut,
     AnnotationConfirmOut,
+    AnnotationWarningsOut,
+    AssetsOut,
+    ConfirmAnnotationIn,
+    GroupingConfigIn,
+    GroupingOut,
     MarkersIn,
     MarkersOut,
     MarkersResetOut,
-    AnnotationWarningsOut,
-    AnnotationClustersOut,
-    TablePreviewOut,
-    AssetsOut,
-    ResultZipIn,
+    ProjectIn,
+    ProjectOut,
     ProjectSummaryOut,
+    ResultZipIn,
+    SampleDeleteOut,
+    TablePreviewOut,
 )
 from services.jwt_service import get_current_user
-from config import settings
-from services.report_snapshot import write_snapshot_tables, safe_archive_file
+from services.report_snapshot import safe_archive_file, write_snapshot_tables
 
 _SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
 _LINK_TAG_RE = re.compile(r'<link\b[^>]*>', re.IGNORECASE)
@@ -854,7 +859,7 @@ async def get_annotation_clusters(
     try:
         clusters = _json.loads(fp.read_text(encoding="utf-8"))
     except Exception as e:
-        raise HTTPException(500, f"Failed to parse cluster summary: {e}")
+        raise HTTPException(500, f"Failed to parse cluster summary: {e}") from e
     return {"project_id": project_id, "clusters": clusters}
 
 

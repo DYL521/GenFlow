@@ -4,18 +4,19 @@
 - 配置了阿里云 SMS 时：调用阿里云短信 API 发送真实短信
 OTP 存入 Redis，TTL 5 分钟，同一手机号 60 秒内不能重复发送。
 """
-import random
-import logging
-import json
-import hmac
-import hashlib
 import base64
+import hashlib
+import hmac
+import json
+import logging
+import random
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+
 import httpx
 import redis.asyncio as aioredis
+
 from config import settings
 
 logger = logging.getLogger(__name__)
