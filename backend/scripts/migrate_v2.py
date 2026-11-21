@@ -20,13 +20,13 @@ import os
 import sys
 from datetime import datetime, timezone
 
+from beanie import PydanticObjectId, init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
-from beanie import init_beanie, PydanticObjectId
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import settings
 from models import ALL_MODELS
-from models.project import Project, StepCache, FileRef, STEP_DEFINITIONS, STEP_DEFAULT_PARAMS
+from models.project import STEP_DEFINITIONS, FileRef, Project, StepCache
 from models.run import PipelineRun, StepState
 
 

@@ -1,5 +1,6 @@
 """Pipeline step API schemas."""
-from typing import Optional, List
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 

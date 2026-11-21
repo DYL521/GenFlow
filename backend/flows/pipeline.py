@@ -25,17 +25,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from prefect import flow, task, get_run_logger
+from beanie import PydanticObjectId, init_beanie
+from motor.motor_asyncio import AsyncIOMotorClient
+from prefect import flow, get_run_logger, task
 from prefect.context import get_run_context
 
-from motor.motor_asyncio import AsyncIOMotorClient
-from beanie import init_beanie, PydanticObjectId
-
 from config import settings
-from models import ALL_MODELS
-from models.project import Project, FileRef, STEP_DEFINITIONS
-from models.run import PipelineRun
 from flows.storage import get_storage
+from models import ALL_MODELS
+from models.project import STEP_DEFINITIONS, FileRef, Project
+from models.run import PipelineRun
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -246,7 +245,8 @@ def _run_r_streaming(
 
     t_out = threading.Thread(target=reader, args=(proc.stdout, "stdout"), daemon=True)
     t_err = threading.Thread(target=reader, args=(proc.stderr, "stderr"), daemon=True)
-    t_out.start(); t_err.start()
+    t_out.start()
+    t_err.start()
 
     def flush():
         with batch_lock:
@@ -266,7 +266,8 @@ def _run_r_streaming(
         time.sleep(LOG_FLUSH_INTERVAL_S)
         flush()
 
-    t_out.join(timeout=2); t_err.join(timeout=2)
+    t_out.join(timeout=2)
+    t_err.join(timeout=2)
     flush()
 
     rc = proc.returncode if proc.returncode is not None else -1
@@ -432,8 +433,7 @@ async def _sync_terminal_state(flow, flow_run, state) -> None:
     Called by Prefect when a flow reaches CRASHED or CANCELLED.
     Opens its own Beanie connection (flow hooks run outside the flow's context).
     """
-    run_id     = (flow_run.parameters or {}).get("run_id")
-    project_id = (flow_run.parameters or {}).get("project_id")
+    run_id = (flow_run.parameters or {}).get("run_id")
     if not run_id:
         return
 
@@ -536,7 +536,7 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
                 ], return_exceptions=True)
 
                 failed_steps: list[int] = []
-                for (n, nm, _sc), res in zip(branch_defs, results):
+                for (n, nm, _sc), res in zip(branch_defs, results, strict=True):
                     if isinstance(res, BaseException):
                         logger.error("Branch step %d (%s) raised: %r", n, nm, res)
                         failed_steps.append(n)

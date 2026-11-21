@@ -1,5 +1,7 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 
 async def _auth(client) -> tuple[str, str]:
     await client.post("/api/auth/register", json={
@@ -46,9 +48,10 @@ async def test_presign_rejects_traversal_and_bad_type(client):
 
 @pytest.mark.asyncio
 async def test_local_upload_enforces_size_and_containment(client, monkeypatch, tmp_path):
-    from config import settings
-    from api.upload import _sign_key
     from urllib.parse import quote
+
+    from api.upload import _sign_key
+    from config import settings
     monkeypatch.setattr(settings, "local_storage_root", str(tmp_path))
     monkeypatch.setattr(settings, "oss_access_key_id", "")
     monkeypatch.setattr(settings, "max_file_size_gb", 0)  # cap 0 → any bytes over limit

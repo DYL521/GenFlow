@@ -3,26 +3,25 @@
 Step-level API — params, logs, files, recommendations.
 Run creation is in api/runs.py.
 """
-import os
 from pathlib import Path
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Query, Body
+
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
-from beanie import PydanticObjectId
 
-from models.project import Project, STEP_PARAM_SCHEMA, STEP_DEFAULT_PARAMS, FileRef
+from config import settings
+from models.project import STEP_DEFAULT_PARAMS, STEP_PARAM_SCHEMA, Project
 from models.run import PipelineRun
 from models.user import User
 from schemas.steps import (
     ParamsIn,
-    StepOut,
     StepListOut,
     StepLogOut,
+    StepOut,
     StepParamRecommendOut,
 )
 from services.jwt_service import get_current_user
-from config import settings
 
 router = APIRouter()
 
@@ -194,7 +193,7 @@ async def get_step_log(
     try:
         target.resolve().relative_to(storage_root)
     except ValueError:
-        raise HTTPException(403, "Access denied")
+        raise HTTPException(403, "Access denied") from None
 
     if download:
         return FileResponse(str(target), filename=f"step{step_num:02d}_{target.name}")

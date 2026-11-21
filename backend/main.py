@@ -9,12 +9,15 @@ except Exception:
 
 import logging
 from contextlib import asynccontextmanager
+
+from beanie import init_beanie
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
+
 from config import settings
 from models import ALL_MODELS
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -66,13 +69,13 @@ app.add_middleware(
 async def health():
     return {"status": "ok"}
 
+from api.admin import router as admin_router
 from api.auth import router as auth_router
 from api.projects import router as projects_router
+from api.runs import router as runs_router
+from api.steps import router as steps_router
 from api.upload import router as upload_router
 from api.ws import router as ws_router
-from api.steps import router as steps_router
-from api.runs import router as runs_router
-from api.admin import router as admin_router
 
 app.include_router(auth_router,     prefix="/api/auth",     tags=["auth"])
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])

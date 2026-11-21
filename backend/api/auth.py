@@ -1,22 +1,24 @@
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends, Path
+
+from fastapi import APIRouter, Depends, HTTPException
 from passlib.context import CryptContext
+
+from config import settings
 from models.user import User
 from schemas.auth import (
-    SendOtpIn,
-    SendOtpOut,
-    RegisterIn,
-    LoginPasswordIn,
-    LoginOtpIn,
-    UserOut,
     ChangePasswordIn,
     ChangePasswordOut,
+    LoginOtpIn,
+    LoginPasswordIn,
+    RegisterIn,
+    SendOtpIn,
+    SendOtpOut,
+    UserOut,
 )
 from schemas.common import TokenOut
+from services import rate_limit
 from services.jwt_service import create_token, get_current_user
 from services.sms_service import send_otp, verify_otp
-from services import rate_limit
-from config import settings
 
 router = APIRouter()
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -68,7 +70,7 @@ async def send_otp_endpoint(body: SendOtpIn):
     try:
         result = await send_otp(phone)
     except ValueError as e:
-        raise HTTPException(status_code=429, detail=str(e))
+        raise HTTPException(status_code=429, detail=str(e)) from e
     return SendOtpOut(status=result.get("status", "ok"), phone=phone)
 
 

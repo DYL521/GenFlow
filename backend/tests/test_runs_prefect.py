@@ -2,6 +2,7 @@
 import ast
 import pathlib
 
+
 def test_runs_module_has_no_celery_import():
     """After migration, api/runs.py must not import celery."""
     src = pathlib.Path("api/runs.py").read_text()

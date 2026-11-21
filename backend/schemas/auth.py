@@ -1,6 +1,7 @@
 """Auth API schemas."""
 from typing import Optional
-from pydantic import BaseModel, Field, EmailStr
+
+from pydantic import BaseModel, EmailStr, Field
 
 
 class SendOtpIn(BaseModel):

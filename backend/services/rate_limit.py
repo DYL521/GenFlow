@@ -7,7 +7,9 @@ identifier / phone) and auto-expire, so a legitimate user is unblocked after
 the window even without a successful login.
 """
 import logging
+
 import redis.asyncio as aioredis
+
 from config import settings
 
 logger = logging.getLogger(__name__)

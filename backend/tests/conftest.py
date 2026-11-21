@@ -2,10 +2,11 @@ import os
 
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
 from beanie import init_beanie
+from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import ServerSelectionTimeoutError
+
 from models import ALL_MODELS
 
 TEST_MONGO_URI = os.environ.get("TEST_MONGO_URI", "mongodb://localhost:27017")

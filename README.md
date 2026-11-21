@@ -156,6 +156,10 @@ deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同�
 
 - [项目创建流程设计](docs/project-creation-flow.md)
 
+## 参与贡献
+
+开发环境、代码规范（Python / TypeScript / R）与 pre-commit 钩子见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## 许可证
 
 本项目基于 [MIT License](LICENSE) 开源。Worker 镜像中包含的第三方 R 包（如 Seurat、CellChat 等）遵循其各自的许可证。

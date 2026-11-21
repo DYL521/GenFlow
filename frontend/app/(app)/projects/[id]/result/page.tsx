@@ -1157,6 +1157,7 @@ function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
           <a href={src} target="_blank" rel="noreferrer">{lang === 'zh' ? '打开原图 ↗' : 'Open original ↗'}</a>
         </div>
         <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- backend-served figure shown at native size; next/image needs known dimensions */}
           <img src={src} alt={alt} />
         </div>
       </Modal>

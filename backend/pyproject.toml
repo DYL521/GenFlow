@@ -25,6 +25,7 @@ dev = [
     "pytest==8.2.2",
     "pytest-asyncio==0.23.7",
     "anyio==4.4.0",
+    "ruff==0.8.4",
 ]
 
 [tool.pytest.ini_options]
@@ -34,3 +35,27 @@ pythonpath = ["."]
 
 [tool.uv]
 package = false
+
+# Project lint config — used by CI, pre-commit and editors, so results don't
+# depend on whatever global ruff config a contributor has.
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors, import sorting, bugbear.
+select = ["E4", "E7", "E9", "F", "I", "B"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Query()/Body() in defaults is the intended idiom
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Import after a compatibility shim / sys.path tweak, by design.
+"main.py" = ["E402"]
+"scripts/*.py" = ["E402"]
+"flows/deploy.py" = ["E402"]
+"tests/*" = ["B011"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["api", "config", "flows", "models", "schemas", "services"]

@@ -1,9 +1,10 @@
 from __future__ import annotations
+
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import List, Optional
+
 from beanie import Document, PydanticObjectId
 from pydantic import BaseModel, Field
-
 
 # ── Shared sub-models ────────────────────────────────────────────────────────
 

@@ -20,7 +20,6 @@ from typing import Protocol, runtime_checkable
 
 from config import settings
 
-
 # ── Protocol ──────────────────────────────────────────────────────────────────
 
 @runtime_checkable

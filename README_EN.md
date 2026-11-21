@@ -158,6 +158,10 @@ For production clusters see [deploy/README.md](deploy/README.md) and the [operat
 
 - [Project Creation Flow Design](docs/project-creation-flow.md)
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, code style (Python / TypeScript / R) and the pre-commit hooks.
+
 ## License
 
 Released under the [MIT License](LICENSE). Third-party R packages bundled in the worker image (e.g. Seurat, CellChat) remain under their own licenses.
