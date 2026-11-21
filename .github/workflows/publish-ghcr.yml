@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       build_r_base:
-        description: "Also rebuild the r-base image (slow, only when Dockerfile.r-base changed)"
+        description: "Also rebuild the r-base image (slow, only when docker/r-base.Dockerfile changed)"
         type: boolean
         default: false
   push:
@@ -54,7 +54,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.r-base
+          file: ./docker/r-base.Dockerfile
           push: true
           tags: ${{ steps.n.outputs.prefix }}-r-base:${{ env.R_BASE_TAG }}
           cache-from: type=gha,scope=r-base
@@ -64,7 +64,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.worker
+          file: ./docker/worker.Dockerfile
           push: true
           build-args: R_BASE_IMAGE=${{ steps.n.outputs.prefix }}-r-base:${{ env.R_BASE_TAG }}
           tags: |

@@ -51,7 +51,9 @@
 | 9 | EC Subtype Analysis | Endothelial cell subtyping |
 | 10 | LSEC Subtype Analysis | Liver sinusoidal endothelial subtyping |
 | 11 | Macrophage Subtype Analysis | Macrophage subtyping |
-| 12 | Report Generation | Quarto HTML / PDF + Jinja2 templates |
+| 12 | Report Generation | Quarto HTML / PDF |
+
+> **Tissue presets**: pick Liver / Blood (PBMC) / Other tissue when creating a project. The preset sets step 6's default marker library, the cell types step 8 analyses, and whether the liver-specific steps 9–11 run. Every setting stays adjustable per step, and the marker library can be customised per project.
 
 ## Quick Start (Docker Compose)
 
@@ -65,7 +67,7 @@ cp backend/.env.example backend/.env
 python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
 # 3. Build the R analysis base image (R + Seurat / CellChat / Quarto; the first build takes a while)
-docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 #    (or skip this with a prebuilt image: export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2)
 
 # 4. Start the full stack
@@ -101,24 +103,48 @@ The pipeline **pauses on purpose** after step 6 (cell annotation) so a human can
 
 ## Kubernetes Deployment
 
-Use the Helm chart:
+Local clusters (OrbStack / Docker Desktop / kind / minikube), one command:
 
 ```bash
-helm install genflow ./deploy/helm/genflow -f ./deploy/helm/genflow/values-local.yaml
+deploy/scripts/k8s-local.sh up        # build images -> generate secrets (git-ignored) -> helm deploy
+deploy/scripts/k8s-local.sh status    # pods / services / analysis Jobs
+deploy/scripts/k8s-local.sh down      # uninstall (keeps data; --purge deletes it too)
 ```
 
-See [deploy/README.md](deploy/README.md) and the [operations SOP](deploy/sop/README.md).
+Uses the `orbstack` context by default (override with `KUBE_CONTEXT=...`) and refuses contexts whose API server is not local. Then open http://localhost:8090.
+First run needs the R base image: `BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up`.
+
+For production clusters see [deploy/README.md](deploy/README.md) and the [operations SOP](deploy/sop/README.md).
 
 ## Project Structure
 
 ```
 .
-├── backend/           # FastAPI service (auth, projects, upload, WebSocket, Prefect flows)
-├── frontend/          # Next.js 14 frontend (App Router)
-├── r_scripts/         # 12-step R analysis scripts + utils
-├── quarto_report/     # Quarto report templates and render config
-├── deploy/            # Helm chart and operations SOP
-└── docs/              # Design docs
+├── backend/                 # FastAPI service: auth, projects, upload, WebSocket
+│   ├── api/ models/ schemas/ services/
+│   ├── flows/               # Prefect flows orchestrating the 12-step R pipeline
+│   ├── scripts/             # ops scripts (create_user.py)
+│   └── tests/
+├── frontend/                # Next.js 14 frontend (App Router)
+│   ├── app/                 # routes
+│   ├── components/          # primitives / business / nav / brand
+│   └── lib/                 # API client, pipeline step catalog, i18n, helpers
+├── pipeline/                # analysis code (runs inside the worker image)
+│   ├── r_scripts/           # 12 R step scripts + utils/
+│   └── quarto_report/       # Quarto report templates and render.py
+├── docker/                  # images and container config
+│   ├── r-base.Dockerfile    # R + Seurat / CellChat / Quarto base image
+│   ├── worker.Dockerfile    # analysis worker (Python + R pipeline)
+│   ├── worker-entrypoint.sh
+│   └── nginx.conf           # reverse proxy for docker compose
+├── deploy/
+│   ├── helm/genflow/        # Helm chart (values-local / -test / -prod)
+│   ├── scripts/k8s-local.sh # one-command local K8s deploy (OrbStack / Docker Desktop / kind / minikube)
+│   └── sop/                 # production operations SOP
+├── scripts/                 # dev tools: demo data download, one-command demo project
+├── docs/                    # design docs
+├── docker-compose.yml       # single-host full stack
+└── docker-compose.local.yml # optional override for host port clashes
 ```
 
 ## Requirements

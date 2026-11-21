@@ -2,7 +2,7 @@
 import { AlertTriangle, RotateCcw, Settings, Upload } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { useLang } from '@/lib/i18n'
-import { PIPELINE } from '@/lib/mock/pipeline'
+import { PIPELINE } from '@/lib/pipeline-steps'
 import styles from './styles.module.css'
 
 interface Props {

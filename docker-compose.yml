@@ -99,7 +99,7 @@ services:
   worker:
     build:
       context: .
-      dockerfile: Dockerfile.worker
+      dockerfile: docker/worker.Dockerfile
       args:
         # 本地构建的 r-base，或预构建镜像，如 ghcr.io/<owner>/genflow-r-base:4.5.2
         R_BASE_IMAGE: ${R_BASE_IMAGE:-genflow-r-base:4.5.2}
@@ -109,7 +109,7 @@ services:
       MONGO_URI: mongodb://mongo:27017
       PREFECT_API_URL: http://prefect-server:4200/api
       PREFECT_WORKER_NAME: genflow-worker-1
-      # Thread caps for the OpenBLAS-backed R (see Dockerfile.r-base). Bounds
+      # Thread caps for the OpenBLAS-backed R (see docker/r-base.Dockerfile). Bounds
       # PCA/Harmony/UMAP/SCTransform parallelism and qs2 (de)serialization so a
       # single step uses multiple cores without oversubscribing the box. Keep
       # comfortably below the cpus limit below; revisit once step 7-11 run
@@ -120,8 +120,8 @@ services:
     volumes:
       - ./backend:/app
       - ./data:/data/analysis
-      - ./r_scripts:/r_scripts:ro
-      - ./quarto_report:/quarto_report:ro
+      - ./pipeline/r_scripts:/r_scripts:ro
+      - ./pipeline/quarto_report:/quarto_report:ro
     depends_on:
       mongo:          { condition: service_healthy }
       redis:          { condition: service_healthy }
@@ -168,6 +168,6 @@ services:
     ports:
       - "${GENFLOW_HTTP_PORT:-80}:80"   # 80 被占用时：GENFLOW_HTTP_PORT=8080 docker compose up -d
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       backend: { condition: service_healthy }

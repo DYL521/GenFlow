@@ -9,7 +9,7 @@
 //  - only genuinely-changed grouping / steps are written, against a baseline
 //    seeded from the server at load, so reopening a project writes nothing and
 //    a locally-ahead draft syncs up on first edit.
-import type { ParamValues } from '@/lib/mock/pipeline'
+import type { ParamValues } from '@/lib/pipeline-steps'
 import { toBackendStepParams, fromBackendStepParams } from '@/lib/pipeline-param-map'
 import type { Grouping } from '@/lib/api'
 

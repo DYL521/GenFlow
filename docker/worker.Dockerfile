@@ -1,6 +1,6 @@
 # ─── Prefect Worker (R + Python) ──────────────────────────────────────────────
 # Requires r-base image to be built first:
-#   docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 # In CI, pass --build-arg R_BASE_IMAGE=<registry>/<ns>/r-base:<tag> to use
 # the version stored in ACR instead of a local tag.
 ARG R_BASE_IMAGE=genflow-r-base:4.5.2
@@ -41,11 +41,11 @@ RUN mv /app/pyproject.toml /opt/genflow-build-manifest.toml 2>/dev/null || true 
  && rm -f /app/uv.lock
 
 # R scripts and Quarto report baked in (override via volume in dev)
-COPY r_scripts/ /r_scripts/
-COPY quarto_report/ /quarto_report/
+COPY pipeline/r_scripts/ /r_scripts/
+COPY pipeline/quarto_report/ /quarto_report/
 
 # Worker entrypoint (pool init + deploy + worker start)
-COPY scripts/worker-entrypoint.sh /usr/local/bin/worker-entrypoint.sh
+COPY docker/worker-entrypoint.sh /usr/local/bin/worker-entrypoint.sh
 RUN chmod +x /usr/local/bin/worker-entrypoint.sh
 
 # R_SCRIPTS_DIR is read by pipeline.py and 12_generate_report.R

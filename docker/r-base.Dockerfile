@@ -1,6 +1,6 @@
 # ─── Stage: R base with all bioinformatics packages ───────────────────────────
 # Build once, then tag and push to your registry so workers rebuild in seconds.
-#   docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 FROM rocker/r-ver:4.5.2
 
 # System libraries needed by R packages

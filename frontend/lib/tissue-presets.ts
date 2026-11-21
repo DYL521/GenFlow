@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { getSystemConfig, type TissuePreset } from './api'
-import type { ParamValues } from './mock/pipeline'
+import type { ParamValues } from './pipeline-steps'
 
 export type { TissuePreset }
 

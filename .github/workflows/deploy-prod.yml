@@ -178,7 +178,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.worker
+          file: ./docker/worker.Dockerfile
           build-args: |
             R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.5.2
           push: true

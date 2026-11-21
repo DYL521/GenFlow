@@ -105,7 +105,7 @@ Syntax/parse check the edited scripts before a full run:
 
 ```bash
 for f in 02_qc_filter 03_normalize 04_batch_correct 08_enrichment_comp; do
-  Rscript -e "invisible(parse('r_scripts/$f.R')); cat('$f OK\n')"
+  Rscript -e "invisible(parse('pipeline/r_scripts/$f.R')); cat('$f OK\n')"
 done
 ```
 

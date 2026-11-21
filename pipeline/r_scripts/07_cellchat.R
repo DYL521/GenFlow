@@ -26,7 +26,7 @@ tryCatch({
     skip_note <- list(
       status = "skipped",
       reason = "CellChat package not installed in worker image",
-      hint   = "Install via remotes::install_github('jinworks/CellChat') and rebuild Dockerfile.r-base"
+      hint   = "Install via remotes::install_github('jinworks/CellChat') and rebuild docker/r-base.Dockerfile"
     )
     sk_tmp <- file.path(tempdir(), "07_cellchat_skipped.json")
     writeLines(toJSON(skip_note, auto_unbox = TRUE, pretty = TRUE), sk_tmp)

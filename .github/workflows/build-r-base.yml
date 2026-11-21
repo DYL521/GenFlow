@@ -2,11 +2,11 @@ name: Build r-base image (manual)
 
 # r-base is a 5GB image with R + Seurat + Bioconductor + Quarto. Building it
 # takes 20-40 minutes and is unrelated to day-to-day code changes. Run this
-# workflow manually only when Dockerfile.r-base changes (e.g. adding an R
+# workflow manually only when docker/r-base.Dockerfile changes (e.g. adding an R
 # package). All other workflows pull this image as a base.
 #
 # After running, bump R_BASE_TAG in deploy-test.yml / deploy-prod.yml and
-# R_BASE_IMAGE default in Dockerfile.worker.
+# R_BASE_IMAGE default in docker/worker.Dockerfile.
 
 on:
   workflow_dispatch:
@@ -50,7 +50,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile.r-base
+          file: ./docker/r-base.Dockerfile
           push: true
           tags: |
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:${{ inputs.tag }}
@@ -64,5 +64,5 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Next steps:**" >> $GITHUB_STEP_SUMMARY
           echo "1. Bump \`R_BASE_TAG\` in \`.github/workflows/deploy-test.yml\` and \`deploy-prod.yml\`" >> $GITHUB_STEP_SUMMARY
-          echo "2. Update default in \`Dockerfile.worker\` (ARG R_BASE_IMAGE)" >> $GITHUB_STEP_SUMMARY
+          echo "2. Update default in \`docker/worker.Dockerfile\` (ARG R_BASE_IMAGE)" >> $GITHUB_STEP_SUMMARY
           echo "3. Open a PR; merging triggers worker rebuild against the new r-base" >> $GITHUB_STEP_SUMMARY

@@ -121,7 +121,7 @@ class Project(Document):
 
     # ── Cell-type marker library (step 6) ────────────────────────────────────
     # The marker gene sets that drive auto-annotation live only in
-    # r_scripts/06_annotation.R. We surface them here so the frontend can edit
+    # pipeline/r_scripts/06_annotation.R. We surface them here so the frontend can edit
     # them per-project; the resolved library is injected into step-6 params by
     # flows.pipeline._get_merged_params and consumed by 06_annotation.R.
     def has_custom_markers(self) -> bool:
@@ -228,7 +228,7 @@ STEP_PARAM_SCHEMA: dict = {
 }
 
 # ── Default cell-type marker library ─────────────────────────────────────────
-# Consumed by r_scripts/06_annotation.R for marker-based auto-annotation.
+# Consumed by pipeline/r_scripts/06_annotation.R for marker-based auto-annotation.
 # This is the project's canonical default classification; users may override it
 # per-project via PUT /api/projects/{id}/annotation/markers. Keep gene symbols
 # as HGNC where possible — 06_annotation.R intersects them against the object's

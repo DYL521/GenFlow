@@ -51,7 +51,9 @@
 | 9 | EC 亚群分析 | 内皮细胞细分亚型 |
 | 10 | LSEC 亚群分析 | 肝窦内皮细胞细分 |
 | 11 | 巨噬细胞亚群分析 | Macrophage 细分 |
-| 12 | 报告生成 | Quarto HTML / PDF + Jinja2 模板 |
+| 12 | 报告生成 | Quarto HTML / PDF |
+
+> **组织预设**：新建项目时选择「肝脏 / 外周血 (PBMC) / 通用组织」。预设决定第 6 步的默认 marker 库、第 8 步分析的细胞类型，以及是否运行肝脏专属的第 9–11 步；所有设置均可在各步骤中单独调整，marker 库也可按项目自定义。
 
 ## 快速开始（Docker Compose）
 
@@ -64,7 +66,7 @@ cp backend/.env.example backend/.env
 python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
 # 3. 构建 R 分析基础镜像（R + Seurat / CellChat / Quarto，首次构建耗时较长）
-docker build -f Dockerfile.r-base -t genflow-r-base:4.5.2 .
+docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 #    （若已发布预构建镜像，可跳过本步：export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2）
 
 # 4. 启动全栈服务
@@ -99,24 +101,48 @@ python3 scripts/create_demo_project.py --email demo@example.com --password 'choo
 
 ## Kubernetes 部署
 
-使用 Helm Chart：
+本地集群（OrbStack / Docker Desktop / kind / minikube）一条命令：
 
 ```bash
-helm install genflow ./deploy/helm/genflow -f ./deploy/helm/genflow/values-local.yaml
+deploy/scripts/k8s-local.sh up        # 构建镜像 → 生成密钥（git 忽略）→ helm 部署
+deploy/scripts/k8s-local.sh status    # 查看 Pod / Service / 分析 Job
+deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同数据删除）
 ```
 
-详见 [deploy/README.md](deploy/README.md) 与 [运维手册](deploy/sop/README.md)。
+默认使用 `orbstack` 上下文（`KUBE_CONTEXT=...` 可改），脚本拒绝指向非本地 API Server 的上下文。部署完成后访问 http://localhost:8090 。
+首次需先构建 R 基础镜像：`BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up`。
+
+生产集群见 [deploy/README.md](deploy/README.md) 与 [运维手册](deploy/sop/README.md)。
 
 ## 项目结构
 
 ```
 .
-├── backend/           # FastAPI 服务（认证、项目管理、上传、WebSocket、Prefect 流程）
-├── frontend/          # Next.js 14 前端（App Router）
-├── r_scripts/         # 12 步 R 分析脚本 + utils
-├── quarto_report/     # Quarto 报告模板与渲染配置
-├── deploy/            # Helm Chart 与运维手册
-└── docs/              # 设计文档
+├── backend/                 # FastAPI 服务：认证、项目、上传、WebSocket
+│   ├── api/ models/ schemas/ services/
+│   ├── flows/               # Prefect 流程：编排 12 步 R 流水线
+│   ├── scripts/             # 运维脚本（create_user.py 创建账号）
+│   └── tests/
+├── frontend/                # Next.js 14 前端（App Router）
+│   ├── app/                 # 页面路由
+│   ├── components/          # primitives / business / nav / brand
+│   └── lib/                 # API 客户端、流水线步骤定义、i18n、工具函数
+├── pipeline/                # 分析代码（运行在 worker 镜像内）
+│   ├── r_scripts/           # 12 步 R 分析脚本 + utils/
+│   └── quarto_report/       # Quarto 报告模板与 render.py
+├── docker/                  # 镜像与容器配置
+│   ├── r-base.Dockerfile    # R + Seurat / CellChat / Quarto 基础镜像
+│   ├── worker.Dockerfile    # 分析 worker（Python + R 流水线）
+│   ├── worker-entrypoint.sh
+│   └── nginx.conf           # docker compose 的反向代理
+├── deploy/
+│   ├── helm/genflow/        # Helm Chart（values-local / -test / -prod）
+│   ├── scripts/k8s-local.sh # 本地 K8s 一键部署（OrbStack / Docker Desktop / kind / minikube）
+│   └── sop/                 # 生产运维手册
+├── scripts/                 # 开发工具：示例数据下载、一键创建示例项目
+├── docs/                    # 设计文档
+├── docker-compose.yml       # 单机全栈
+└── docker-compose.local.yml # 本机端口冲突时的覆盖配置（可选）
 ```
 
 ## 环境要求
