@@ -1,13 +1,44 @@
 import asyncio
 import json
 
+from beanie import PydanticObjectId
 from fastapi import APIRouter, Path, Query, WebSocket, WebSocketDisconnect
 from redis.asyncio import Redis as AsyncRedis
 
 from config import settings
+from models.project import Project
+from models.user import User
 from services.jwt_service import decode_token
 
 router = APIRouter()
+
+
+async def _authorize_project_ws(project_id: str, token: str) -> tuple[bool, int]:
+    """Return (authorized, close_code) for a project WebSocket connection."""
+    try:
+        payload = decode_token(token)
+        user_id = payload.get("sub")
+        if not user_id:
+            return False, 4001
+        user_oid = PydanticObjectId(user_id)
+    except Exception:
+        return False, 4001
+
+    user = await User.get(user_oid)
+    if not user:
+        return False, 4001
+
+    try:
+        proj_oid = PydanticObjectId(project_id)
+    except Exception:
+        return False, 4003
+
+    proj = await Project.get(proj_oid)
+    if not proj or proj.user_id != user.id:
+        return False, 4003
+
+    return True, 0
+
 
 @router.websocket("/ws/projects/{project_id}/progress")
 async def ws_progress(
@@ -26,10 +57,9 @@ async def ws_progress(
     coroutine ignores cancellation — hot-reload hangs forever on
     "Waiting for background tasks to complete".
     """
-    try:
-        decode_token(token)
-    except Exception:
-        await websocket.close(code=4001)
+    ok, close_code = await _authorize_project_ws(project_id, token)
+    if not ok:
+        await websocket.close(code=close_code)
         return
 
     await websocket.accept()

@@ -5,13 +5,18 @@ suppressPackageStartupMessages({
 source("utils/params.R")
 source("utils/progress.R")
 source("utils/oss_io.R")
+source("utils/audit.R")
 
-STEP <- 1; STEP_NAME <- "数据解析"
+STEP <- 1; STEP_NAME <- "数据解析"; STEP_START <- Sys.time()
 
 tryCatch({
   args   <- parse_args()
   pid    <- args$project_id
   params <- load_params(args$params)
+
+  min_cells_use    <- as.integer(params$min_cells %||% 3)
+  min_features_use <- as.integer(params$min_features %||% 200)
+  organism_use     <- as.character(params$organism %||% "human")
 
   log_step(STEP, STEP_NAME, 5, "Reading grouping config...")
   grouping <- params$grouping
@@ -49,14 +54,14 @@ tryCatch({
       }
       sobj <- Read10X(data.dir = local_dir)
       sobj <- CreateSeuratObject(counts = sobj, project = sample_name,
-                                 min.cells = 3, min.features = 200)
+                                 min.cells = min_cells_use, min.features = min_features_use)
     } else if (any(grepl("\\.h5$", keys))) {
       h5_key <- keys[grepl("\\.h5$", keys)][1]
       local_h5 <- file.path(local_dir, "data.h5")
       oss_download(h5_key, local_h5)
       sobj <- Read10X_h5(local_h5)
       sobj <- CreateSeuratObject(counts = sobj, project = sample_name,
-                                 min.cells = 3, min.features = 200)
+                                 min.cells = min_cells_use, min.features = min_features_use)
     } else {
       stop(sprintf("Unsupported format for sample %s", sample_name))
     }
@@ -129,6 +134,21 @@ tryCatch({
   writeLines(toJSON(stats, auto_unbox = TRUE), stats_tmp)
   oss_upload(stats_tmp, sprintf("projects/%s/results/parse_stats.json", pid))
   file.remove(stats_tmp)
+
+  write_audit(pid, STEP, STEP_NAME,
+    params_used = list(
+      organism     = organism_use,
+      min_cells    = min_cells_use,
+      min_features = min_features_use
+    ),
+    stats = list(
+      n_samples          = stats$n_samples,
+      n_excluded_samples = length(excluded),
+      total_cells        = stats$total_cells,
+      n_genes            = nrow(merged)
+    ),
+    started_at = STEP_START
+  )
 
   log_done(STEP, STEP_NAME, sprintf(
     "Loaded %d cells from %d samples%s.",

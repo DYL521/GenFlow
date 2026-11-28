@@ -126,10 +126,11 @@ async def test_page_draft_rejects_unknown_key(client):
     assert (await client.put(f"/api/projects/{pid}/drafts/evil", json={"data": {}}, headers=headers)).status_code == 404
 
 @pytest.mark.asyncio
-async def test_summary_exposes_resolved_step_params(client, monkeypatch, tmp_path):
-    # The report reads per-step resolved params from the summary. Organism lives
-    # on step 1 (project-level) and is injected elsewhere — so step 8 must not
-    # carry a stale organism default.
+async def test_summary_exposes_audit_step_params_only(client, monkeypatch, tmp_path):
+    # The report must only surface parameters recorded in step_XX_audit.json,
+    # never mutable project step_params or defaults for unrun steps.
+    import json
+
     from config import settings
     monkeypatch.setattr(settings, "local_storage_root", str(tmp_path))
     monkeypatch.setattr(settings, "oss_access_key_id", "")
@@ -137,11 +138,25 @@ async def test_summary_exposes_resolved_step_params(client, monkeypatch, tmp_pat
     h = {"Authorization": f"Bearer {token}"}
     pid = (await client.post("/api/projects", json={"name": "S"}, headers=h)).json()["id"]
     await client.patch(f"/api/projects/{pid}/steps/1/params", json={"params": {"organism": "mouse"}}, headers=h)
-    sm = (await client.get(f"/api/projects/{pid}/summary", headers=h)).json()
-    sp = {s["step"]: s["params"] for s in sm["step_params"]}
-    assert len(sm["step_params"]) == 12
-    assert sp[1]["organism"] == "mouse"
-    assert "organism" not in sp[8]
+
+    sm_before = (await client.get(f"/api/projects/{pid}/summary", headers=h)).json()
+    by_step_before = {s["step"]: s for s in sm_before["step_params"]}
+    assert len(sm_before["step_params"]) == 12
+    assert by_step_before[1]["source"] == "unavailable"
+    assert by_step_before[1]["params"] == {}
+
+    results_dir = tmp_path / "projects" / pid / "results"
+    results_dir.mkdir(parents=True)
+    (results_dir / "step_01_audit.json").write_text(
+        json.dumps({"step": 1, "params_used": {"organism": "mouse", "min_cells": 5}}),
+        encoding="utf-8",
+    )
+    sm_after = (await client.get(f"/api/projects/{pid}/summary", headers=h)).json()
+    by_step_after = {s["step"]: s for s in sm_after["step_params"]}
+    assert by_step_after[1]["source"] == "audit"
+    assert by_step_after[1]["params"] == {"organism": "mouse", "min_cells": 5}
+    assert by_step_after[8]["source"] == "unavailable"
+    assert "organism" not in by_step_after[8]["params"]
 
 @pytest.mark.asyncio
 async def test_update_grouping(client):

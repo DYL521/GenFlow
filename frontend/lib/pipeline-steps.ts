@@ -1,4 +1,5 @@
 // Pipeline schema — 12 steps, ~40 user-tunable params with teach content.
+import { PARAM_MAP, backendDefault } from './step-catalog'
 // Ported from GenFlow v2 design source (src/pipeline.jsx).
 
 export type Bilingual = { zh: string; en: string }
@@ -529,6 +530,19 @@ export function visibleStepProgress(
 }
 
 export type ParamValues = Record<string, Record<string, unknown>>
+
+// Defaults of every parameter the backend runs come from the backend catalog
+// (see ./step-catalog.ts), so the UI can never start a project with values that
+// differ from what an API-created project would get. Literal defaults above stay
+// only for frontend-only params (and are checked against the catalog in tests).
+for (const step of PIPELINE) {
+  const num = Number(step.id.replace('step', ''))
+  for (const p of step.params) {
+    const key = PARAM_MAP[step.id]?.[p.id]
+    const value = key === undefined ? undefined : backendDefault(num, key)
+    if (value !== undefined) p.default = value as Param['default']
+  }
+}
 
 export function buildDefaults(): ParamValues {
   const out: ParamValues = {}

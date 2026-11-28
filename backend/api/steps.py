@@ -6,12 +6,12 @@ Run creation is in api/runs.py.
 from pathlib import Path
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 
 from config import settings
-from models.project import STEP_DEFAULT_PARAMS, STEP_PARAM_SCHEMA, Project
+from models.project import STEP_PARAM_SCHEMA, Project
 from models.run import PipelineRun
 from models.user import User
 from schemas.steps import (
@@ -143,12 +143,17 @@ async def reset_step_params(
     user: User = Depends(get_current_user),
 ):
     proj = await _get_proj(project_id, user)
-    defaults = dict(STEP_DEFAULT_PARAMS.get(step_num, {}))
+    # Drop the stored overrides instead of writing the raw default table: the
+    # resolved defaults also depend on the tissue preset and the project's
+    # defaults version. Step 6 keeps its custom marker library (edited on the
+    # marker page, reset there separately).
+    stored = dict(proj.step_params.get(str(step_num), {}))
+    kept = {"custom_markers": stored["custom_markers"]} if step_num == 6 and "custom_markers" in stored else None
     col = Project.get_motor_collection()
-    await col.update_one(
-        {"_id": proj.id},
-        {"$set": {f"step_params.{step_num}": defaults}},
-    )
+    if kept:
+        await col.update_one({"_id": proj.id}, {"$set": {f"step_params.{step_num}": kept}})
+    else:
+        await col.update_one({"_id": proj.id}, {"$unset": {f"step_params.{step_num}": ""}})
     proj = await _get_proj(project_id, user)
     c = next((c for c in proj.step_cache if c.step == step_num), None)
     out = _cache_out(c)
@@ -165,6 +170,7 @@ async def reset_step_params(
     response_model=StepLogOut,
 )
 async def get_step_log(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     step_num: int = PathParam(description="步骤编号 1-12"),
     from_offset: int = Query(default=0, description="从该字节偏移量开始读取"),
@@ -173,6 +179,7 @@ async def get_step_log(
     user: User = Depends(get_current_user),
 ):
     await _get_proj(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not settings.local_storage_root:
         raise HTTPException(501, "Log storage not configured")
 
@@ -196,7 +203,11 @@ async def get_step_log(
         raise HTTPException(403, "Access denied") from None
 
     if download:
-        return FileResponse(str(target), filename=f"step{step_num:02d}_{target.name}")
+        return FileResponse(
+            str(target),
+            filename=f"step{step_num:02d}_{target.name}",
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     size = target.stat().st_size
     if tail and tail > 0 and from_offset == 0:
@@ -248,11 +259,11 @@ async def download_step_file(
     if settings.local_storage_root:
         sr = Path(settings.local_storage_root).resolve()
         fp = (sr / file_key).resolve()
-        if not str(fp).startswith(str(sr)):
+        if not fp.is_relative_to(sr):
             raise HTTPException(403, "Access denied")
         if not fp.exists():
             raise HTTPException(404, "File not found")
-        return FileResponse(str(fp), filename=fp.name)
+        return FileResponse(str(fp), filename=fp.name, headers={"Cache-Control": "private, no-store"})
 
     raise HTTPException(501, "OSS file download not implemented")
 

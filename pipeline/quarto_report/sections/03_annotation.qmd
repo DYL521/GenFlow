@@ -8,8 +8,7 @@ method_box(6,
   param_labels = c(
     marker_source = "标记基因来源",
     min_pct       = "最低表达比例"
-  ),
-  default_vals = c(marker_source = "builtin", min_pct = "0.25")
+  )
 )
 ```
 

@@ -10,6 +10,7 @@ from fastapi import Path as PathParam
 from api.project_common import active_run, get_owned_project, project_out
 from config import settings
 from models.project import (
+    PARAM_DEFAULTS_VERSION,
     TISSUE_PRESETS,
     GroupDef,
     GroupingConfig,
@@ -50,6 +51,7 @@ async def create_project(
         name=body.name,
         description=body.description,
         tissue_preset=body.tissue_preset,
+        param_defaults_version=PARAM_DEFAULTS_VERSION,
         created_at=now,
         updated_at=now,
     )

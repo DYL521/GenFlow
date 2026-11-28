@@ -64,6 +64,9 @@ class Project(Document):
     # step 6, which subtype steps (9-11) run by default, and step 8's DEG cell
     # types. Existing projects predate presets and were all liver → default.
     tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | generic")
+    # Which STEP_DEFAULT_PARAMS generation this project resolves defaults from.
+    # Missing on documents created before versioning -> 1 (legacy values).
+    param_defaults_version: int = Field(default=1, description="默认参数版本；旧项目为 1，保持其原有默认值")
     grouping: Optional[GroupingConfig] = Field(default=None, description="样本分组与样本元数据配置")
 
     # Per-step user-configured params: {"1": {...}, "2": {...}, ...}
@@ -110,15 +113,23 @@ class Project(Document):
     def get_preset(self) -> dict:
         return TISSUE_PRESETS.get(self.tissue_preset) or TISSUE_PRESETS["liver"]
 
-    def get_step_params(self, step_num: int) -> dict:
+    def get_default_step_params(self, step_num: int) -> dict:
+        """Defaults for this project before any user override: the catalog,
+        pinned to legacy values for pre-version-2 projects, then the tissue preset."""
         defaults = dict(STEP_DEFAULT_PARAMS.get(step_num, {}))
+        if self.param_defaults_version < 2:
+            defaults.update(LEGACY_DEFAULT_OVERRIDES.get(step_num, {}))
         preset = self.get_preset()
         if step_num in SUBTYPE_STEPS:
             defaults["enabled"] = step_num in preset["subtype_steps"]
         if step_num == 8:
             defaults["deg_cell_types"] = list(preset["deg_cell_types"])
-        defaults.update(self.step_params.get(str(step_num), {}))
         return defaults
+
+    def get_step_params(self, step_num: int) -> dict:
+        params = self.get_default_step_params(step_num)
+        params.update(self.step_params.get(str(step_num), {}))
+        return params
 
     # ── Cell-type marker library (step 6) ────────────────────────────────────
     # The marker gene sets that drive auto-annotation live only in
@@ -143,15 +154,26 @@ class Project(Document):
 
 # ── Pipeline step catalogue ──────────────────────────────────────────────────
 
+# ── Step parameter catalog ──────────────────────────────────────────────────
+# The single source of truth for step defaults and allowed options. The
+# frontend (frontend/lib/generated/step-catalog.json) and the report
+# (pipeline/quarto_report/step-defaults.json) are generated from this module by
+# backend/scripts/export_step_catalog.py; CI fails when they are stale.
+#
+# Defaults version 2 adopted the values the web UI had been sending (they had
+# drifted apart from this table). Projects created before that keep resolving
+# the version-1 values for the keys that changed — see LEGACY_DEFAULT_OVERRIDES.
+PARAM_DEFAULTS_VERSION = 2
+
 STEP_DEFAULT_PARAMS: dict = {
     1:  {"min_cells": 3, "min_features": 200, "organism": "human"},
-    2:  {"min_genes": 500, "max_genes": 6000, "max_mt_pct": 20, "max_percent_hb": 100,
+    2:  {"min_genes": 200, "max_genes": 5000, "max_mt_pct": 20, "max_percent_hb": 5,
         "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"],
         "cellcycle_score": True},  # LogNormalize is more memory-efficient for large cohorts
-    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "sample", "theta": 2, "max_iter": 20},
-    5:  {"n_pcs": 30, "resolution": 0.5, "n_neighbors": 20, "cluster_algo": "Louvain"},
+    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "orig.ident", "theta": 2, "max_iter": 20},
+    5:  {"n_pcs": 30, "resolution": 0.6, "n_neighbors": 30, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
         "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
     # database (step 7) / organism (step 8) are injected per-run from the
@@ -162,10 +184,32 @@ STEP_DEFAULT_PARAMS: dict = {
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True},
-    9:  {"subtype_resolution": 0.3, "enabled": True},
-    10: {"subtype_resolution": 0.3, "enabled": True},
-    11: {"subtype_resolution": 0.3, "enabled": True, "polarization_score": True},
+    9:  {"subtype_resolution": 0.4, "enabled": True},
+    10: {"subtype_resolution": 0.4, "enabled": True},
+    11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
     12: {"title": ""},
+}
+
+# Version-1 values of the defaults that changed in version 2. Applied to projects
+# with param_defaults_version < 2 so an existing project never silently changes
+# the parameters it was analysed with (projects created via the API stored no
+# explicit params and relied on these).
+LEGACY_DEFAULT_OVERRIDES: dict = {
+    2:  {"min_genes": 500, "max_genes": 6000, "max_percent_hb": 100},
+    4:  {"batch_key": "sample"},
+    5:  {"resolution": 0.5, "n_neighbors": 20},
+    9:  {"subtype_resolution": 0.3},
+    10: {"subtype_resolution": 0.3},
+    11: {"subtype_resolution": 0.3},
+}
+
+# Backend parameters without a control in the web UI, and why.
+BACKEND_ONLY_PARAMS: dict = {
+    4:  {"enable_harmony": "legacy switch; integration_method decides"},
+    6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
+         "proportion_test": "always on; no UI control yet"},
+    8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable"},
+    12: {"title": "defaults to the project name"},
 }
 
 STEP_PARAM_SCHEMA: dict = {

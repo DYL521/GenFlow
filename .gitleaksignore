@@ -1,0 +1,6 @@
+# Verified false positives: base64-encoded placeholder strings
+# ("change-me-in-production", "your-key", "your-secret") in the deleted
+# historical template k8s/01-secrets.yaml (commit b0f2ceff, 2026-05-16).
+b0f2ceff4297c9093cd5bdfdffab77281489ddb4:k8s/01-secrets.yaml:kubernetes-secret-yaml:6
+b0f2ceff4297c9093cd5bdfdffab77281489ddb4:k8s/01-secrets.yaml:generic-api-key:13
+b0f2ceff4297c9093cd5bdfdffab77281489ddb4:k8s/01-secrets.yaml:generic-api-key:16

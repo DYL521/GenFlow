@@ -11,9 +11,7 @@ method_box(2,
     mt_pct         = "线粒体比例上限 (%)",
     doublet_enable = "双细胞去除",
     decontx_enable = "环境RNA去污"
-  ),
-  default_vals = c(min_genes = "200", max_genes = "6000", mt_pct = "25",
-                   doublet_enable = "TRUE", decontx_enable = "TRUE")
+  )
 )
 ```
 

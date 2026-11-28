@@ -33,6 +33,7 @@ Kubernetes cluster with `deploy/scripts/k8s-local.sh up`.
 | All files | whitespace, EOF, YAML/JSON/TOML, large files, private keys | `.pre-commit-config.yaml` | `pre-commit run --all-files` |
 | Secrets | `scripts/check-secrets.sh` — no `.env`, secrets values files, kubeconfigs, keys | `.gitignore` | `scripts/check-secrets.sh` |
 | Backend (Python) | ruff | `backend/pyproject.toml` `[tool.ruff]` | `cd backend && uv run ruff check .` |
+| Step catalog | `export_step_catalog.py --check` | `backend/models/project.py` | `cd backend && uv run python scripts/export_step_catalog.py --check` |
 | Backend tests | pytest (needs MongoDB) | `backend/pyproject.toml` | `cd backend && uv run pytest -q` |
 | Frontend | ESLint (0 warnings), `tsc --noEmit` | `frontend/.eslintrc.json`, `tsconfig.json` | `cd frontend && npm run lint && npx tsc --noEmit` |
 | Frontend tests | node:test | `frontend/tests/` | `cd frontend && npm run test:interactions` |

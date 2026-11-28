@@ -4,12 +4,13 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { ChevronRight, Search } from 'lucide-react'
 import { ResultImage as FigureImg } from '@/components/business/ResultImage'
+import { AssetDownload } from '@/components/business/AssetDownload'
 import { Button } from '@/components/primitives/Button'
 import { Modal } from '@/components/primitives/Modal'
 import { useLang } from '@/lib/i18n'
 import { getProjectTable, type ProjectTable } from '@/lib/api'
 import { PIPELINE, formatValue } from '@/lib/pipeline-steps'
-import { fromBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
+import { PARAM_MAP } from '@/lib/step-catalog'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
 import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
 import { preferredColumns, columnLabel, filenameFromSrc, provenanceForFile, formatCell } from './report-format'
@@ -47,7 +48,7 @@ export type RealSummary = {
   artifacts?: Artifact[]
 }
 export type StepTiming = { step: number; name: string; duration_sec?: number | null; duration_human?: string }
-export type StepParamEntry = { step: number; name: string; params: Record<string, unknown> }
+export type StepParamEntry = { step: number; name: string; params: Record<string, unknown>; source?: 'audit' | 'unavailable' }
 export type Artifact = { step: number; step_name: string; key: string; filename: string; size_bytes: number; file_type: string }
 
 // Section numbering + translations for SubSection, provided once by the page.
@@ -115,28 +116,27 @@ export function MethodBox({ title, desc, meta, params }: { title: string; desc: 
   )
 }
 
-// Renders a step's actual run parameters (defaults + user overrides) from the
-// summary, so the report shows the values that produced it rather than fixed
-// text. Backend keys are converted to the frontend schema for labels/formatting,
-// and preview-only params are skipped (they never reached the pipeline).
+// Only display recorded values; editor defaults must never fill gaps in an audit.
 export function StepParams({ step, summary, lang }: { step: number; summary?: RealSummary; lang: 'zh' | 'en' }) {
   const entry = summary?.step_params?.find((s) => s.step === step)
   const def = PIPELINE.find((s) => s.num === step)
-  if (!entry || !def) return null
-  const fv = fromBackendStepParams([{ step, params: entry.params }])[`step${step}`] ?? {}
-  const unsupported = PARAM_MAP_UNSUPPORTED[step] ?? []
-  const rows = def.params.filter((p) => !unsupported.includes(p.id) && fv[p.id] !== undefined)
-  if (rows.length === 0) return null
+  if (!entry || entry.source !== 'audit' || Object.keys(entry.params).length === 0) {
+    return <p className={styles.paramSource}>{lang === 'zh' ? '未记录运行参数，无法核验。' : 'Run parameters were not recorded and cannot be verified.'}</p>
+  }
+  const mapping = PARAM_MAP[`step${step}`] ?? {}
+  const rows = Object.entries(entry.params).map(([key, value]) => {
+    const field = def?.params.find((p) => mapping[p.id] === key)
+    const text = value === null ? '—' : field ? formatValue(field, value, lang)
+      : typeof value === 'boolean' ? (lang === 'zh' ? (value ? '开启' : '关闭') : (value ? 'On' : 'Off'))
+      : Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value)
+    return { key, label: field?.label[lang] ?? key, text }
+  })
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 10 }}>
-      {rows.map((p) => (
-        <span key={p.id} style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
-          {p.label[lang]}:{' '}
-          <span style={{ fontFamily: 'var(--ff-mono)', color: 'var(--ink)', fontWeight: 600 }}>
-            {formatValue(p, fv[p.id], lang)}
-          </span>
-        </span>
-      ))}
+    <div className={styles.paramAudit}>
+      <p className={styles.paramSource}>{lang === 'zh' ? '参数来源：运行审计记录（仅展示已记录值）' : 'Source: run audit (recorded values only)'}</p>
+      <dl className={styles.paramList}>{rows.map((row) => (
+        <div key={row.key}><dt>{row.label}</dt><dd>{row.text}</dd></div>
+      ))}</dl>
     </div>
   )
 }
@@ -221,11 +221,10 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
         <div className={styles.zoomTools}>
           <button type="button" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>{lang === 'zh' ? '适应窗口' : 'Fit to window'}</button>
           <button type="button" aria-pressed={actualSize} onClick={() => setActualSize(true)}>{lang === 'zh' ? '原始尺寸' : 'Actual size'}</button>
-          <a href={src} target="_blank" rel="noreferrer">{lang === 'zh' ? '打开原图 ↗' : 'Open original ↗'}</a>
+          <AssetDownload src={src} filename={filenameFromSrc(src)}>{lang === 'zh' ? '下载原图' : 'Download original'}</AssetDownload>
         </div>
         <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- backend-served figure shown at native size; next/image needs known dimensions */}
-          <img src={src} alt={alt} />
+          <FigureImg src={src} alt={alt} natural actualSize={actualSize} eager />
         </div>
       </Modal>
     </figure>
