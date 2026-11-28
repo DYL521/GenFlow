@@ -141,4 +141,4 @@ class ProjectSummaryOut(BaseModel):
     lr_pairs: Optional[int] = Field(default=None, description="CellChat 显著的配受体对数")
     cellchat_skipped: bool = Field(description="CellChat 是否被跳过")
     artifacts: List[dict] = Field(default=[], description="生成的产物文件列表")
-    step_params: List[dict] = Field(default=[], description="每步实际生效参数（默认+用户覆盖），用于报告展示；形如 {step, name, params}")
+    step_params: List[dict] = Field(default=[], description="每步审计记录中的运行参数；形如 {step, name, params, source}，source 为 audit 或 unavailable，不补入当前默认值")

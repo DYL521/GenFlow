@@ -78,6 +78,13 @@
 .methodBody { padding: 0 15px 14px; }
 .methodBody p { margin: 0 0 12px; font-size: 12px; line-height: 1.85; color: var(--ink-mid); }
 .methodMeta { font: 10px/1.7 var(--ff-mono); color: var(--ink-dim); overflow-wrap: anywhere; }
+.paramAudit { margin-top: 10px; }
+.methodBody .paramSource { margin: 10px 0 6px; font-size: 11px; color: var(--ink-dim); }
+.paramList { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; font-size: 12px; }
+.paramList > div { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; }
+.paramList dt { color: var(--ink-dim); overflow-wrap: anywhere; }
+.paramList dt::after { content: ':'; }
+.paramList dd { margin: 0; font-family: var(--ff-mono); color: var(--ink); font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
 .figureGrid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; align-items: start; }
 .figure { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 0; min-width: 0; overflow: hidden; }
 .figurePreview, .figureScroller { background: #fff; border-radius: 4px; cursor: zoom-in; min-width: 0; }
@@ -92,7 +99,9 @@
 .zoomButton { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 32px; height: 32px; z-index: 2; color: #345368; border: 1px solid #d9e2e9; background: #ffffffed; border-radius: 6px; cursor: zoom-in; }
 .zoomButton:hover { color: #096569; background: #edf8f8; }
 .zoomTools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; }
-.zoomTools button, .zoomTools a { border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 12px; background: var(--surface); color: var(--ink-mid); }
+.zoomTools button, .zoomTools a { border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 12px; background: var(--surface); color: var(--ink-mid); cursor: pointer; }
+.zoomTools button:hover, .zoomTools a:hover { border-color: var(--border-strong); color: var(--ink); background: var(--surface-2); }
+.zoomTools button:disabled { cursor: wait; opacity: .65; }
 .zoomTools button[aria-pressed=true] { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .zoomBody { max-height: calc(100dvh - 220px); overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 6px; }
 .zoomBody img { display: block; width: 100%; max-width: 100%; height: auto; background: #fff; }
@@ -117,7 +126,9 @@
 .dataTable td:first-child { color: var(--primary); font-family: var(--ff-mono); min-width: 110px; }
 .emptyTable { padding: 20px 16px; color: var(--ink-mid); font-size: 12px; }
 .fileList { display: flex; flex-direction: column; gap: 8px; }
-.fileRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; }
+.fileRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px; background: var(--surface-2); color: var(--ink); font: inherit; border: 1px solid var(--border); border-radius: 6px; width: 100%; text-align: start; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.fileRow:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-3); }
+.fileRow:disabled { cursor: wait; opacity: .65; }
 .fileName { min-width: 0; flex: 1; font: 11px/1.7 var(--ff-mono); overflow-wrap: anywhere; }
 .fileStep, .fileSize { font-size: 10px; color: var(--ink-dim); }
 .referenceList { padding-left: 20px; font-size: 12px; color: var(--ink-mid); line-height: 1.9; }

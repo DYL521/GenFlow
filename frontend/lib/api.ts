@@ -8,8 +8,8 @@ export const api = axios.create({ baseURL: BASE })
  *  bare `/api/...` resolves against the page origin, which 404s whenever the
  *  API is served from a different host (CDN, split-origin dev, separate API
  *  domain), so we prepend the API base. Already-absolute URLs (e.g. a presigned
- *  OSS PUT url) are passed through untouched. These asset endpoints are
- *  unauthenticated, so no token is needed. */
+ *  OSS PUT url) are passed through untouched. Protected project assets must be
+ *  fetched through the authenticated API client rather than a direct img URL. */
 export const assetUrl = (path: string) =>
   /^(https?:|wss?:|\/\/)/.test(path) ? path : `${BASE}${path}`
 

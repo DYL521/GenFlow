@@ -9,8 +9,7 @@ method_box(8,
     organism      = "物种",
     pvalue_cutoff = "p 值阈值",
     qvalue_cutoff = "q 值阈值"
-  ),
-  default_vals = c(organism = "human", pvalue_cutoff = "0.05", qvalue_cutoff = "0.2")
+  )
 )
 ```
 

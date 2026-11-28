@@ -9,17 +9,13 @@ from html import escape
 from pathlib import Path
 from typing import List, Optional
 
-from beanie import PydanticObjectId
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from api.project_common import active_run, aware_iso, get_owned_project
 from config import settings
-from models.project import (
-    STEP_DEFINITIONS,
-    Project,
-)
+from models.project import STEP_DEFINITIONS
 from models.user import User
 from schemas.project import (
     AssetsOut,
@@ -28,6 +24,7 @@ from schemas.project import (
     TablePreviewOut,
 )
 from services.jwt_service import get_current_user
+from services.report_params import read_report_params
 from services.report_snapshot import safe_archive_file, write_snapshot_tables
 
 _SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
@@ -43,10 +40,11 @@ router = APIRouter()
     response_description="渲染后的 HTML 报告",
     response_class=HTMLResponse,
 )
-async def get_report(project_id: str = PathParam(description="项目 ID")):
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj:
-        raise HTTPException(404, "Project not found")
+async def get_report(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
     if settings.local_storage_root and not settings.oss_access_key_id:
@@ -55,7 +53,7 @@ async def get_report(project_id: str = PathParam(description="项目 ID")):
         )
         if not report_path.exists():
             raise HTTPException(404, "Report file not found")
-        return HTMLResponse(content=report_path.read_text(encoding="utf-8"))
+        return HTMLResponse(content=report_path.read_text(encoding="utf-8"), headers={"Cache-Control": "private, no-store"})
     raise HTTPException(501, "OSS report serving not implemented")
 
 
@@ -65,10 +63,11 @@ async def get_report(project_id: str = PathParam(description="项目 ID")):
     response_description="PDF 文件",
     response_class=FileResponse,
 )
-async def get_report_pdf(project_id: str = PathParam(description="项目 ID")):
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj:
-        raise HTTPException(404, "Project not found")
+async def get_report_pdf(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
     if settings.local_storage_root and not settings.oss_access_key_id:
@@ -76,7 +75,7 @@ async def get_report_pdf(project_id: str = PathParam(description="项目 ID")):
         if not pdf.exists():
             raise HTTPException(404, "PDF not found")
         fname = f"GenFlow_report_{project_id[:8]}.pdf"
-        return FileResponse(str(pdf), media_type="application/pdf", filename=fname)
+        return FileResponse(str(pdf), media_type="application/pdf", filename=fname, headers={"Cache-Control": "private, no-store"})
     raise HTTPException(501, "OSS PDF serving not implemented")
 
 
@@ -86,11 +85,12 @@ async def get_report_pdf(project_id: str = PathParam(description="项目 ID")):
     response_description="包含完整报告目录的 zip 文件",
     response_class=StreamingResponse,
 )
-async def get_report_zip(project_id: str = PathParam(description="项目 ID")):
+async def get_report_zip(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
     """Return the whole rendered report directory as a zip archive."""
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj:
-        raise HTTPException(404, "Project not found")
+    proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
     if settings.local_storage_root and not settings.oss_access_key_id:
@@ -107,7 +107,7 @@ async def get_report_zip(project_id: str = PathParam(description="项目 ID")):
         return StreamingResponse(
             buf,
             media_type="application/zip",
-            headers={"Content-Disposition": f"attachment; filename={fname}"},
+            headers={"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"},
         )
     raise HTTPException(501, "OSS report zip serving not implemented")
 
@@ -178,7 +178,7 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for dirname in include_dirs:
             root = (base / dirname).resolve()
-            if not root.exists() or not str(root).startswith(str(base)):
+            if not root.exists() or not root.is_relative_to(base):
                 continue
             for f in root.rglob("*"):
                 if not safe_archive_file(f, base):
@@ -204,7 +204,7 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": f"attachment; filename={fname}"},
+        headers={"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"},
     )
 
 
@@ -248,6 +248,7 @@ async def post_result_zip(
     response_model=ProjectSummaryOut,
 )
 async def get_project_summary(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
@@ -256,6 +257,7 @@ async def get_project_summary(
     doesn't have to keep using mock fixtures. Returns null fields when a
     step hasn't run yet — frontend should fall back to its placeholders."""
     proj = await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         return {}
     import json as _json
@@ -345,17 +347,7 @@ async def get_project_summary(
                 "file_type": out.file_type,
             })
 
-    # Per-step resolved params (defaults + user overrides) — the actual values a
-    # run used, for the report to display instead of hardcoded method text. The
-    # project-level organism lives on step 1 and drives species everywhere.
-    resolved_params = [
-        {
-            "step": n,
-            "name": next((name for step, name, _s in STEP_DEFINITIONS if step == n), f"Step {n:02d}"),
-            "params": proj.get_step_params(n),
-        }
-        for n in range(1, 13)
-    ]
+    resolved_params = read_report_params(base)
 
     return {
         "project_name": proj.name,
@@ -392,20 +384,19 @@ async def get_project_summary(
 async def get_figure(
     project_id: str = PathParam(description="项目 ID"),
     filename: str = PathParam(description="图片文件名"),
+    user: User = Depends(get_current_user),
 ):
+    await get_owned_project(project_id, user)
     if not _SAFE_FILENAME.match(filename):
         raise HTTPException(400, "Invalid filename")
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj:
-        raise HTTPException(404, "Project not found")
     if settings.local_storage_root and not settings.oss_access_key_id:
         sr = Path(settings.local_storage_root).resolve()
         fig = (sr / "projects" / project_id / "figures" / filename).resolve()
-        if not str(fig).startswith(str(sr)):
+        if not fig.is_relative_to(sr):
             raise HTTPException(403, "Access denied")
         if not fig.exists():
             raise HTTPException(404, "Figure not found")
-        return FileResponse(str(fig))
+        return FileResponse(str(fig), headers={"Cache-Control": "private, no-store"})
     raise HTTPException(501, "OSS figure serving not implemented")
 
 
@@ -416,6 +407,7 @@ async def get_figure(
     response_model=TablePreviewOut,
 )
 async def get_project_table(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     filename: str = PathParam(description="CSV 文件名"),
     limit: int = Query(default=80, description="每页行数，范围 1-300"),
@@ -425,6 +417,7 @@ async def get_project_table(
 ):
     """Serve generated CSV outputs as a small JSON preview for the Result page."""
     await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not _SAFE_FILENAME.match(filename) or not filename.endswith(".csv"):
         raise HTTPException(400, "Invalid filename")
     if not (settings.local_storage_root and not settings.oss_access_key_id):
@@ -434,7 +427,7 @@ async def get_project_table(
     offset = max(0, offset)
     sr = Path(settings.local_storage_root).resolve()
     fp = (sr / "projects" / project_id / "tables" / filename).resolve()
-    if not str(fp).startswith(str(sr)):
+    if not fp.is_relative_to(sr):
         raise HTTPException(403, "Access denied")
     if not fp.exists():
         raise HTTPException(404, "Table not found")
@@ -473,22 +466,24 @@ async def get_project_table(
     response_model=AssetsOut,
 )
 async def get_project_assets(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """List generated figures and CSV tables for the unified Result page."""
     await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         raise HTTPException(501, "OSS asset listing not implemented")
 
     sr = Path(settings.local_storage_root).resolve()
     base = (sr / "projects" / project_id).resolve()
-    if not str(base).startswith(str(sr)):
+    if not base.is_relative_to(sr):
         raise HTTPException(403, "Access denied")
 
     def _names(dirname: str, suffix: str) -> List[str]:
         root = (base / dirname).resolve()
-        if not root.exists() or not str(root).startswith(str(base)):
+        if not root.exists() or not root.is_relative_to(base):
             return []
         return sorted(f.name for f in root.iterdir() if f.is_file() and f.name.endswith(suffix))
 

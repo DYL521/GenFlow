@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a reproducible bug in GenFlow
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment mode
+      options:
+        - Docker Compose (local)
+        - Kubernetes (Helm)
+        - Local development (uvicorn / next dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include dataset/preset, step number (if pipeline-related), and exact actions.
+      placeholder: |
+        1. Create project with ...
+        2. Run step ...
+        3. Open ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Please redact any tokens, passwords, or private patient/sample identifiers before pasting.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I have checked that this is not a security vulnerability (security issues belong in Security Advisories).
+          required: true

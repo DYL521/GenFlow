@@ -4,6 +4,8 @@ import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { ChevronRight, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
+import { AssetDownload } from '@/components/business/AssetDownload'
+import { fetchProjectAsset } from '@/lib/protected-assets'
 import { CustomizePanel, DEFAULT_REPORT_CONFIG, migrateReportConfig, type ReportConfig, type AccentName } from '@/components/business/CustomizePanel'
 
 import { useLang, useT } from '@/lib/i18n'
@@ -96,6 +98,7 @@ export default function ResultPage() {
   const [openCustomize, setOpenCustomize] = useState(false)
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
   const [downloadingBundle, setDownloadingBundle] = useState(false)
+  const [preparingPrint, setPreparingPrint] = useState(false)
   const isOn = (id: string) => id === RUN_SECTION.id || config.sections[id] !== false
   const enrichmentConfig = { ...DEFAULT_REPORT_CONFIG.enrichment, ...(config.enrichment ?? {}) }
   const tocItems = useMemo(() => {
@@ -258,8 +261,19 @@ export default function ResultPage() {
       return match ? `figures/${decodeURIComponent(match[1])}` : src
     }
     report.querySelectorAll('img').forEach((img) => {
-      img.setAttribute('src', normalizeSrc(img.getAttribute('src') || ''))
+      img.setAttribute('src', normalizeSrc(img.dataset.assetSrc || img.getAttribute('src') || ''))
+      img.style.display = 'block'
+      img.removeAttribute('data-asset-src')
       img.removeAttribute('loading')
+    })
+    report.querySelectorAll('[data-asset-loading]').forEach(el => el.remove())
+    // Keep the downloadable artifact inventory visible in offline HTML even
+    // though interactive <button> controls are hidden in the exported shell.
+    report.querySelectorAll(`button.${styles.fileRow}`).forEach((btn) => {
+      const row = document.createElement('div')
+      row.className = btn.className
+      row.innerHTML = btn.innerHTML
+      btn.replaceWith(row)
     })
     // Inline stylesheets so the exported HTML stays usable offline / outside
     // the Next.js dev server. Falls back to the original <link> on fetch error.
@@ -322,6 +336,24 @@ export default function ResultPage() {
     } finally {
       setDownloadingBundle(false)
     }
+  }
+
+  const handlePrintReport = async () => {
+    setPreparingPrint(true)
+    try {
+      window.dispatchEvent(new Event('genflow:preload-figures'))
+      const srcs = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-asset-src]'))
+        .map((img) => img.dataset.assetSrc)
+        .filter((s): s is string => Boolean(s))
+      const unique = Array.from(new Set(srcs))
+      if (unique.length > 0) {
+        await Promise.allSettled(unique.map((src) => fetchProjectAsset(src)))
+        await new Promise((resolve) => window.setTimeout(resolve, 120))
+      }
+    } finally {
+      setPreparingPrint(false)
+    }
+    window.print()
   }
 
   if (projectError) return <div role="alert">{lang === 'zh' ? '无法加载项目，请返回工作台重试。' : 'Unable to load project. Return to the workbench to retry.'}<Button href="/bench">{lang === 'zh' ? '返回工作台' : 'Back to workbench'}</Button></div>
@@ -421,7 +453,8 @@ export default function ResultPage() {
             <Button
               variant="outline"
               leading={<Printer size={14} />}
-              onClick={() => window.print()}
+              onClick={handlePrintReport}
+              loading={preparingPrint}
             >
               {lang === 'zh' ? '打印 / 另存为 PDF' : 'Print / save as PDF'}
             </Button>
@@ -733,13 +766,13 @@ export default function ResultPage() {
                 <div className={styles.emptyTable}>{lang === 'zh' ? '暂无可下载产物' : 'No downloadable artifacts yet'}</div>
               )}
               {artifacts.map((f) => (
-                <a key={`${f.step}-${f.filename}`} className={styles.fileRow} href={assetUrl(`/api/projects/${id}/steps/${f.step}/files/${encodeURIComponent(f.key)}`)} target="_blank" rel="noreferrer">
+                <AssetDownload key={`${f.step}-${f.filename}`} className={styles.fileRow} src={assetUrl(`/api/projects/${id}/steps/${f.step}/files/${encodeURIComponent(f.key)}`)} filename={f.filename}>
                   <FileText size={16} color="var(--ink-mid)" />
                   <span className={styles.fileName}>{f.filename}</span>
                   <span className={styles.fileStep}>{f.step_name}</span>
                   <span className={styles.fileSize}>{formatBytes(f.size_bytes)}</span>
                   <Download size={14} color="var(--ink-mid)" />
-                </a>
+                </AssetDownload>
               ))}
             </div>
           </section>

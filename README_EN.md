@@ -13,11 +13,11 @@
 | Feature | Description |
 |---------|-------------|
 | 🧬 **All-in-One Pipeline** | Covers 12 standard steps: data parsing, QC, normalization, batch correction, clustering, cell annotation, differential expression, pathway enrichment, CellChat communication, and subtype analysis |
-| 🖱️ **Zero-Code UI** | Modern web UI built with Next.js + Ant Design; drag-and-drop upload, visual grouping, progressive parameter disclosure |
+| 🖱️ **Zero-Code UI** | Next.js with custom React components; drag-and-drop upload, visual grouping, progressive parameter disclosure |
 | 📊 **Automated Reporting** | Self-contained HTML / PDF reports rendered via Quarto, including all figures, statistics, and interactive tables |
 | ⚡ **Real-Time Progress** | WebSocket streaming logs; per-step retry, cancellation, and state recovery |
 | 🔧 **Extensible Architecture** | Prefect workflow orchestration; R scripts decoupled from Python services; horizontally scalable workers |
-| ☁️ **Multi-Cloud Storage** | Compatible with Alibaba Cloud OSS and local filesystem; supports large-file multipart upload |
+| ☁️ **Storage** | Full result viewing and export with local storage; OSS upload integration exists, while result retrieval and export remain incomplete |
 
 ## Architecture
 
@@ -101,6 +101,17 @@ The pipeline **pauses on purpose** after step 6 (cell annotation) so a human can
 > Without Aliyun SMS credentials, OTP runs in mock mode and codes are printed to the backend log (`docker compose logs backend`).
 > Mongo / Redis publish no host ports and the Prefect UI binds to `127.0.0.1` only (none have auth) — do not expose them publicly.
 
+## Current Status & Boundaries
+
+GenFlow is experimental research software. Validate your local deployment with the public demo dataset first; it is not intended for clinical diagnosis. Result pages, figures, and download endpoints require authentication and project ownership checks — do not bypass them via public buckets or reverse-proxy static directories.
+
+- Full workflows currently target local filesystem storage. With OSS configured, several result, table, report, and file download endpoints still return `501`, so OSS is not yet recommended for complete deployments.
+- Some dependencies in the R base image are still installed from CRAN and GitHub default branches rather than fully pinned. For formal studies, archive the image digest, input checksums, sample design, audit records, and parameters; rebuilding at a later time may yield a different environment.
+- The demo `healthy1` / `cirrhotic1` samples each consist of two sorted cell fractions and must not be treated as independent donor replicates. Differential expression falls back to cell-level Wilcoxon testing when replicates are insufficient or pseudobulk is unavailable; treat such results as exploratory and review the statistical design.
+- Resource requirements for large cohorts depend on cell counts, gene counts, and enabled steps; demo runtimes do not reflect real-cohort performance. A clean-room end-to-end reproduction was not completed in this pass.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and deployment boundaries, and the [Release Checklist](docs/release-checklist.md) for pre-release verification.
+
 ## Kubernetes Deployment
 
 Local clusters (OrbStack / Docker Desktop / kind / minikube), one command:
@@ -160,7 +171,11 @@ For production clusters see [deploy/README.md](deploy/README.md) and the [operat
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, code style (Python / TypeScript / R) and the pre-commit hooks.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, code style (Python / TypeScript / R) and the pre-commit hooks, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [CHANGELOG.md](CHANGELOG.md) for release history.
+
+## Citation
+
+If you use GenFlow in your research, please cite it using the metadata in [CITATION.cff](CITATION.cff).
 
 ## License
 

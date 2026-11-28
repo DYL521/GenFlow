@@ -8,8 +8,7 @@ method_box(7,
   param_labels = c(
     database  = "配体-受体数据库",
     min_cells = "最小细胞数"
-  ),
-  default_vals = c(database = "human", min_cells = "10")
+  )
 )
 ```
 

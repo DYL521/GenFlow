@@ -13,11 +13,11 @@
 | 特性 | 说明 |
 |------|------|
 | 🧬 **一站式分析流水线** | 覆盖数据解析、质控、标准化、批次校正、聚类、细胞注释、差异表达、通路富集、细胞通讯（CellChat）及亚群分析等 12 个标准步骤 |
-| 🖱️ **零代码交互界面** | 基于 Next.js + Ant Design 的现代化 Web UI，拖拽上传、可视化分组配置、渐进式参数披露 |
+| 🖱️ **零代码交互界面** | 基于 Next.js + React 自定义组件的 Web UI，拖拽上传、可视化分组配置、渐进式参数披露 |
 | 📊 **自动报告生成** | 基于 Quarto 渲染生成自包含 HTML / PDF 报告，包含全部图表、统计结果与交互式表格 |
 | ⚡ **实时进度追踪** | WebSocket 流式推送分析日志，支持步骤级重试、取消与状态回溯 |
 | 🔧 **可扩展架构** | Prefect 工作流编排，R 分析脚本与 Python 服务解耦，支持水平扩展 Worker 节点 |
-| ☁️ **多云存储适配** | 兼容阿里云 OSS 与本地文件系统，支持大文件分片上传 |
+| ☁️ **存储** | 本地文件系统支持完整结果查看与导出；OSS 上传集成已有实现，结果读取与导出仍待补齐 |
 
 ## 技术架构
 
@@ -99,6 +99,17 @@ python3 scripts/create_demo_project.py --email demo@example.com --password 'choo
 > 未配置阿里云短信时，短信验证码为 Mock 模式，验证码打印在 backend 日志中（`docker compose logs backend`）。
 > Mongo / Redis 不映射宿主机端口，Prefect UI 仅绑定 `127.0.0.1`（均无认证），请勿暴露到公网。
 
+## 当前状态与使用边界
+
+当前为实验性科研软件，建议先用公开示例数据验证本地部署，不用于临床诊断。结果页、图件和下载接口需要登录并校验项目归属；不要通过公开存储桶或反向代理静态目录绕过这些检查。
+
+- 完整流程目前以本地存储模式为基准。配置 OSS 后，部分结果、表格、报告及文件下载接口仍返回 `501`，暂不推荐将 OSS 作为完整部署方案。
+- R 基础镜像的部分依赖仍从 CRAN 和 GitHub 默认分支安装，尚未完整锁定。正式分析应保存镜像摘要、输入校验和、样本设计、审计记录和参数；不同时间重新构建可能产生不同环境。
+- 示例的 healthy1 / cirrhotic1 各包含两个细胞分选组分，不能将其视为独立供体重复。差异分析在缺少样本重复或 pseudobulk 不可用时会回退到逐细胞检验，结果用于探索，需审核实际方法及统计设计。
+- 大样本分析资源需求取决于细胞数、基因数和启用的步骤；示例运行耗时不代表真实队列性能。本轮未完成独立干净环境中的全流程复现验证。
+
+漏洞报告与部署注意事项见 [SECURITY.md](SECURITY.md)，发布前检查见 [发布检查表](docs/release-checklist.md)。
+
 ## Kubernetes 部署
 
 本地集群（OrbStack / Docker Desktop / kind / minikube）一条命令：
@@ -158,7 +169,11 @@ deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同�
 
 ## 参与贡献
 
-开发环境、代码规范（Python / TypeScript / R）与 pre-commit 钩子见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+开发环境、代码规范（Python / TypeScript / R）与 pre-commit 钩子见 [CONTRIBUTING.md](CONTRIBUTING.md)，社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)，版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 学术引用
+
+如果在科研工作中使用了 GenFlow，请参考 [CITATION.cff](CITATION.cff) 引用本软件。
 
 ## 许可证
 

@@ -5,8 +5,7 @@
 #| output: asis
 method_box(10,
   description = "对肝窦内皮细胞（LSEC）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
-  param_labels = c(subtype_resolution = "聚类分辨率"),
-  default_vals = c(subtype_resolution = "0.3")
+  param_labels = c(subtype_resolution = "聚类分辨率")
 )
 ```
 

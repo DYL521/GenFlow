@@ -2,17 +2,14 @@
 import { useEffect, useState } from 'react'
 import { getSystemConfig, type TissuePreset } from './api'
 import type { ParamValues } from './pipeline-steps'
+import { STEP_CATALOG } from './step-catalog'
 
 export type { TissuePreset }
 
-// Mirrors backend models/project.py TISSUE_PRESETS; the server list wins once loaded.
-export const FALLBACK_TISSUE_PRESETS: TissuePreset[] = [
-  { id: 'liver', label: { zh: '肝脏', en: 'Liver' }, subtype_steps: [9, 10, 11], deg_cell_types: ['EC', 'Macrophage'] },
-  { id: 'pbmc', label: { zh: '外周血 (PBMC)', en: 'Blood (PBMC)' }, subtype_steps: [], deg_cell_types: ['T_cell', 'CD14_Monocyte', 'B_cell'] },
-  { id: 'generic', label: { zh: '通用组织', en: 'Other tissue' }, subtype_steps: [], deg_cell_types: [] },
-]
+// Generated from backend/models/project.py TISSUE_PRESETS; the server list wins once loaded.
+export const FALLBACK_TISSUE_PRESETS: TissuePreset[] = STEP_CATALOG.tissue_presets
 
-export const SUBTYPE_STEPS = [9, 10, 11] as const
+export const SUBTYPE_STEPS = STEP_CATALOG.subtype_steps
 
 export function useTissuePresets(): TissuePreset[] {
   const [presets, setPresets] = useState<TissuePreset[]>(FALLBACK_TISSUE_PRESETS)

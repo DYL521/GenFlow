@@ -19,6 +19,10 @@ function loader(globals = {}, overrides = {}) {
     if (!resolved) throw new Error('Missing module: ' + base)
     if (cache.has(resolved)) return cache.get(resolved).exports
     const module = { exports: {} }; cache.set(resolved, module)
+    if (resolved.endsWith('.json')) {
+      module.exports = JSON.parse(fs.readFileSync(resolved, 'utf8'))
+      return module.exports
+    }
     const source = ts.transpileModule(fs.readFileSync(resolved, 'utf8'), { compilerOptions: {
       module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true, target: ts.ScriptTarget.ES2020,
     } }).outputText
@@ -130,6 +134,82 @@ test('launch validates numeric bounds and QC ordering while ignoring unsupported
   params.step5.n_pcs = 30
   params.step5.umap_min_dist = -999
   assert.equal(validatePipelineParams(params).length, 0)
+})
+
+test('report parameters show audit evidence without filling missing editor defaults', () => {
+  const { StepParams } = loader()('app/(app)/projects/[id]/result/report-blocks.tsx')
+  const render = (entry, lang = 'zh') => renderToStaticMarkup(React.createElement(StepParams, {
+    step: 2, lang, summary: { step_params: entry ? [entry] : [] },
+  }))
+  const html = render({ step: 2, source: 'audit', params: { min_genes: 321, doublet_enable: false, custom_threshold: 0 } })
+  assert.match(html, /321/)
+  assert.match(html, /关闭/)
+  assert.match(html, /custom_threshold/)
+  assert.match(html, /运行审计记录/)
+  assert.ok(!html.includes('5000'), 'missing max genes must not become the editor default')
+  assert.match(render(null), /未记录运行参数/)
+  assert.match(render({ step: 2, params: { min_genes: 999 } }), /未记录运行参数/)
+  assert.match(render(null, 'en'), /cannot be verified/)
+})
+
+test('pipeline defaults and options stay aligned with generated backend step catalog', () => {
+  const load = loader()
+  const { PIPELINE } = load('lib/pipeline-steps.ts')
+  const { PARAM_MAP, backendDefault, backendOptions } = load('lib/step-catalog.ts')
+  for (const step of PIPELINE) {
+    const num = Number(step.id.replace('step', ''))
+    const map = PARAM_MAP[step.id] ?? {}
+    for (const param of step.params) {
+      const backendKey = map[param.id]
+      if (!backendKey) continue
+      const expectedDefault = backendDefault(num, backendKey)
+      assert.deepEqual(param.default, expectedDefault, `${step.id}.${param.id} default drifted from catalog`)
+      const allowed = backendOptions(num, backendKey)
+      if (allowed && Array.isArray(param.options)) {
+        for (const opt of param.options) {
+          const val = typeof opt === 'string' ? opt : opt.value
+          assert.ok(allowed.includes(val), `${step.id}.${param.id} option ${val} not in backend catalog`)
+        }
+      }
+    }
+  }
+})
+
+test('protected asset URL guard rejects external origins and non-project paths', () => {
+  const load = loader({ URL, window: { location: { origin: 'http://localhost' } } })
+  const { projectAssetPath } = load('lib/protected-assets.ts')
+  assert.equal(projectAssetPath('/api/projects/abc/figures/06_umap.png?v=1'), '/api/projects/abc/figures/06_umap.png?v=1')
+  assert.equal(projectAssetPath('http://localhost/api/projects/abc/report.pdf'), '/api/projects/abc/report.pdf')
+  assert.throws(() => projectAssetPath('https://evil.example/api/projects/abc/report.pdf'), /Invalid project asset URL/)
+  assert.throws(() => projectAssetPath('/api/auth/me'), /Invalid project asset URL/)
+})
+
+test('protected asset fetch caches blobs per token and supports bypassCache refresh', async () => {
+  let calls = 0
+  let token = 'tok-a'
+  const store = { getItem: (k) => (k === 'token' ? token : null) }
+  const load = loader(
+    { URL, window: { location: { origin: 'http://localhost' } }, localStorage: store },
+    {
+      '@/lib/api': {
+        assetUrl: (p) => p,
+        api: { get: async () => ({ data: `blob-${++calls}` }) },
+      },
+      './api': {
+        assetUrl: (p) => p,
+        api: { get: async () => ({ data: `blob-${++calls}` }) },
+      },
+    },
+  )
+  const { fetchProjectAsset } = load('lib/protected-assets.ts')
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-1')
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-1')
+  assert.equal(calls, 1)
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png', undefined, { bypassCache: true }), 'blob-2')
+  assert.equal(calls, 2)
+  token = 'tok-b'
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-3')
+  assert.equal(calls, 3)
 })
 
 test('completion notice fires only on a real running to terminal transition', () => {

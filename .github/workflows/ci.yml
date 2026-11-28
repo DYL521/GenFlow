@@ -17,6 +17,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secret-history:
+    name: Secret content and full Git history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Scan history (redacted output)
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --log-opts=--all --redact --no-banner
+
   pre-commit:
     name: pre-commit (hygiene, secrets, ruff, shell, helm, Dockerfiles)
     runs-on: ubuntu-latest
@@ -95,6 +107,9 @@ jobs:
 
       - name: Ruff lint
         run: uv run ruff check .   # pinned in the dev group, config in pyproject.toml
+
+      - name: Generated parameter catalog is current
+        run: uv run python scripts/export_step_catalog.py --check
 
       - name: Pytest
         run: uv run pytest -q

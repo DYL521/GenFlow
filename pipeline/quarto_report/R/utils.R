@@ -161,6 +161,7 @@ render_params_appendix <- function() {
     } else {
       rows <- apply(info$param_df, 1, function(r) {
         changed <- !is.null(info$defaults) &&
+                   !identical(as.character(r["默认值"]), "—") &&
                    !identical(as.character(r["设定值"]), as.character(r["默认值"]))
         cls <- if (changed) ' class="param-changed"' else ""
         sprintf('<tr%s><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>',
@@ -380,13 +381,44 @@ load_stats <- function() {
   jsonlite::fromJSON(p)
 }
 
-# ── 输出格式检测 ──────────────────────────────────────────────────────────────
+# ── Step catalog defaults (generated from backend/models/project.py) ──────────
 
-is_pdf_output <- function() {
-  fmt <- tryCatch(knitr::pandoc_to(), error = function(e) NULL)
-  if (is.null(fmt)) fmt <- knitr::opts_knit$get("rmarkdown.pandoc.to")
-  if (is.null(fmt)) fmt <- Sys.getenv("QUARTO_DOCUMENT_OUTPUT_FORMAT", "")
-  !is.null(fmt) && nchar(fmt) > 0 && fmt %in% c("typst", "latex", "pdf", "beamer", "context")
+load_step_defaults <- function(step_n) {
+  catalog <- .GlobalEnv$.GENFLOW_STEP_DEFAULTS
+  if (is.null(catalog)) {
+    candidates <- c("step-defaults.json", file.path("..", "step-defaults.json"))
+    found <- candidates[file.exists(candidates)]
+    catalog <- if (length(found) > 0) {
+      tryCatch(jsonlite::fromJSON(found[1], simplifyVector = FALSE), error = function(e) list())
+    } else {
+      list()
+    }
+    .GlobalEnv$.GENFLOW_STEP_DEFAULTS <- catalog
+  }
+  defs <- catalog$defaults[[as.character(step_n)]] %||% list()
+  # Map R audit parameter names that differ from public backend keys, and
+  # inherit project-level organism (step 1) for database / organism columns.
+  step1_org <- catalog$defaults[["1"]]$organism
+  if (step_n == 2) {
+    if (!is.null(defs$max_mt_pct) && is.null(defs$mt_pct)) defs$mt_pct <- defs$max_mt_pct
+    if (!is.null(defs$max_percent_hb) && is.null(defs$hb_pct)) defs$hb_pct <- defs$max_percent_hb
+  } else if (step_n == 3) {
+    if (!is.null(defs$method) && is.null(defs$norm_method)) defs$norm_method <- defs$method
+    if (!is.null(defs$n_variable_features) && is.null(defs$n_hvg)) defs$n_hvg <- defs$n_variable_features
+  } else if (step_n == 7 && is.null(defs$database) && !is.null(step1_org)) {
+    defs$database <- step1_org
+  } else if (step_n == 8 && is.null(defs$organism) && !is.null(step1_org)) {
+    defs$organism <- step1_org
+  }
+  defs
+}
+
+format_param_value <- function(v) {
+  if (is.null(v)) return("—")
+  if (is.list(v)) v <- unlist(v, use.names = FALSE)
+  if (length(v) == 0) return("—")
+  if (length(v) > 1) return(paste(as.character(v), collapse = ", "))
+  as.character(v)
 }
 
 # ── Audit JSON 读取 ───────────────────────────────────────────────────────────
@@ -432,15 +464,17 @@ method_box <- function(step_n, description = NULL,
   } else ""
 
   # ── 参数表 ───────────────────────────────────────────────────────────────
+  resolved_defaults <- load_step_defaults(step_n)
+  if (!is.null(default_vals)) {
+    for (k in names(default_vals)) resolved_defaults[[k]] <- default_vals[[k]]
+  }
   if (!is.null(param_labels) && length(p) > 0) {
     keys <- intersect(names(param_labels), names(p))
     param_df <- data.frame(
       `参数`    = param_labels[keys],
       `R变量名` = keys,
-      `设定值`  = sapply(keys, function(k) as.character(p[[k]])),
-      `默认值`  = if (!is.null(default_vals)) sapply(keys, function(k) {
-                    d <- default_vals[[k]]; if (is.null(d)) "—" else as.character(d)
-                  }) else rep("—", length(keys)),
+      `设定值`  = sapply(keys, function(k) format_param_value(p[[k]])),
+      `默认值`  = sapply(keys, function(k) format_param_value(resolved_defaults[[k]])),
       check.names      = FALSE,
       stringsAsFactors = FALSE
     )
@@ -508,7 +542,8 @@ method_box <- function(step_n, description = NULL,
   } else {
     tbl_html <- if (!is.null(param_df)) {
       rows <- apply(param_df, 1, function(r) {
-        changed <- !is.null(default_vals) &&
+        changed <- length(resolved_defaults) > 0 &&
+                   !identical(as.character(r["默认值"]), "—") &&
                    !identical(as.character(r["设定值"]), as.character(r["默认值"]))
         cls <- if (changed) ' class="param-changed"' else ""
         sprintf('<tr%s><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>',
@@ -561,7 +596,7 @@ method_box <- function(step_n, description = NULL,
       step = step_n,
       step_name = audit$step_name %||% sprintf("Step %d", step_n),
       param_df = param_df,
-      defaults = default_vals,
+      defaults = if (length(resolved_defaults) > 0) resolved_defaults else NULL,
       software = sw,
       duration_sec = audit$duration_sec,
       finished_at = audit$finished_at

@@ -1,6 +1,6 @@
 from typing import List
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PLACEHOLDER_SECRETS = {"", "dev-secret", "change-me-in-production", "secret", "changeme"}
 
@@ -70,7 +70,6 @@ class Settings(BaseSettings):
         """上传签名密钥，回退到 jwt_secret 保持向下兼容（开发环境）。"""
         return self.upload_signature_key or self.jwt_secret
 
-    class Config:
-        env_file = ".env"
+    model_config = SettingsConfigDict(env_file=".env")
 
 settings = Settings()
