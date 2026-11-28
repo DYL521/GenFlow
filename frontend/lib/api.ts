@@ -64,7 +64,20 @@ export const authLoginOtp = (phone: string, otp: string, name?: string) =>
   api.post('/api/auth/login-otp', { phone, otp, name }).then(r => {
     localStorage.setItem('token', r.data.access_token); return r.data
   })
-export const authMe = () => api.get('/api/auth/me').then(r => r.data)
+export type UserAccount = {
+  id: string
+  name: string
+  email?: string | null
+  phone?: string | null
+  has_password: boolean
+  phone_verified?: boolean
+  quota_gb?: number
+  used_bytes?: number | null
+  created_at?: string | null
+}
+export const authMe = () => api.get<UserAccount>('/api/auth/me').then(r => r.data)
+export const updateProfile = (p: { name?: string; email?: string | null; phone?: string | null }) =>
+  api.patch<UserAccount>('/api/auth/me', p).then(r => r.data)
 export const changePassword = (newPassword: string, currentPassword?: string) =>
   api.post('/api/auth/change-password', { new_password: newPassword, current_password: currentPassword }).then(r => r.data)
 export const authLogout = () => { localStorage.removeItem('token'); window.location.href = '/login' }
