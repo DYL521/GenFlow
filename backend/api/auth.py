@@ -1,9 +1,13 @@
+import os
+from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from passlib.context import CryptContext
+from pydantic import EmailStr, TypeAdapter, ValidationError
 
 from config import settings
+from models.project import Project
 from models.user import User
 from schemas.auth import (
     ChangePasswordIn,
@@ -13,6 +17,7 @@ from schemas.auth import (
     RegisterIn,
     SendOtpIn,
     SendOtpOut,
+    UpdateProfileIn,
     UserOut,
 )
 from schemas.common import TokenOut
@@ -157,15 +162,133 @@ async def login_otp(body: LoginOtpIn):
     return _token_resp(user)
 
 
+def _dir_size_bytes(root: Path) -> int:
+    total = 0
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+async def _compute_user_storage_bytes(user: User) -> Optional[int]:
+    """Sum local disk usage across all projects owned by `user`."""
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        return None
+    try:
+        sr = Path(settings.local_storage_root).resolve()
+        projects = await Project.find(Project.user_id == user.id).to_list()
+    except Exception:
+        return None
+    total = 0
+    for proj in projects:
+        pdir = (sr / "projects" / str(proj.id)).resolve()
+        if pdir.is_relative_to(sr) and pdir.exists():
+            total += _dir_size_bytes(pdir)
+    return total
+
+
+def _user_out(user: User, used_bytes: Optional[int] = None) -> UserOut:
+    created = user.created_at.isoformat() if getattr(user, "created_at", None) else None
+    return UserOut(
+        id=str(user.id),
+        name=user.name,
+        email=user.email,
+        phone=user.phone,
+        has_password=bool(user.password_hash),
+        phone_verified=bool(getattr(user, "phone_verified", False)),
+        quota_gb=int(getattr(user, "quota_gb", 10) or 10),
+        used_bytes=used_bytes,
+        created_at=created,
+    )
+
+
 @router.get(
     "/me",
     summary="获取当前用户信息",
     response_description="当前登录用户信息",
     response_model=UserOut,
 )
-async def me(user: User = Depends(get_current_user)):
-    return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone,
-                   has_password=bool(user.password_hash))
+async def me(response: Response, user: User = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return _user_out(user, used_bytes=await _compute_user_storage_bytes(user))
+
+
+@router.patch(
+    "/me",
+    summary="更新当前用户资料",
+    response_description="更新后的用户信息",
+    response_model=UserOut,
+)
+async def update_me(
+    body: UpdateProfileIn,
+    response: Response,
+    user: User = Depends(get_current_user),
+):
+    """Update display name, email, or phone while preserving at least one login identifier."""
+    response.headers["Cache-Control"] = "private, no-store"
+    fields = body.model_fields_set
+
+    new_name = user.name
+    if "name" in fields:
+        cleaned_name = (body.name or "").strip()
+        if not cleaned_name or len(cleaned_name) > 60:
+            raise HTTPException(status_code=400, detail="姓名不能为空且不超过 60 个字符")
+        new_name = cleaned_name
+
+    new_email = user.email
+    if "email" in fields:
+        raw_email = (body.email or "").strip()
+        if raw_email:
+            try:
+                new_email = str(TypeAdapter(EmailStr).validate_python(raw_email))
+            except ValidationError:
+                raise HTTPException(status_code=400, detail="邮箱格式不正确") from None
+        else:
+            new_email = None
+
+    new_phone = user.phone
+    if "phone" in fields:
+        raw_phone = (body.phone or "").strip()
+        if raw_phone:
+            if not raw_phone.isdigit() or len(raw_phone) != 11:
+                raise HTTPException(status_code=400, detail="手机号格式不正确，请输入 11 位数字")
+            new_phone = raw_phone
+        else:
+            new_phone = None
+
+    if not new_email and not new_phone:
+        raise HTTPException(status_code=400, detail="手机号与邮箱至少保留一项，无法全部解绑")
+
+    if new_email and new_email != user.email:
+        existing = await User.find_one(User.email == new_email)
+        if existing and existing.id != user.id:
+            raise HTTPException(status_code=400, detail="该邮箱已被其他账号使用")
+
+    if new_phone and new_phone != user.phone:
+        existing = await User.find_one(User.phone == new_phone)
+        if existing and existing.id != user.id:
+            raise HTTPException(status_code=400, detail="该手机号已被其他账号使用")
+        user.phone_verified = False
+
+    user.name = new_name
+    user.email = new_email
+    user.phone = new_phone
+    await user.save()
+    return _user_out(user, used_bytes=await _compute_user_storage_bytes(user))
 
 
 @router.post(

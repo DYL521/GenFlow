@@ -85,7 +85,7 @@ services:
       PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:prefect@prefect-db:5432/prefect
       PREFECT_SERVER_API_HOST: 0.0.0.0
     ports:
-      - "127.0.0.1:4200:4200"   # Prefect UI 无认证，仅本机访问
+      - "127.0.0.1:${GENFLOW_PREFECT_PORT:-4200}:4200"   # Prefect UI 无认证，仅本机访问
     depends_on:
       prefect-db: { condition: service_healthy }
     healthcheck:

@@ -63,7 +63,13 @@ export function ResultImage({ src, alt, height = 420, natural = false, actualSiz
   if (failed) return (
     <div role="status" style={{ ...STATUS_STYLE, padding: 24, textAlign: 'center', background: '#f8fafc', borderRadius: 4 }}>
       <p style={{ margin: '0 0 10px' }}>{lang === 'zh' ? '图件尚未生成或加载失败，未显示替代数据。' : 'Figure unavailable or failed to load. No substitute data is shown.'}</p>
-      <Button variant="outline" onClick={() => { setAttempt(n => n + 1); setFailed(false) }}>{lang === 'zh' ? '重试加载' : 'Retry'}</Button>
+      <Button
+        variant="outline"
+        style={{ color: '#182b3c', borderColor: '#cbd5e1', background: '#ffffff' }}
+        onClick={() => { setAttempt(n => n + 1); setFailed(false) }}
+      >
+        {lang === 'zh' ? '重试加载' : 'Retry'}
+      </Button>
     </div>
   )
   const url = loaded?.src === src ? loaded.url : undefined

@@ -202,14 +202,14 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
           palette={chartCfg?.palette}
         />
       ) : (
-      <>
+      <div className={styles.figureFrame}>
       <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
         <Search size={14} />
       </button>
       <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" aria-label={lang === 'zh' ? `放大图件：${alt}` : `Enlarge figure: ${alt}`} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}>
         <FigureImg src={src} alt={alt} height={height} natural />
       </div>
-      </>
+      </div>
       )}
       <figcaption className={styles.caption}>{caption}</figcaption>
       {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
