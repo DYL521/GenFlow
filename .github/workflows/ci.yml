@@ -37,7 +37,7 @@ jobs:
       - run: scripts/check-secrets.sh
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with: { version: "v3.16.0" }
       - uses: actions/cache@v4
         with:
@@ -151,7 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with: { version: "v3.16.0" }
 
       # The chart refuses to render without a strong jwtSecret (real installs
