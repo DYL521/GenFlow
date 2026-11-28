@@ -91,7 +91,7 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
       - id: tag
         run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ./backend
           file: ./backend/Dockerfile
@@ -117,7 +117,7 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
       - id: tag
         run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
@@ -143,7 +143,7 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
       - id: tag
         run: echo "sha=$(git rev-parse --short=12 HEAD)" >> $GITHUB_OUTPUT
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: ./docker/worker.Dockerfile

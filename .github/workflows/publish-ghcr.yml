@@ -51,7 +51,7 @@ jobs:
 
       - name: Build & push r-base
         if: inputs.build_r_base || steps.n.outputs.rbase_exists == 'false'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./docker/r-base.Dockerfile
@@ -61,7 +61,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=r-base
 
       - name: Build & push worker
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./docker/worker.Dockerfile
