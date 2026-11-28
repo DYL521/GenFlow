@@ -24,7 +24,7 @@ dependencies = [
 dev = [
     "pytest==8.2.2",
     "pytest-asyncio==0.23.7",
-    "anyio==4.4.0",
+    "anyio==4.16.0",
     "ruff==0.8.4",
 ]
 
