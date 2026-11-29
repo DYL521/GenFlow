@@ -68,7 +68,7 @@ jobs:
     if: needs.detect.outputs.any == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: lewagon/wait-on-check-action@v1.3.4
+      - uses: lewagon/wait-on-check-action@v1.9.1
         with:
           ref: ${{ github.sha }}
           check-regexp: '^(Backend|Frontend|Helm).*$'
