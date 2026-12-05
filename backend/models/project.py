@@ -307,6 +307,7 @@ DEFAULT_CELLTYPE_MARKERS: dict = {
     "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
     "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
                       "RGS5", "TAGLN", "MYL9"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1", "ITGA2B"],
 }
 
 # ── Tissue presets ───────────────────────────────────────────────────────────
@@ -327,7 +328,7 @@ PBMC_CELLTYPE_MARKERS: dict = {
     "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
     "DC":            ["FCER1A", "CD1C", "CLEC10A"],
     "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
-    "Platelet":      ["PPBP", "PF4"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1"],
 }
 
 GENERIC_CELLTYPE_MARKERS: dict = {

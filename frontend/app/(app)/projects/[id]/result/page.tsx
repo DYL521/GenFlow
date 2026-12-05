@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowUp, ChevronRight, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { fetchProjectAsset } from '@/lib/protected-assets'
@@ -14,7 +14,7 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/report-sections'
 import { DEFAULT_PALETTE } from '@/lib/report-charts'
 import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataTable, ProjectIdContext, ChartCfgContext, RealSummary, ReportNavContext, SubSection } from './report-blocks'
-import { captionForTable, formatBytes, escapeHtml } from './report-format'
+import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import styles from './styles.module.css'
@@ -126,6 +126,24 @@ export default function ResultPage() {
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
   const [showBackTop, setShowBackTop] = useState(false)
+  const [methodsLang, setMethodsLang] = useState<'zh' | 'en' | null>(null)
+  const [methodsCopied, setMethodsCopied] = useState(false)
+  const activeMethodsLang = methodsLang ?? lang
+  const methodsProse = useMemo(
+    () => generateMaterialsMethods(realSummary, activeMethodsLang),
+    [realSummary, activeMethodsLang],
+  )
+  const copyMethods = async () => {
+    if (!methodsProse) return
+    try {
+      await navigator.clipboard.writeText(methodsProse)
+      setMethodsCopied(true)
+      window.setTimeout(() => setMethodsCopied(false), 1800)
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制论文 Methods 段落' : 'Materials & Methods copied to clipboard' })
+    } catch {
+      toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败，请手动选中文本复制' : 'Copy failed — please select and copy the text manually' })
+    }
+  }
 
   // Load saved config last-used (if any version) — fallback default.
   // Load report config: cloud copy (cross-device) wins over the local one, else
@@ -772,6 +790,47 @@ export default function ResultPage() {
                 ? '本报告采用单细胞转录组常见分析框架组织结果：质控与归一化、降维聚类、细胞类型注释、样本层面差异表达、通路富集和配体-受体通讯推断。统计显著性、效应量、样本重复和生物学背景应共同用于解释结果。'
                 : 'This report follows common scRNA-seq analysis practice: QC and normalization, embedding and clustering, cell-type annotation, sample-aware differential expression, pathway enrichment, and ligand-receptor communication inference. Statistical significance, effect size, biological replication, and context should be interpreted together.'}</p>
             </div>
+            {methodsProse && (
+              <div className={styles.methodsCard}>
+                <div className={styles.methodsHead}>
+                  <div>
+                    <div className={styles.methodsTitle}>
+                      {lang === 'zh' ? '自动生成的论文 Materials & Methods 草稿' : 'Auto-generated Materials & Methods draft'}
+                    </div>
+                    <div className={styles.methodsSub}>
+                      {lang === 'zh' ? '基于本次运行的真实审计参数与统计结果拼装，可直接粘贴至稿件方法部分。' : 'Assembled strictly from recorded audit parameters and run statistics; ready to paste into a manuscript.'}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`${styles.compTab} ${activeMethodsLang === 'zh' ? styles.compTabActive : ''}`}
+                      aria-pressed={activeMethodsLang === 'zh'}
+                      onClick={() => setMethodsLang('zh')}
+                    >
+                      中文
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.compTab} ${activeMethodsLang === 'en' ? styles.compTabActive : ''}`}
+                      aria-pressed={activeMethodsLang === 'en'}
+                      onClick={() => setMethodsLang('en')}
+                    >
+                      English
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      leading={methodsCopied ? <Check size={13} /> : <Copy size={13} />}
+                      onClick={copyMethods}
+                    >
+                      {methodsCopied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制方法段落' : 'Copy Methods')}
+                    </Button>
+                  </div>
+                </div>
+                <div className={styles.methodsBody}>{methodsProse}</div>
+              </div>
+            )}
             <ul className={styles.referenceList}>
               <li>Amezquita et al. 2020. Orchestrating single-cell analysis with Bioconductor.</li>
               <li>Hao et al. 2024. Dictionary learning for integrative, multimodal and scalable single-cell analysis.</li>

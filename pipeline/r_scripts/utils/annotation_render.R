@@ -128,16 +128,28 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
       length(unique(seurat$group)) >= 2) {
     tryCatch({
       log_step(step, step_name, 88, "Testing cell-type proportions (propeller)...")
+      has_donor <- "donor_id" %in% colnames(seurat@meta.data) &&
+        any(nzchar(as.character(seurat$donor_id)))
+      prop_unit <- if (has_donor) as.character(seurat$donor_id) else as.character(seurat$sample)
       pres <- speckle::propeller(clusters = seurat$cell_type,
-                                 sample   = seurat$sample,
+                                 sample   = prop_unit,
                                  group    = seurat$group)
       pres_df <- data.frame(cell_type = rownames(pres), pres, row.names = NULL)
       save_csv(pres_df, pid, "06_proportion_test.csv")
-      samp_grp <- unique(seurat@meta.data[, c("sample", "group")])
-      prop_box <- seurat@meta.data %>%
-        group_by(sample, cell_type) %>% summarise(n = n(), .groups = "drop") %>%
-        group_by(sample) %>% mutate(pct = n / sum(n) * 100) %>% ungroup() %>%
-        left_join(samp_grp, by = "sample")
+      box_meta <- data.frame(
+        unit      = prop_unit,
+        group     = as.character(seurat$group),
+        cell_type = as.character(seurat$cell_type),
+        stringsAsFactors = FALSE
+      )
+      samp_grp <- unique(box_meta[, c("unit", "group")])
+      prop_box <- box_meta |>
+        group_by(unit, cell_type) |>
+        summarise(n = n(), .groups = "drop") |>
+        group_by(unit) |>
+        mutate(pct = n / sum(n) * 100) |>
+        ungroup() |>
+        left_join(samp_grp, by = "unit")
       p_box <- ggplot(prop_box, aes(x = group, y = pct, fill = group)) +
         geom_boxplot(outlier.size = 0.5) +
         facet_wrap(~ cell_type, scales = "free_y") +

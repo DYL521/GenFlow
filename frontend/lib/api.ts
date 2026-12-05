@@ -84,7 +84,7 @@ export const authLogout = () => { localStorage.removeItem('token'); window.locat
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 export type GroupDef   = { name: string; color: string }
-export type SampleMeta = { sample_id: string; name: string; group: string; oss_prefix?: string }
+export type SampleMeta = { sample_id: string; name: string; group: string; donor_id?: string | null; oss_prefix?: string }
 export type Grouping   = {
   groups: GroupDef[]; samples: SampleMeta[]
   control_group: string | null; disease_group: string | null
