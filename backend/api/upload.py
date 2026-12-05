@@ -15,7 +15,8 @@ from models.project import Project
 from models.user import User
 from schemas.upload import CompleteIn, CompleteOut, LocalUploadOut, PresignIn, PresignOut
 from services.jwt_service import get_current_user
-from services.storage import StorageNotConfiguredError, get_storage, try_get_storage
+from services.oss_service import get_oss_client
+from services.storage import try_get_storage
 
 router = APIRouter()
 
@@ -73,17 +74,12 @@ async def presign(
                     f"已达到账号存储配额上限（{quota_gb} GB），请清理旧项目后再上传",
                 )
 
-    try:
-        storage = get_storage()
-    except (StorageNotConfiguredError, NotImplementedError) as exc:
-        raise HTTPException(503, str(exc)) from None
-
-    if storage.kind == "local":
+    if settings.local_storage_root and not settings.oss_access_key_id:
         sig = _sign_key(key)
         encoded_key = quote(key, safe='/')
         return {"upload_url": f"/api/upload/local?key={encoded_key}&sig={sig}", "oss_key": key}
 
-    url = storage.presign_put(key)
+    url = get_oss_client().presign_put(key)
     return {"upload_url": url, "oss_key": key}
 
 
