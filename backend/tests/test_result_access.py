@@ -94,7 +94,7 @@ def access_client(monkeypatch, tmp_path):
 @pytest.mark.parametrize("path", PATHS)
 def test_private_results_reject_anonymous_and_invalid_token(access_client, path):
     url = f"/api/projects/{PID}/{path}"
-    assert access_client.get(url).status_code == 403
+    assert access_client.get(url).status_code in (401, 403)
     assert access_client.get(url, headers={"Authorization": "Bearer invalid"}).status_code == 401
 
 

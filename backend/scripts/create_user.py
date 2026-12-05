@@ -18,22 +18,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-try:  # passlib 1.7.4 + bcrypt 4.x compatibility (same shim as main.py)
-    import bcrypt
-    if not hasattr(bcrypt, "__about__"):
-        bcrypt.__about__ = type("obj", (object,), {"__version__": bcrypt.__version__})()
-except Exception:
-    pass
-
 from beanie import init_beanie  # noqa: E402
 from motor.motor_asyncio import AsyncIOMotorClient  # noqa: E402
-from passlib.context import CryptContext  # noqa: E402
 
 from config import settings  # noqa: E402
 from models import ALL_MODELS  # noqa: E402
 from models.user import User  # noqa: E402
-
-pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+from services.password import hash_password  # noqa: E402
 
 
 def read_password(from_stdin: bool) -> str:
@@ -68,7 +59,7 @@ async def main() -> None:
         if not existing and args.reset_password:
             sys.exit("user not found")
 
-        password_hash = pwd.hash(read_password(args.password_stdin))
+        password_hash = hash_password(read_password(args.password_stdin))
         if existing:
             existing.password_hash = password_hash
             await existing.save()

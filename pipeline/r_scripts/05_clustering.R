@@ -133,6 +133,7 @@ tryCatch({
     params_used = list(
       n_pcs        = params$n_pcs,
       resolution   = best_res,
+      n_neighbors  = params$n_neighbors %||% 30,
       cluster_algo = cluster_algo
     ),
     stats = list(

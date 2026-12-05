@@ -192,6 +192,8 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
+      qc_method      = qc_method,
+      qc_nmads       = nmads,
       min_genes      = params$min_genes,
       max_genes      = params$max_genes,
       mt_pct         = mt_thr,

@@ -151,8 +151,11 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      norm_method = norm_method,
-      n_hvg       = n_hvg
+      norm_method     = norm_method,
+      n_hvg           = n_hvg,
+      scale_factor    = scale_factor,
+      regress_vars    = regress_vars,
+      cellcycle_score = isTRUE(params$cellcycle_score %||% TRUE)
     ),
     stats = list(
       n_hvg_selected = length(VariableFeatures(seurat)),

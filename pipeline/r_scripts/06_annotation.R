@@ -240,10 +240,11 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      marker_source = params$marker_source %||% "builtin",
-      min_pct       = marker_min_pct,
-      min_logfc     = marker_min_lfc,
-      top_markers_per_cluster = top_n_markers
+      marker_source           = params$marker_source %||% "builtin",
+      min_pct                 = marker_min_pct,
+      min_logfc               = marker_min_lfc,
+      top_markers_per_cluster = top_n_markers,
+      confidence_min          = confidence_min
     ),
     stats = list(
       n_cell_types = length(unique(seurat$cell_type)),

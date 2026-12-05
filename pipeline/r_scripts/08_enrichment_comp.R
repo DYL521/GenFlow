@@ -350,11 +350,14 @@ tryCatch({
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
       organism      = org_species,
+      deg_method    = deg_method,
       deg_test      = deg_test,
       pvalue_cutoff = pcut,
+      log2fc_cutoff = lfc,
       qvalue_cutoff = params$qvalue_cutoff %||% 0.2,
       p_adj_method  = padj_method,
-      top_terms     = top_n
+      top_terms     = top_n,
+      gsea_enable   = isTRUE(params$gsea_enable %||% TRUE)
     ),
     stats = list(
       cell_types_analysed = as.list(deg_cell_types)

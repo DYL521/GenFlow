@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from passlib.context import CryptContext
 from pydantic import EmailStr, TypeAdapter, ValidationError
 
 from config import settings
@@ -23,10 +22,10 @@ from schemas.auth import (
 from schemas.common import TokenOut
 from services import rate_limit
 from services.jwt_service import create_token, get_current_user
+from services.password import hash_password, verify_password
 from services.sms_service import send_otp, verify_otp
 
 router = APIRouter()
-pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Brute-force guards (per identifier / phone). Fail-open when Redis is down.
 LOGIN_MAX_FAILS = 10
@@ -104,7 +103,7 @@ async def register(body: RegisterIn):
         name=body.name,
         phone=body.phone or None,
         email=body.email or None,
-        password_hash=pwd.hash(body.password),
+        password_hash=hash_password(body.password),
     )
     await user.insert()
     return UserOut(id=str(user.id), name=user.name, email=user.email, phone=user.phone, has_password=True)
@@ -123,7 +122,7 @@ async def login_password(body: LoginPasswordIn):
     if await rate_limit.too_many(key, LOGIN_MAX_FAILS):
         raise HTTPException(status_code=429, detail="尝试次数过多，请稍后再试")
     user = await _find_by_identifier(identifier)
-    if not user or not user.password_hash or not pwd.verify(body.password, user.password_hash):
+    if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
         await rate_limit.record_failure(key, LOGIN_WINDOW)
         raise HTTPException(status_code=401, detail="账号或密码错误")
     await rate_limit.clear(key)
@@ -306,8 +305,8 @@ async def change_password(body: ChangePasswordIn, user: User = Depends(get_curre
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="密码至少 6 位")
     if user.password_hash:
-        if not body.current_password or not pwd.verify(body.current_password, user.password_hash):
+        if not body.current_password or not verify_password(body.current_password, user.password_hash):
             raise HTTPException(status_code=401, detail="当前密码错误")
-    user.password_hash = pwd.hash(body.new_password)
+    user.password_hash = hash_password(body.new_password)
     await user.save()
     return ChangePasswordOut(status="ok")
