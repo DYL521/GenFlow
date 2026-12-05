@@ -3,6 +3,8 @@
 Step-level API — params, logs, files, recommendations.
 Run creation is in api/runs.py.
 """
+import asyncio
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
@@ -156,6 +158,22 @@ async def reset_step_params(
 
 # ── Log serving ───────────────────────────────────────────────────────────────
 
+_MAX_LOG_CHUNK_BYTES = 2 * 1024 * 1024  # 2 MiB per JSON poll; use download=true for full logs
+
+
+def _read_log_chunk(target: Path, from_offset: int, tail: int) -> dict:
+    size = target.stat().st_size
+    if tail and tail > 0 and from_offset == 0:
+        from_offset = max(0, size - min(tail, _MAX_LOG_CHUNK_BYTES))
+    if from_offset >= size:
+        return {"offset": size, "size": size, "text": ""}
+    read_len = min(size - from_offset, _MAX_LOG_CHUNK_BYTES)
+    with open(target, "rb") as fh:
+        fh.seek(from_offset)
+        chunk = fh.read(read_len)
+    return {"offset": from_offset + len(chunk), "size": size, "text": chunk.decode("utf-8", errors="replace")}
+
+
 @router.get(
     "/{project_id}/steps/{step_num}/log",
     summary="获取步骤日志",
@@ -202,16 +220,7 @@ async def get_step_log(
             headers={"Cache-Control": "private, no-store"},
         )
 
-    size = target.stat().st_size
-    if tail and tail > 0 and from_offset == 0:
-        from_offset = max(0, size - tail)
-    if from_offset >= size:
-        return {"offset": size, "size": size, "text": ""}
-
-    with open(target, "rb") as fh:
-        fh.seek(from_offset)
-        chunk = fh.read(size - from_offset)
-    return {"offset": size, "size": size, "text": chunk.decode("utf-8", errors="replace")}
+    return await asyncio.to_thread(_read_log_chunk, target, from_offset, tail)
 
 
 # ── File serving ──────────────────────────────────────────────────────────────
@@ -274,18 +283,18 @@ async def recommend_params(
     step_num: int = PathParam(description="步骤编号 1-12"),
     user: User = Depends(get_current_user),
 ):
-    import json as _json
     await _get_proj(project_id, user)
 
     if step_num != 2 or not settings.local_storage_root:
         return {"recommendations": {}, "source": "none"}
 
-    p = Path(settings.local_storage_root) / "projects" / project_id / "results" / "parse_stats.json"
-    if not p.exists():
+    sr = Path(settings.local_storage_root).resolve()
+    p = (sr / "projects" / project_id / "results" / "parse_stats.json").resolve()
+    if not p.is_relative_to(sr) or not p.exists():
         return {"recommendations": {}, "source": "none"}
 
     try:
-        stats = _json.loads(p.read_text())
+        stats = json.loads(p.read_text(encoding="utf-8"))
         recs: dict = {}
         if "nFeature_median" in stats:
             med = stats["nFeature_median"]

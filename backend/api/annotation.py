@@ -1,10 +1,11 @@
 """Cell annotation review: confirm / overrides, warnings, cluster summary, marker library."""
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from fastapi import Path as PathParam
 
 from api.project_common import active_run, get_owned_project
@@ -79,21 +80,22 @@ async def confirm_annotation(
     response_model=AnnotationWarningsOut,
 )
 async def get_annotation_warnings(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
     """Surface step-6 sanity-check warnings (FACS purity, Unknown%) for the
     AnnotationReview banner. Empty {} when no warnings emitted."""
     await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         return {}
-    import json as _json
     sr = Path(settings.local_storage_root).resolve()
     fp = (sr / "projects" / project_id / "results" / "06_annotation_warnings.json").resolve()
-    if not str(fp).startswith(str(sr)) or not fp.exists():
+    if not fp.is_relative_to(sr) or not fp.exists():
         return {}
     try:
-        return _json.loads(fp.read_text(encoding="utf-8"))
+        return json.loads(fp.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -105,6 +107,7 @@ async def get_annotation_warnings(
     response_model=AnnotationClustersOut,
 )
 async def get_annotation_clusters(
+    response: Response,
     project_id: str = PathParam(description="项目 ID"),
     user: User = Depends(get_current_user),
 ):
@@ -115,17 +118,17 @@ async def get_annotation_clusters(
     Returns 404 if step 6 hasn't produced the file yet.
     """
     await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         raise HTTPException(501, "OSS cluster summary serving not implemented")
-    import json as _json
     sr = Path(settings.local_storage_root).resolve()
     fp = (sr / "projects" / project_id / "results" / "06_cluster_summary.json").resolve()
-    if not str(fp).startswith(str(sr)):
+    if not fp.is_relative_to(sr):
         raise HTTPException(403, "Access denied")
     if not fp.exists():
         raise HTTPException(404, "Cluster summary not generated yet — run step 6 first")
     try:
-        clusters = _json.loads(fp.read_text(encoding="utf-8"))
+        clusters = json.loads(fp.read_text(encoding="utf-8"))
     except Exception as e:
         raise HTTPException(500, f"Failed to parse cluster summary: {e}") from e
     return {"project_id": project_id, "clusters": clusters}
