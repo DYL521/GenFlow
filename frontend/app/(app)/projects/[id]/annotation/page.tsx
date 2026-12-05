@@ -316,7 +316,7 @@ export default function AnnotationPage() {
       await api.post(`/api/projects/${projectId}/annotation/confirm`, { overrides })
       setSubmitted(true)
       try { localStorage.removeItem(draftKey('annotation.' + projectId)) } catch { /* Confirmation already succeeded. */ }
-      void deleteDraft(projectId, 'annotation').catch(() => { /* Draft cleanup is best-effort. */ })
+      await deleteDraft(projectId, 'annotation').catch(() => { /* Draft cleanup is best-effort. */ })
       try { await api.post(`/api/projects/${projectId}/runs`, { run_type: 'full' }) }
       catch (e) {
         toastBus.emit({ type: 'warning', message: (lang === 'zh' ? '注释已保存，下游启动失败。请在流程页继续运行。' : 'Annotations saved; downstream launch failed. Resume from the pipeline page.') + ' ' + apiErrorMessage(e, ''), duration: 10000 })
@@ -560,9 +560,28 @@ export default function AnnotationPage() {
 }
 
 function DotPlotModal({ projectId, onClose, lang }: { projectId: string; onClose: () => void; lang: 'zh' | 'en' }) {
-  return <Modal open onClose={onClose} size="xl" title={lang === 'zh' ? '真实 Marker 表达点图' : 'Marker expression plot'}>
-    <ResultImage src={assetUrl('/api/projects/' + projectId + '/figures/06_dotplot_markers.png')} alt="Marker expression dot plot" height={520} />
-  </Modal>
+  const [actualSize, setActualSize] = useState(false)
+  return (
+    <Modal open onClose={onClose} size="xl" title={lang === 'zh' ? '真实 Marker 表达点图' : 'Marker expression plot'}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <Button size="sm" variant={!actualSize ? 'primary' : 'outline'} onClick={() => setActualSize(false)}>
+          {lang === 'zh' ? '适应窗口' : 'Fit to window'}
+        </Button>
+        <Button size="sm" variant={actualSize ? 'primary' : 'outline'} onClick={() => setActualSize(true)}>
+          {lang === 'zh' ? '原始尺寸（横向滚动查看基因名）' : 'Actual size (scroll horizontally)'}
+        </Button>
+      </div>
+      <div style={{ maxHeight: 'calc(100dvh - 220px)', overflow: 'auto', background: '#fff', border: '1px solid var(--border)', borderRadius: 6 }}>
+        <ResultImage
+          src={assetUrl('/api/projects/' + projectId + '/figures/06_dotplot_markers.png')}
+          alt="Marker expression dot plot"
+          natural
+          actualSize={actualSize}
+          eager
+        />
+      </div>
+    </Modal>
+  )
 }
 
 // ─── Right-rail cluster detail ───────────────────────────────────────────
@@ -581,16 +600,19 @@ function ClusterDetail({
   const color = colorFor(cluster.suggestedType)
   const [label, setLabel] = useState(cluster.suggestedType)
   useEffect(() => setLabel(cluster.suggestedType), [cluster.id, cluster.suggestedType])
-  const filteredSuggestions = SUGGESTIONS.filter(
-    (s) => s.toLowerCase().includes(label.toLowerCase()) && s !== label
-  ).slice(0, 6)
+  const QUICK_CHIPS = ['Cholangiocyte', 'Plasma', 'Neutrophil', 'pDC', 'Cycling', 'Doublet', 'Hepatocyte', 'Macrophage']
+  const filteredSuggestions = label === cluster.suggestedType
+    ? QUICK_CHIPS.filter((s) => s !== label).slice(0, 6)
+    : SUGGESTIONS.filter(
+        (s) => s.toLowerCase().includes(label.toLowerCase()) && s !== label
+      ).slice(0, 6)
 
   return (
     <div className={styles.detail}>
       <div className={styles.detailHead}>
         <span
           className={styles.idBadge}
-          style={{ background: stainVar(color), color: '#fff', width: 28, height: 28, fontSize: 11 }}
+          style={{ background: stainVar(color), color: 'var(--primary-ink)', width: 28, height: 28, fontSize: 11 }}
         >
           {String(clusterIdNum(cluster.id)).padStart(2, '0')}
         </span>

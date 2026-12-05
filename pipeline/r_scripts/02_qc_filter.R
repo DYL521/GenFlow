@@ -19,6 +19,7 @@ tryCatch({
   seurat <- load_seurat(pid, "01_parsed.rds")
   # Unify per-sample count layers so the SCE-based tools below see one matrix.
   seurat <- tryCatch(JoinLayers(seurat), error = function(e) seurat)
+  n_initial <- ncol(seurat)
 
   # ── Doublet removal (scDblFinder) ───────────────────────────────────────────
   # Detect and drop droplets that captured two cells. Run per-sample via
@@ -202,13 +203,15 @@ tryCatch({
       decontx_enable = decontx_enable
     ),
     stats = list(
-      cells_before  = n_before,
-      cells_after   = n_after,
-      retention_pct = round(n_after / n_before * 100, 1),
-      doublets      = doublet_stats,
-      decontx       = contam_stats
+      cells_before         = n_initial,
+      cells_after_doublets = n_before,
+      cells_after          = n_after,
+      retention_pct        = round(n_after / n_initial * 100, 1),
+      doublets             = doublet_stats,
+      decontx              = contam_stats
     ),
     started_at = STEP_START
   )
-  log_done(STEP, STEP_NAME, sprintf("Filtered: %d → %d cells (removed %d).", n_before, n_after, n_before - n_after))
+  log_done(STEP, STEP_NAME, sprintf("Filtered: %d → %d cells (removed %d, %.1f%% retained).",
+           n_initial, n_after, n_initial - n_after, n_after / n_initial * 100))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

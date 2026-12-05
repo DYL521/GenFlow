@@ -80,10 +80,10 @@ tryCatch({
     seurat <- join_if_assay5(seurat)
     seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
                             scale.factor = scale_factor, verbose = FALSE)
-    # vst on a 200k-cell × full-gene matrix is pathologically slow/OOM.
-    # mean.var.plot is deterministic, runs on binarized counts, and is much
-    # faster for large datasets while still picking biologically relevant HVGs.
-    seurat <- FindVariableFeatures(seurat, selection.method = "mean.var.plot",
+    # vst on a 200k-cell × full-gene matrix can be slow/OOM; mean.var.plot ignores
+    # `nfeatures`. `dispersion` runs quickly on the normalized data layer while
+    # strictly honoring the user-configured `nfeatures = n_hvg`.
+    seurat <- FindVariableFeatures(seurat, selection.method = "dispersion",
                                    nfeatures = n_hvg, verbose = FALSE)
     # Scaling all ~20k genes for 200k+ cells creates a dense matrix that exceeds
     # available RAM. Only scale the selected HVGs — PCA downstream uses these
