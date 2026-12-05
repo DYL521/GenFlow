@@ -17,6 +17,7 @@ import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataT
 import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
+import { GeneExplorer } from '@/components/business/GeneExplorer'
 import styles from './styles.module.css'
 
 const ACCENT_MAP: Record<AccentName, string> = {
@@ -673,6 +674,7 @@ export default function ResultPage() {
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
+            <GeneExplorer projectId={id} lang={lang} />
           </section>
         )}
 

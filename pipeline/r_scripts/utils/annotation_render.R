@@ -160,5 +160,41 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
     }, error = function(e) message("proportion test skipped: ", conditionMessage(e)))
   }
 
+  # Lightweight gene expression index (per gene x cell_type x group) for
+  # interactive online gene lookup in /result.
+  tryCatch({
+    hvg <- VariableFeatures(seurat)
+    m_genes <- unique(as.character(all_markers$gene))
+    keep_genes <- intersect(unique(c(hvg, m_genes)), rownames(seurat))
+    if (length(keep_genes) > 3000) keep_genes <- keep_genes[seq_len(3000)]
+    if (length(keep_genes) > 0) {
+      mat <- GetAssayData(seurat, assay = "RNA", layer = "data")[keep_genes, , drop = FALSE]
+      meta_key <- paste(as.character(seurat$cell_type), as.character(seurat$group), sep = "|||")
+      keys <- sort(unique(meta_key))
+      rows_list <- lapply(keys, function(k) {
+        idx <- which(meta_key == k)
+        if (length(idx) == 0) return(NULL)
+        sub_m <- mat[, idx, drop = FALSE]
+        avg_v <- Matrix::rowMeans(sub_m)
+        pct_v <- Matrix::rowMeans(sub_m > 0) * 100
+        parts <- strsplit(k, "|||", fixed = TRUE)[[1]]
+        keep <- pct_v >= 1
+        if (!any(keep)) return(NULL)
+        data.frame(
+          gene      = names(avg_v)[keep],
+          cell_type = parts[1],
+          group     = parts[2],
+          avg_expr  = round(as.numeric(avg_v[keep]), 4),
+          pct_expr  = round(as.numeric(pct_v[keep]), 1),
+          stringsAsFactors = FALSE
+        )
+      })
+      expr_df <- do.call(rbind, Filter(Negate(is.null), rows_list))
+      if (!is.null(expr_df) && nrow(expr_df) > 0) {
+        save_csv(expr_df, pid, "06_gene_expression_summary.csv")
+      }
+    }
+  }, error = function(e) message("gene expression index skipped: ", conditionMessage(e)))
+
   invisible(NULL)
 }

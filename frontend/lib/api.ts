@@ -195,6 +195,31 @@ export type ProjectAssets = { figures: string[]; tables: string[] }
 export const getProjectAssets = (id: string) =>
   api.get<ProjectAssets>(`/api/projects/${id}/assets`).then(r => r.data)
 
+export type GeneQueryRecord = {
+  gene: string
+  cell_type?: string
+  group?: string
+  avg_expr?: number | null
+  pct_expr?: number | null
+  scope?: 'cluster_marker' | 'deg'
+  label?: string
+  avg_log2FC?: number | null
+  pct_1?: number | null
+  pct_2?: number | null
+  p_val_adj?: number | null
+}
+export type GeneQueryResult = {
+  source: 'expression_matrix' | 'marker_deg_index' | 'unavailable'
+  requested: string[]
+  matched: string[]
+  missing: string[]
+  cell_types: string[]
+  groups: string[]
+  records: GeneQueryRecord[]
+}
+export const queryProjectGenes = (id: string, genes: string) =>
+  api.get<GeneQueryResult>(`/api/projects/${id}/genes/query`, { params: { genes } }).then(r => r.data)
+
 // Convenience wrappers used by existing UI
 export const runProject = (id: string) => createRun(id, { run_type: 'full' })
 export const runStep    = (id: string, step: number, force = false) =>

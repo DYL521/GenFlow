@@ -105,3 +105,40 @@ def test_summary_uses_override_cell_count_and_dedups_legacy_pathway_csvs(tmp_pat
     assert [w["code"] for w in body["warnings"]] == ["low_gene_complexity", "unknown_clusters"]
     assert body["warnings"][0]["severity"] == "high"
     assert body["warnings"][0]["samples"] == ["C70_TST"]
+
+
+def test_gene_query_supports_expression_matrix_and_marker_fallback(tmp_path):
+    from api.results import _query_project_genes_sync
+
+    # 1. Marker + DEG fallback when 06_gene_expression_summary.csv is absent
+    tables = tmp_path / "tables"
+    tables.mkdir()
+    (tables / "06_all_markers_wilcox.csv").write_text(
+        "p_val,avg_log2FC,pct.1,pct.2,p_val_adj,cluster,gene\n"
+        "1e-20,2.45,0.88,0.05,1e-18,3,PECAM1\n",
+        encoding="utf-8",
+    )
+    (tables / "08_deg_EC_disease_vs_control.csv").write_text(
+        ",avg_log2FC,pct.1,pct.2,p_val_adj\n"
+        "PECAM1,0.92,0.85,0.72,0.004\n",
+        encoding="utf-8",
+    )
+    res = _query_project_genes_sync(tables, ["pecam1", "MISSING"])
+    assert res["source"] == "marker_deg_index"
+    assert res["matched"] == ["pecam1"]
+    assert res["missing"] == ["MISSING"]
+    assert len(res["records"]) == 2
+    assert {r["scope"] for r in res["records"]} == {"cluster_marker", "deg"}
+
+    # 2. Full expression_matrix mode when 06_gene_expression_summary.csv exists
+    (tables / "06_gene_expression_summary.csv").write_text(
+        "gene,cell_type,group,avg_expr,pct_expr\n"
+        "PECAM1,EC,control,2.1,91.5\n"
+        "PECAM1,EC,disease,2.5,94.0\n",
+        encoding="utf-8",
+    )
+    res2 = _query_project_genes_sync(tables, ["PECAM1"])
+    assert res2["source"] == "expression_matrix"
+    assert res2["cell_types"] == ["EC"]
+    assert res2["groups"] == ["control", "disease"]
+    assert len(res2["records"]) == 2

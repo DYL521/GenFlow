@@ -568,3 +568,145 @@ async def get_project_assets(
         "figures": _names("figures", ".png"),
         "tables": _names("tables", ".csv"),
     }
+
+
+def _parse_float(val: object) -> Optional[float]:
+    if val is None or val == "":
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return None
+
+
+def _query_project_genes_sync(tables_dir: Path, gene_list: List[str]) -> dict:
+    upper_map = {g.upper(): g for g in gene_list}
+    expr_fp = tables_dir / "06_gene_expression_summary.csv"
+    if expr_fp.exists():
+        records = []
+        matched_set: set[str] = set()
+        cell_types: set[str] = set()
+        groups: set[str] = set()
+        with expr_fp.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                g_raw = (row.get("gene") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                ct = (row.get("cell_type") or "").strip()
+                grp = (row.get("group") or "").strip()
+                cell_types.add(ct)
+                groups.add(grp)
+                records.append({
+                    "gene": g_raw,
+                    "cell_type": ct,
+                    "group": grp,
+                    "avg_expr": _parse_float(row.get("avg_expr")),
+                    "pct_expr": _parse_float(row.get("pct_expr")),
+                })
+        return {
+            "source": "expression_matrix",
+            "requested": gene_list,
+            "matched": [g for g in gene_list if g.upper() in matched_set],
+            "missing": [g for g in gene_list if g.upper() not in matched_set],
+            "cell_types": sorted(cell_types),
+            "groups": sorted(groups),
+            "records": records,
+        }
+
+    # Fallback for completed runs that predate 06_gene_expression_summary.csv:
+    # aggregate real marker (06_all_markers_wilcox.csv) and DEG (08_deg_*.csv) rows.
+    records = []
+    matched_set = set()
+    markers_fp = tables_dir / "06_all_markers_wilcox.csv"
+    if markers_fp.exists():
+        with markers_fp.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                g_raw = (row.get("gene") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                records.append({
+                    "gene": g_raw,
+                    "scope": "cluster_marker",
+                    "label": f"Cluster {row.get('cluster', '?')}",
+                    "avg_log2FC": _parse_float(row.get("avg_log2FC")),
+                    "pct_1": _parse_float(row.get("pct.1")),
+                    "pct_2": _parse_float(row.get("pct.2")),
+                    "p_val_adj": _parse_float(row.get("p_val_adj")),
+                })
+    for deg_fp in sorted(tables_dir.glob("08_deg_*.csv")):
+        label = deg_fp.stem.replace("08_deg_", "").replace("_vs_", " vs ").replace("_", " ")
+        with deg_fp.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                g_raw = (row.get("gene") or row.get("") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                records.append({
+                    "gene": g_raw,
+                    "scope": "deg",
+                    "label": label,
+                    "avg_log2FC": _parse_float(row.get("avg_log2FC")),
+                    "pct_1": _parse_float(row.get("pct.1")),
+                    "pct_2": _parse_float(row.get("pct.2")),
+                    "p_val_adj": _parse_float(row.get("p_val_adj")),
+                })
+    return {
+        "source": "marker_deg_index",
+        "requested": gene_list,
+        "matched": [g for g in gene_list if g.upper() in matched_set],
+        "missing": [g for g in gene_list if g.upper() not in matched_set],
+        "cell_types": [],
+        "groups": [],
+        "records": records,
+    }
+
+
+@router.get(
+    "/{project_id}/genes/query",
+    summary="在线查询指定基因的表达与差异统计",
+    response_description="基因在各细胞类型/聚类中的真实表达或差异统计",
+)
+async def query_project_genes(
+    response: Response,
+    project_id: str = PathParam(description="项目 ID"),
+    genes: str = Query(default="", description="逗号或空格分隔的基因符号（最多 10 个）"),
+    user: User = Depends(get_current_user),
+):
+    await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS gene query not implemented")
+
+    raw_tokens = [tok.strip() for tok in genes.replace(",", " ").split() if tok.strip()]
+    seen: set[str] = set()
+    gene_list: List[str] = []
+    for tok in raw_tokens:
+        if tok.upper() not in seen:
+            seen.add(tok.upper())
+            gene_list.append(tok)
+        if len(gene_list) >= 10:
+            break
+    if not gene_list:
+        raise HTTPException(400, "Provide at least one gene symbol")
+
+    sr = Path(settings.local_storage_root).resolve()
+    tables_dir = (sr / "projects" / project_id / "tables").resolve()
+    if not tables_dir.is_relative_to(sr):
+        raise HTTPException(403, "Access denied")
+    if not tables_dir.exists():
+        return {
+            "source": "unavailable",
+            "requested": gene_list,
+            "matched": [],
+            "missing": gene_list,
+            "cell_types": [],
+            "groups": [],
+            "records": [],
+        }
+
+    return await asyncio.to_thread(_query_project_genes_sync, tables_dir, gene_list)
