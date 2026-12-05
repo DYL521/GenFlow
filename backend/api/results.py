@@ -1,6 +1,7 @@
 """Analysis results: HTML/PDF report, result bundles, summary, figures, tables, asset listing."""
 import asyncio
 import csv
+import hashlib
 import io
 import json
 import re
@@ -212,25 +213,31 @@ def _package_result_zip(
 ) -> io.BytesIO:
     buf = io.BytesIO()
     include_dirs = ("figures", "tables", "results")
+    checksums: dict[str, str] = {}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for dirname in include_dirs:
             root = (base / dirname).resolve()
             if not root.exists() or not root.is_relative_to(base):
                 continue
-            for f in root.rglob("*"):
+            for f in sorted(root.rglob("*")):
                 if not safe_archive_file(f, base):
                     continue
                 if dirname == "results" and f.suffix.lower() not in {".json", ".csv"}:
                     continue
-                zf.write(f, f.relative_to(base))
+                rel = f.relative_to(base).as_posix()
+                data = f.read_bytes()
+                checksums[rel] = hashlib.sha256(data).hexdigest()
+                zf.writestr(rel, data)
         manifest_extra = dict(extra_manifest or {})
         html = manifest_extra.pop("report_html", None)
         zf.writestr("manifest.json", json.dumps({
+            "manifest_version": 2,
             "project_id": project_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "project_updated_at": project_updated_at,
             "step_cache": step_cache_json,
             "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
+            "checksums_sha256": checksums,
             **manifest_extra,
         }, ensure_ascii=False, indent=2))
         if isinstance(html, str) and html.strip():
@@ -251,21 +258,28 @@ def _package_remote_result_zip(
     prefix = f"projects/{project_id}/"
     manifest_extra = dict(extra_manifest or {})
     html = manifest_extra.pop("report_html", None)
+    checksums: dict[str, str] = {}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for folder in ("figures", "tables"):
             for obj in storage.list_objects(f"{prefix}{folder}/"):
                 rel = obj.key[len(prefix) :]
-                zf.writestr(rel, storage.read_bytes(obj.key))
+                data = storage.read_bytes(obj.key)
+                checksums[rel] = hashlib.sha256(data).hexdigest()
+                zf.writestr(rel, data)
         for obj in storage.list_objects(f"{prefix}results/"):
             if obj.key.endswith((".json", ".csv")):
                 rel = obj.key[len(prefix) :]
-                zf.writestr(rel, storage.read_bytes(obj.key))
+                data = storage.read_bytes(obj.key)
+                checksums[rel] = hashlib.sha256(data).hexdigest()
+                zf.writestr(rel, data)
         zf.writestr("manifest.json", json.dumps({
+            "manifest_version": 2,
             "project_id": project_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "project_updated_at": project_updated_at,
             "step_cache": step_cache_json,
             "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
+            "checksums_sha256": checksums,
             **manifest_extra,
         }, ensure_ascii=False, indent=2))
         if isinstance(html, str) and html.strip():

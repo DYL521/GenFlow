@@ -147,3 +147,26 @@ def test_serve_storage_file_local_and_oss(tmp_path):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(serve_storage_file(oss, "projects/p1/tables/missing.csv"))
     assert exc.value.status_code == 404
+
+
+def test_result_zip_manifest_includes_sha256_checksums(tmp_path):
+    import hashlib
+    import json
+    import zipfile
+
+    from api.results import _package_result_zip
+
+    base = tmp_path / "projects" / "p1"
+    (base / "tables").mkdir(parents=True)
+    (base / "results").mkdir(parents=True)
+    csv_bytes = b"gene,avg_log2FC\nPECAM1,2.5\n"
+    json_bytes = b'{"n_cells": 100}\n'
+    (base / "tables" / "08_deg.csv").write_bytes(csv_bytes)
+    (base / "results" / "step_06_audit.json").write_bytes(json_bytes)
+
+    buf = _package_result_zip(base, "p1", "2026-01-01T00:00:00Z", [], None)
+    with zipfile.ZipFile(buf, "r") as zf:
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+    assert manifest["manifest_version"] == 2
+    assert manifest["checksums_sha256"]["tables/08_deg.csv"] == hashlib.sha256(csv_bytes).hexdigest()
+    assert manifest["checksums_sha256"]["results/step_06_audit.json"] == hashlib.sha256(json_bytes).hexdigest()

@@ -15,11 +15,11 @@ flowchart LR
   P2 --> P3["P3 · 云原生存储与规模化\n(03-ux-and-production)"]
 ```
 
-| 阶段 | 专项文档 | 核心要解决的痛点 | 预期收益 |
+| 阶段 | 专项文档 | 核心要解决的痛点 | 当前状态 |
 |---|---|---|---|
-| **P0（最高优先）** | [01-scientific-guardrails-and-gene-harmonization.md](./01-scientific-guardrails-and-gene-harmonization.md) | 跨 Cell Ranger/GTF 版本基因名不统一导致假阳性 DEG（`FYB` vs `FYB1`）、snRNA vs scRNA 模态混杂、离群低质量样本（`C70_TST`）与同供体伪重复（`C41`×3） | 从源头拦截“审稿人一眼拒稿”的实验设计与技术假阳性，显著提升科研可信度 |
-| **P1（核心分析）** | [02-analytical-depth-and-statistics.md](./02-analytical-depth-and-statistics.md) | 三组及以上队列（如 `Control vs LC vs PSVD`）完整报告、供体级协变量统计、MSigDB Hallmark/Reactome 离线富集、KEGG 基因名可读化与自定义 DEG 目标细胞群 | 支撑复杂临床队列研究与多组织通用分析 |
-| **P2–P3（体验与生产）** | [03-interactive-ux-and-production-scale.md](./03-interactive-ux-and-production-scale.md) | 任意基因在线表达查询、自动生成论文 Methods 段落、300/600 DPI 投稿级矢量包、OSS/S3 对象存储全链路替代 `501` 存根、R 镜像全依赖锁版本 | 打造“论文级”交互体验并具备多租户云原生生产部署能力 |
+| **P0（最高优先）** | [01-scientific-guardrails-and-gene-harmonization.md](./01-scientific-guardrails-and-gene-harmonization.md) | 跨 Cell Ranger/GTF 版本基因名不统一导致假阳性 DEG（`FYB` vs `FYB1`）、snRNA vs scRNA 模态混杂、离群低质量样本（`C70_TST`）与同供体伪重复（`C41`×3） | **已合入 `main`**（PR #51） |
+| **P1（核心分析）** | [02-analytical-depth-and-statistics.md](./02-analytical-depth-and-statistics.md) | 三组及以上队列 DEG 比较组切换、供体级 `donor_id` UI + `propeller` 聚合、KEGG 基因符号可读化、`Platelet` 内置标记与 Marker 库 JSON/GMT 导入导出、自定义 DEG 目标细胞群 | **主干已合入 `main`**（PR #51 / #53） |
+| **P2–P3（体验与生产）** | [03-interactive-ux-and-production-scale.md](./03-interactive-ux-and-production-scale.md) | 交互式在线基因查询（`GeneExplorer` + Step 6 表达索引）、双语论文 *Materials & Methods* 自动生成、`result.zip` SHA-256 复现清单、统一 `StorageBackend`（Local + 阿里云 OSS 全链路去 501，预留 S3 接口）、单账号配额与并发治理 | **主干已合入 `main`**（PR #51 / #52 / #53） |
 
 ---
 

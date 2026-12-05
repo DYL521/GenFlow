@@ -258,6 +258,7 @@ STEP_PARAM_SCHEMA: dict = {
     ],
     8: [
         {"key": "organism",       "label": "物种",       "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
+        {"key": "deg_cell_types", "label": "差异分析目标细胞类型", "type": "multi", "options": ["EC", "LSEC", "Macrophage", "Hepatocyte", "Cholangiocyte", "T_cell", "B_cell", "NK_cell", "Fibroblast", "Neutrophil", "Plasma_cell", "pDC", "Platelet"], "desc": "留空则按组织预设自动选择主要细胞类型"},
         {"key": "deg_test",       "label": "差异检验方法", "type": "select", "options": ["wilcox", "MAST", "DESeq2", "t"], "desc": "MAST/DESeq2 需对应包；缺失时回退 wilcox"},
         {"key": "pvalue_cutoff",  "label": "P 值阈值",   "type": "float",  "desc": "富集显著性阈值"},
         {"key": "qvalue_cutoff",  "label": "Q 值阈值",   "type": "float",  "desc": "FDR 校正后阈值"},
