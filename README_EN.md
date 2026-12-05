@@ -167,7 +167,10 @@ For production clusters see [deploy/README.md](deploy/README.md) and the [operat
 
 ## Documentation
 
-- [Project Creation Flow Design](docs/project-creation-flow.md)
+- [Optimization & Architecture Roadmap (P0–P3)](docs/roadmap/README.md)
+- [Project Creation & Analysis Flow Architecture](docs/project-creation-flow.md)
+- [Pre-Release Checklist](docs/release-checklist.md) (automated via `bash scripts/release-check.sh`)
+- [Multi-Sample R Pipeline Smoke Test](docs/smoke-test-multisample.md)
 
 ## Contributing
 

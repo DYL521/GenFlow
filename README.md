@@ -166,7 +166,10 @@ deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同�
 
 ## 相关文档
 
-- [项目创建流程设计](docs/project-creation-flow.md)
+- [演进与优化设计路线图（P0–P3）](docs/roadmap/README.md)
+- [项目创建与分析流程架构](docs/project-creation-flow.md)
+- [发布前检查表](docs/release-checklist.md)（支持一键执行 `bash scripts/release-check.sh`）
+- [多样本 R 流水线冒烟测试指南](docs/smoke-test-multisample.md)
 
 ## 参与贡献
 
