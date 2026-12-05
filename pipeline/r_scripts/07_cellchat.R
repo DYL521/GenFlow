@@ -284,6 +284,29 @@ tryCatch({
     }, error = function(e) message("all-groups merge skipped: ", conditionMessage(e)))
   }
 
+  # Per-group pathway strength summary across all analyzed groups (supports
+  # multi-group comparison tables and pathway heatmaps).
+  tryCatch({
+    pw_list <- lapply(names(cc_by_group), function(g) {
+      prob_arr <- cc_by_group[[g]]@netP$prob
+      if (is.null(prob_arr) || length(dim(prob_arr)) < 3) return(NULL)
+      pws <- dimnames(prob_arr)[[3]]
+      if (is.null(pws) || length(pws) == 0) return(NULL)
+      totals <- vapply(seq_along(pws), function(k) sum(prob_arr[, , k], na.rm = TRUE), numeric(1))
+      data.frame(
+        group          = g,
+        pathway        = pws,
+        total_strength = round(totals, 6),
+        stringsAsFactors = FALSE
+      )
+    })
+    pw_summary <- do.call(rbind, Filter(Negate(is.null), pw_list))
+    if (!is.null(pw_summary) && nrow(pw_summary) > 0) {
+      pw_summary <- pw_summary[order(pw_summary$group, -pw_summary$total_strength), , drop = FALSE]
+      save_csv(pw_summary, pid, "07_cellchat_pathway_summary.csv")
+    }
+  }, error = function(e) message("pathway summary CSV skipped: ", conditionMessage(e)))
+
   n_paths_ctrl <- length(cc_by_group[[ctrl_grp]]@netP$pathways)
   n_paths_per_group <- vapply(cc_by_group, function(cc) length(cc@netP$pathways), integer(1))
   n_ints <- tryCatch(sum(cc_merged@net[[1]]$count > 0), error = function(e) NA_integer_)

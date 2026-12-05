@@ -8,6 +8,11 @@ import type { Lang } from '@/lib/i18n-strings'
 import styles from './styles.module.css'
 
 const PRESET_GENES = ['PECAM1', 'VWF', 'CLEC4G', 'CD68', 'ALB', 'CD3D', 'COL1A1', 'KRT19']
+const LINEAGE_PANELS: Array<{ zh: string; en: string; genes: string }> = [
+  { zh: '内皮/LSEC 组', en: 'EC / LSEC panel', genes: 'PECAM1, VWF, CLEC4G, STAB2' },
+  { zh: '免疫谱系组', en: 'Immune panel', genes: 'CD68, CD3D, MS4A1, NKG7' },
+  { zh: '实质/纤维化组', en: 'Parenchymal / Fibrosis', genes: 'ALB, KRT19, COL1A1, ACTA2' },
+]
 
 function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v == null || !Number.isFinite(v)) return '—'
@@ -112,6 +117,16 @@ export function GeneExplorer({ projectId, lang }: { projectId: string; lang: Lan
         </form>
         <div className={styles.chips}>
           <span className={styles.chipLabel}>{zh ? '快捷示例：' : 'Quick lookup:'}</span>
+          {LINEAGE_PANELS.map((p) => (
+            <button
+              key={p.en}
+              type="button"
+              className={styles.chip}
+              onClick={() => void runQuery(p.genes)}
+            >
+              {zh ? p.zh : p.en}
+            </button>
+          ))}
           {PRESET_GENES.map((g) => (
             <button
               key={g}
