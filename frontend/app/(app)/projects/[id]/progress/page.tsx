@@ -433,7 +433,15 @@ export default function ProgressPage() {
                     <div style={{ minWidth: 0 }}>
                       <div className={styles.subTaskName}>{selectedDef.tool}</div>
                       <div className={styles.subTaskMeta}>
-                        {selectedEvent?.message || (lang === 'zh' ? '等待调度…' : 'queued…')}
+                        {selectedEvent?.message || (
+                          selectedEvent?.status === 'done'
+                            ? (lang === 'zh' ? '该步骤已完成' : 'Step completed')
+                            : selectedEvent?.status === 'failed'
+                              ? (lang === 'zh' ? '该步骤执行失败，请查看日志' : 'Step failed — inspect logs')
+                              : selectedEvent?.status === 'cancelled'
+                                ? (lang === 'zh' ? '该步骤已终止' : 'Step cancelled')
+                                : (lang === 'zh' ? '等待调度…' : 'queued…')
+                        )}
                       </div>
                     </div>
                   </div>

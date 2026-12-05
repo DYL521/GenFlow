@@ -21,7 +21,8 @@
 }
 .btn:focus-visible { outline: none; box-shadow: var(--ring); }
 .btn:active { transform: translateY(0.5px); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.v_primary:disabled { opacity: 0.58; }
 
 .s_sm { font-size: var(--t-12); padding: 0 12px; height: 30px; }
 .s_md { font-size: var(--t-13); padding: 0 16px; height: 36px; }

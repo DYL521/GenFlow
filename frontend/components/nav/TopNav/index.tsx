@@ -30,6 +30,7 @@ export function TopNav() {
   const current = pathname.startsWith('/new') ? (zh ? '新建分析' : 'New analysis')
     : pathname === '/guide' ? (zh ? '分析指南' : 'Analysis guide')
     : pathname === '/profile' ? (zh ? '账号设置' : 'Account settings')
+    : pathname.endsWith('/markers') ? (zh ? 'Marker 配置' : 'Marker configuration')
     : ITEMS.find(item => isActive(item.id))?.[zh ? 'zh' : 'en'] ?? (zh ? '项目工作区' : 'Project workspace')
   return (
     <>

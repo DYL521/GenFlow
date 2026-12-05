@@ -17,6 +17,8 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-dim);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .spacer { flex: 1; }
 .legend {
@@ -32,9 +34,9 @@
 .scroll { overflow-x: auto; padding: 4px 0; }
 .track {
   display: grid;
-  grid-template-columns: repeat(var(--visible-steps, 10), minmax(72px, 1fr));
-  gap: 6px;
-  min-width: 760px;
+  grid-template-columns: repeat(var(--visible-steps, 10), minmax(58px, 1fr));
+  gap: 4px;
+  min-width: 620px;
 }
 
 .node {
