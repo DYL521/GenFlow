@@ -8,4 +8,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.hypothesis/
+.coverage
+htmlcov/
+*.egg-info/
 tests/

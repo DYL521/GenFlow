@@ -12,7 +12,7 @@
 .identityMain { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .avatar {
   width: 60px; height: 60px; border-radius: 50%; flex-shrink: 0;
-  background: var(--primary); color: #fff;
+  background: var(--primary); color: var(--primary-ink);
   display: inline-flex; align-items: center; justify-content: center;
   font-family: var(--ff-display); font-weight: 700; font-size: 20px; letter-spacing: .5px;
 }
@@ -131,7 +131,7 @@
 .themeTop { width: 100%; display: flex; align-items: center; justify-content: space-between; }
 .themeIcon { color: var(--primary); display: inline-flex; }
 .themeCheck {
-  width: 18px; height: 18px; border-radius: 50%; background: var(--primary); color: #fff;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--primary); color: var(--primary-ink);
   display: inline-flex; align-items: center; justify-content: center;
 }
 .themeCard strong { font-size: 13px; font-weight: 600; color: var(--ink); }

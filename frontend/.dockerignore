@@ -6,4 +6,11 @@
 .env.test.local
 node_modules
 .next
+out
+coverage
+.eslintcache
+.turbo
+.swc
+tsconfig.tsbuildinfo
+tests
 .git

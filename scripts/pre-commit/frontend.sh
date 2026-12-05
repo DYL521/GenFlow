@@ -14,9 +14,9 @@ case "${1:-}" in
   eslint)
     shift
     args=()
-    for f in "$@"; do args+=(--file "${f#frontend/}"); done
+    for f in "$@"; do args+=("${f#frontend/}"); done
     [ ${#args[@]} -gt 0 ] || exit 0
-    exec node_modules/.bin/next lint --max-warnings=0 "${args[@]}"
+    exec node_modules/.bin/eslint --max-warnings=0 "${args[@]}"
     ;;
   tsc)
     exec node_modules/.bin/tsc --noEmit

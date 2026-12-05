@@ -11,11 +11,13 @@ POST   /api/projects/{id}/runs/{run_id}/reset → force-clear zombie
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List
 
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 
+from api.project_common import active_run as _active_run
+from api.project_common import get_owned_project as _get_proj
 from models.project import STEP_DEFINITIONS, Project
 from models.run import PipelineRun, StepState
 from models.user import User
@@ -35,19 +37,6 @@ ZOMBIE_HEARTBEAT_THRESHOLD_S = 120
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-async def _get_proj(project_id: str, user: User) -> Project:
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj or proj.user_id != user.id:
-        raise HTTPException(404, "Project not found")
-    return proj
-
-
-async def _active_run(project_id: str) -> Optional[PipelineRun]:
-    return await PipelineRun.find_one({
-        "project_id": PydanticObjectId(project_id),
-        "status": "running",
-    })
 
 
 def _aware(dt):

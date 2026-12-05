@@ -11,6 +11,7 @@ STEP <- 5; STEP_NAME <- "降维 & 聚类"
 STEP_START <- Sys.time()
 
 tryCatch({
+  set.seed(42)
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
   log_step(STEP, STEP_NAME, 10, "Loading corrected object...")

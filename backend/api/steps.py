@@ -5,11 +5,11 @@ Run creation is in api/runs.py.
 """
 from pathlib import Path
 
-from beanie import PydanticObjectId
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 
+from api.project_common import get_owned_project as _get_proj
 from config import settings
 from models.project import STEP_PARAM_SCHEMA, Project
 from models.run import PipelineRun
@@ -24,13 +24,6 @@ from schemas.steps import (
 from services.jwt_service import get_current_user
 
 router = APIRouter()
-
-
-async def _get_proj(project_id: str, user: User) -> Project:
-    proj = await Project.get(PydanticObjectId(project_id))
-    if not proj or proj.user_id != user.id:
-        raise HTTPException(404, "Project not found")
-    return proj
 
 
 def _cache_out(c) -> dict:

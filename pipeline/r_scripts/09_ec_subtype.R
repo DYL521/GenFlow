@@ -17,6 +17,7 @@ EC_SUBTYPES <- list(
 )
 
 tryCatch({
+  set.seed(42)
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
 
   if (!isTRUE(params$enabled %||% TRUE)) {
