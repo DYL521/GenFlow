@@ -151,6 +151,11 @@ export default function ResultPage() {
     let rafId = 0
     const updateActive = () => {
       rafId = 0
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24
+      if (atBottom && tocItems.length > 0) {
+        setActiveSection(tocItems[tocItems.length - 1].id)
+        return
+      }
       let current = tocItems[0]?.id ?? RUN_SECTION.id
       for (const item of tocItems) {
         const el = document.getElementById(item.id)
