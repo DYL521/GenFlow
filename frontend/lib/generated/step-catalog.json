@@ -168,6 +168,21 @@
           "human",
           "mouse"
         ],
+        "deg_cell_types": [
+          "EC",
+          "LSEC",
+          "Macrophage",
+          "Hepatocyte",
+          "Cholangiocyte",
+          "T_cell",
+          "B_cell",
+          "NK_cell",
+          "Fibroblast",
+          "Neutrophil",
+          "Plasma_cell",
+          "pDC",
+          "Platelet"
+        ],
         "deg_test": [
           "wilcox",
           "MAST",

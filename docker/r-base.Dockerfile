@@ -4,8 +4,15 @@
 FROM rocker/r-ver:4.6.2
 
 ARG APT_MIRROR=""
+# Tip: for fully deterministic CRAN builds, override CRAN_MIRROR with a dated
+# Posit Package Manager snapshot (e.g. https://packagemanager.posit.co/cran/2026-01-15).
 ARG CRAN_MIRROR="https://cran.r-project.org"
 ARG BIOC_MIRROR=""
+# Pin GitHub bioinformatics packages to specific refs/commit SHAs at build time.
+ARG CELLCHAT_REF="main"
+ARG PRESTO_REF="master"
+ARG SEURATDISK_REF="master"
+ARG DOUBLETFINDER_REF="master"
 
 # System libraries needed by R packages
 RUN if [ -n "$APT_MIRROR" ]; then \
@@ -98,18 +105,18 @@ RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
 # ComplexHeatmap deps are present (already installed in layer 4-5, but no
 # harm in being explicit).
 RUN R -e "options(timeout=600); \
-  remotes::install_github('jinworks/CellChat', upgrade='never', dependencies=TRUE)" && \
+  remotes::install_github('jinworks/CellChat', ref='${CELLCHAT_REF}', upgrade='never', dependencies=TRUE)" && \
     R -e "stopifnot('CellChat' %in% installed.packages()[,'Package'])"
 
 # ── Layer 6b: presto (fast Wilcoxon for Seurat::FindMarkers) ──────────────────
 # Without this Seurat falls back to its own Rcpp impl: ~10× slower + 5-10×
 # more memory. Step 6 (cell-type annotation) OOMs on real datasets at 2-4 GB
 # pod limits without presto.
-RUN R -e "remotes::install_github('immunogenomics/presto', upgrade='never')"
+RUN R -e "remotes::install_github('immunogenomics/presto', ref='${PRESTO_REF}', upgrade='never')"
 
 # ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
 RUN R -e "tryCatch( \
-    remotes::install_github('mojaveazure/seurat-disk', upgrade='never'), \
+    remotes::install_github('mojaveazure/seurat-disk', ref='${SEURATDISK_REF}', upgrade='never'), \
     error=function(e) message('SeuratDisk skipped: ', e$message) \
   )"
 
@@ -118,7 +125,7 @@ RUN R -e "tryCatch( \
 # disables the doublet pass (doubletfinder=false in the audit) even though the
 # UI defaults to "DoubletFinder". Pin to the maintained fork.
 RUN R -e "options(timeout=600); \
-  remotes::install_github('chris-mcginnis-ucsf/DoubletFinder', upgrade='never')" && \
+  remotes::install_github('chris-mcginnis-ucsf/DoubletFinder', ref='${DOUBLETFINDER_REF}', upgrade='never')" && \
     R -e "stopifnot('DoubletFinder' %in% installed.packages()[,'Package'])"
 
 # ── Layer 8: Quarto report packages ───────────────────────────────────────────
