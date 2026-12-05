@@ -2,8 +2,9 @@
 
 Minimal manual test to validate the R-side changes that CI can't run
 (no R runtime / no data in CI). Run once after touching any of:
-`02_qc_filter.R`, `03_normalize.R`, `04_batch_correct.R`, `08_enrichment_comp.R`,
-or the param wiring in `lib/mock/pipeline.ts` / `pipeline-param-map.ts`.
+`01_parse_data.R`, `02_qc_filter.R`, `03_normalize.R`, `04_batch_correct.R`,
+`08_enrichment_comp.R`, or the param wiring in `frontend/lib/pipeline-steps.ts`
+/ `frontend/lib/step-catalog.ts` (generated from `backend/models/project.py`).
 
 Covers: organism (human/mouse) unification, MAD adaptive QC, CCA/RPCA
 integration, log2FC DEG cutoff, and the report reflecting final params.
@@ -45,9 +46,11 @@ CSV/PNG outputs named below. Audit files are `step_0N_audit.json` and carry
 ## 2. Checklist
 
 ### A. Organism = human (baseline)
-- [ ] `step_02_audit.json` → `stats.retention_pct` is sane (not ~0, not 100).
+- [ ] `step_01_audit.json` exists with `n_samples`, `total_cells`, `min_cells`, `min_features`, `organism`.
+- [ ] `step_02_audit.json` → `stats.cells_before` matches Step 1 `total_cells` (pre-doublet denominator), `stats.retention_pct` is sane (not ~0, not 100).
 - [ ] `02_qc_prefilter.png` shows a **non-zero `percent.mt`** distribution.
-- [ ] Run completes through step 12; `/result` renders.
+- [ ] `step_03_audit.json` → `stats.n_hvg_selected` honors configured `n_hvg` (default `2000`).
+- [ ] Run completes through step 12; `/result` renders with post-override `total_cells` and non-double-counted GO/KEGG pathway totals.
 
 ### B. Organism = mouse (the correctness fix)
 Re-run the mouse dataset with organism = **mouse** on step 1.
