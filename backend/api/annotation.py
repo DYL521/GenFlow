@@ -1,15 +1,14 @@
 """Cell annotation review: confirm / overrides, warnings, cluster summary, marker library."""
+import asyncio
 import json
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from fastapi import Path as PathParam
 
 from api.project_common import active_run, get_owned_project
-from config import settings
 from models.project import (
     Project,
 )
@@ -24,6 +23,7 @@ from schemas.project import (
     MarkersResetOut,
 )
 from services.jwt_service import get_current_user
+from services.storage import StorageNotConfiguredError, get_storage, try_get_storage
 
 router = APIRouter()
 
@@ -88,14 +88,13 @@ async def get_annotation_warnings(
     AnnotationReview banner. Empty {} when no warnings emitted."""
     await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
+    storage = try_get_storage()
+    if storage is None:
         return {}
-    sr = Path(settings.local_storage_root).resolve()
-    fp = (sr / "projects" / project_id / "results" / "06_annotation_warnings.json").resolve()
-    if not fp.is_relative_to(sr) or not fp.exists():
-        return {}
+    key = f"projects/{project_id}/results/06_annotation_warnings.json"
     try:
-        return json.loads(fp.read_text(encoding="utf-8"))
+        raw = await asyncio.to_thread(storage.read_text, key)
+        return json.loads(raw)
     except Exception:
         return {}
 
@@ -119,16 +118,19 @@ async def get_annotation_clusters(
     """
     await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS cluster summary serving not implemented")
-    sr = Path(settings.local_storage_root).resolve()
-    fp = (sr / "projects" / project_id / "results" / "06_cluster_summary.json").resolve()
-    if not fp.is_relative_to(sr):
-        raise HTTPException(403, "Access denied")
-    if not fp.exists():
-        raise HTTPException(404, "Cluster summary not generated yet — run step 6 first")
     try:
-        clusters = json.loads(fp.read_text(encoding="utf-8"))
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    key = f"projects/{project_id}/results/06_cluster_summary.json"
+    try:
+        raw = await asyncio.to_thread(storage.read_text, key)
+    except PermissionError:
+        raise HTTPException(403, "Access denied") from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Cluster summary not generated yet — run step 6 first") from None
+    try:
+        clusters = json.loads(raw)
     except Exception as e:
         raise HTTPException(500, f"Failed to parse cluster summary: {e}") from e
     return {"project_id": project_id, "clusters": clusters}

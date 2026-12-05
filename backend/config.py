@@ -37,12 +37,15 @@ class Settings(BaseSettings):
     sms_mock: bool = False
 
     local_storage_root: str = ""
+    # 存储后端：auto（有 OSS 凭据优先 OSS，否则本地）| local | oss | s3（预留接口）
+    storage_backend: str = "auto"
     prefect_api_url: str = "http://localhost:4200/api"
 
-    # Upload limits
+    # Upload & concurrency limits
     max_file_size_gb: int = 5
     max_samples_per_project: int = 50
     max_files_per_upload: int = 300
+    max_concurrent_runs_per_user: int = 2
 
     # 仅限本地开发：允许使用默认/弱密钥启动。生产环境必须保持 false。
     allow_insecure_secrets: bool = False

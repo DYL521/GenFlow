@@ -27,6 +27,12 @@ from schemas.project import (
 from services.jwt_service import get_current_user
 from services.report_params import read_report_params
 from services.report_snapshot import safe_archive_file, write_snapshot_tables
+from services.storage import (
+    StorageBackend,
+    StorageNotConfiguredError,
+    get_storage,
+    serve_storage_file,
+)
 
 _SAFE_FILENAME = re.compile(r'^[\w\-]+(\.[\w]+)?$')
 _LINK_TAG_RE = re.compile(r'<link\b[^>]*>', re.IGNORECASE)
@@ -48,14 +54,18 @@ async def get_report(
     proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
-    if settings.local_storage_root and not settings.oss_access_key_id:
-        report_path = (
-            Path(settings.local_storage_root) / "projects" / project_id / "report" / "index.html"
-        )
-        if not report_path.exists():
-            raise HTTPException(404, "Report file not found")
-        return HTMLResponse(content=report_path.read_text(encoding="utf-8"), headers={"Cache-Control": "private, no-store"})
-    raise HTTPException(501, "OSS report serving not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    key = f"projects/{project_id}/report/index.html"
+    try:
+        content = await asyncio.to_thread(storage.read_text, key)
+    except FileNotFoundError:
+        raise HTTPException(404, "Report file not found") from None
+    except PermissionError:
+        raise HTTPException(403, "Access denied") from None
+    return HTMLResponse(content=content, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get(
@@ -71,13 +81,13 @@ async def get_report_pdf(
     proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
-    if settings.local_storage_root and not settings.oss_access_key_id:
-        pdf = Path(settings.local_storage_root) / "projects" / project_id / "report" / "report.pdf"
-        if not pdf.exists():
-            raise HTTPException(404, "PDF not found")
-        fname = f"GenFlow_report_{project_id[:8]}.pdf"
-        return FileResponse(str(pdf), media_type="application/pdf", filename=fname, headers={"Cache-Control": "private, no-store"})
-    raise HTTPException(501, "OSS PDF serving not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    key = f"projects/{project_id}/report/report.pdf"
+    fname = f"GenFlow_report_{project_id[:8]}.pdf"
+    return await serve_storage_file(storage, key, filename=fname, media_type="application/pdf")
 
 
 def _zip_report_dir(report_dir: Path) -> io.BytesIO:
@@ -86,6 +96,21 @@ def _zip_report_dir(report_dir: Path) -> io.BytesIO:
         for f in report_dir.rglob("*"):
             if safe_archive_file(f, report_dir):
                 zf.write(f, f.relative_to(report_dir))
+    buf.seek(0)
+    return buf
+
+
+def _zip_remote_prefix(storage: StorageBackend, prefix: str) -> io.BytesIO:
+    buf = io.BytesIO()
+    objs = storage.list_objects(prefix)
+    if not objs:
+        raise FileNotFoundError(prefix)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for obj in objs:
+            rel = obj.key[len(prefix) :].lstrip("/")
+            if not rel:
+                continue
+            zf.writestr(rel, storage.read_bytes(obj.key))
     buf.seek(0)
     return buf
 
@@ -104,19 +129,29 @@ async def get_report_zip(
     proj = await get_owned_project(project_id, user)
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
-    if settings.local_storage_root and not settings.oss_access_key_id:
-        sr = Path(settings.local_storage_root).resolve()
-        report_dir = (sr / "projects" / project_id / "report").resolve()
-        if not report_dir.is_relative_to(sr) or not report_dir.exists():
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+
+    prefix = f"projects/{project_id}/report"
+    local_dir = storage.resolve_local_path(prefix)
+    if local_dir is not None:
+        if not local_dir.exists():
             raise HTTPException(404, "Report directory not found")
-        buf = await asyncio.to_thread(_zip_report_dir, report_dir)
-        fname = f"GenFlow_report_{project_id[:8]}.zip"
-        return StreamingResponse(
-            buf,
-            media_type="application/zip",
-            headers={"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"},
-        )
-    raise HTTPException(501, "OSS report zip serving not implemented")
+        buf = await asyncio.to_thread(_zip_report_dir, local_dir)
+    else:
+        try:
+            buf = await asyncio.to_thread(_zip_remote_prefix, storage, f"{prefix}/")
+        except FileNotFoundError:
+            raise HTTPException(404, "Report directory not found") from None
+
+    fname = f"GenFlow_report_{project_id[:8]}.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"},
+    )
 
 
 def _inline_report_css(html: str) -> str:
@@ -205,26 +240,71 @@ def _package_result_zip(
     return buf
 
 
+def _package_remote_result_zip(
+    storage: StorageBackend,
+    project_id: str,
+    project_updated_at: str,
+    step_cache_json: list,
+    extra_manifest: Optional[dict] = None,
+) -> io.BytesIO:
+    buf = io.BytesIO()
+    prefix = f"projects/{project_id}/"
+    manifest_extra = dict(extra_manifest or {})
+    html = manifest_extra.pop("report_html", None)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for folder in ("figures", "tables"):
+            for obj in storage.list_objects(f"{prefix}{folder}/"):
+                rel = obj.key[len(prefix) :]
+                zf.writestr(rel, storage.read_bytes(obj.key))
+        for obj in storage.list_objects(f"{prefix}results/"):
+            if obj.key.endswith((".json", ".csv")):
+                rel = obj.key[len(prefix) :]
+                zf.writestr(rel, storage.read_bytes(obj.key))
+        zf.writestr("manifest.json", json.dumps({
+            "project_id": project_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "project_updated_at": project_updated_at,
+            "step_cache": step_cache_json,
+            "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
+            **manifest_extra,
+        }, ensure_ascii=False, indent=2))
+        if isinstance(html, str) and html.strip():
+            html = write_snapshot_tables(zf, _inline_report_css(html))
+            zf.writestr("result-report.html", html)
+    buf.seek(0)
+    return buf
+
+
 async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
     proj = await get_owned_project(project_id, user)
     if await active_run(project_id):
         raise HTTPException(409, "Analysis is running; export after it finishes")
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS result zip serving not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
 
-    sr = Path(settings.local_storage_root).resolve()
-    base = (sr / "projects" / project_id).resolve()
-    if not base.is_relative_to(sr) or not base.exists():
-        raise HTTPException(404, "Project files not found")
-
-    buf = await asyncio.to_thread(
-        _package_result_zip,
-        base,
-        project_id,
-        proj.updated_at.isoformat(),
-        [c.model_dump(mode="json") for c in proj.step_cache],
-        extra_manifest,
-    )
+    base = storage.resolve_local_path(f"projects/{project_id}")
+    if base is not None:
+        if not base.exists():
+            raise HTTPException(404, "Project files not found")
+        buf = await asyncio.to_thread(
+            _package_result_zip,
+            base,
+            project_id,
+            proj.updated_at.isoformat(),
+            [c.model_dump(mode="json") for c in proj.step_cache],
+            extra_manifest,
+        )
+    else:
+        buf = await asyncio.to_thread(
+            _package_remote_result_zip,
+            storage,
+            project_id,
+            proj.updated_at.isoformat(),
+            [c.model_dump(mode="json") for c in proj.step_cache],
+            extra_manifest,
+        )
     fname = f"GenFlow_result_{project_id[:8]}.zip"
     return StreamingResponse(
         buf,
@@ -450,15 +530,32 @@ async def get_figure(
     await get_owned_project(project_id, user)
     if not _SAFE_FILENAME.match(filename):
         raise HTTPException(400, "Invalid filename")
-    if settings.local_storage_root and not settings.oss_access_key_id:
-        sr = Path(settings.local_storage_root).resolve()
-        fig = (sr / "projects" / project_id / "figures" / filename).resolve()
-        if not fig.is_relative_to(sr):
-            raise HTTPException(403, "Access denied")
-        if not fig.exists():
-            raise HTTPException(404, "Figure not found")
-        return FileResponse(str(fig), headers={"Cache-Control": "private, no-store"})
-    raise HTTPException(501, "OSS figure serving not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    key = f"projects/{project_id}/figures/{filename}"
+    try:
+        return await serve_storage_file(storage, key, filename=filename, inline=True)
+    except PermissionError:
+        raise HTTPException(403, "Access denied") from None
+
+
+def _read_csv_preview_from_text(text: str, limit: int, offset: int, q: str) -> tuple[list[str], list[dict], int, int]:
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    columns = reader.fieldnames or []
+    rows: list[dict] = []
+    total_rows = 0
+    filtered_rows = 0
+    needle = q.strip().lower()
+    for row in reader:
+        total_rows += 1
+        if needle and not any(needle in str(value).lower() for value in row.values()):
+            continue
+        if filtered_rows >= offset and len(rows) < limit:
+            rows.append(row)
+        filtered_rows += 1
+    return columns, rows, total_rows, filtered_rows
 
 
 def _read_csv_preview(fp: Path, limit: int, offset: int, q: str) -> tuple[list[str], list[dict], int, int]:
@@ -500,29 +597,38 @@ async def get_project_table(
     response.headers["Cache-Control"] = "private, no-store"
     if not _SAFE_FILENAME.match(filename) or not filename.endswith(".csv"):
         raise HTTPException(400, "Invalid filename")
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS table serving not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
 
     limit = max(1, min(limit, 300))
     offset = max(0, offset)
-    sr = Path(settings.local_storage_root).resolve()
-    fp = (sr / "projects" / project_id / "tables" / filename).resolve()
-    if not fp.is_relative_to(sr):
-        raise HTTPException(403, "Access denied")
-    if not fp.exists():
-        raise HTTPException(404, "Table not found")
+    key = f"projects/{project_id}/tables/{filename}"
 
     if download:
-        return FileResponse(
-            str(fp),
-            media_type="text/csv; charset=utf-8",
-            filename=filename,
-            headers={"Cache-Control": "private, no-store"},
-        )
+        try:
+            return await serve_storage_file(storage, key, filename=filename, media_type="text/csv; charset=utf-8")
+        except PermissionError:
+            raise HTTPException(403, "Access denied") from None
 
-    columns, rows, total_rows, filtered_rows = await asyncio.to_thread(
-        _read_csv_preview, fp, limit, offset, q,
-    )
+    local_fp = storage.resolve_local_path(key)
+    if local_fp is not None:
+        if not local_fp.exists():
+            raise HTTPException(404, "Table not found")
+        columns, rows, total_rows, filtered_rows = await asyncio.to_thread(
+            _read_csv_preview, local_fp, limit, offset, q,
+        )
+    else:
+        try:
+            text = await asyncio.to_thread(storage.read_text, key)
+        except FileNotFoundError:
+            raise HTTPException(404, "Table not found") from None
+        except PermissionError:
+            raise HTTPException(403, "Access denied") from None
+        columns, rows, total_rows, filtered_rows = await asyncio.to_thread(
+            _read_csv_preview_from_text, text, limit, offset, q,
+        )
 
     return {
         "filename": filename,
@@ -550,24 +656,25 @@ async def get_project_assets(
     """List generated figures and CSV tables for the unified Result page."""
     await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS asset listing not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
 
-    sr = Path(settings.local_storage_root).resolve()
-    base = (sr / "projects" / project_id).resolve()
-    if not base.is_relative_to(sr):
-        raise HTTPException(403, "Access denied")
+    def _list_assets() -> dict:
+        figs = sorted(
+            Path(o.key).name
+            for o in storage.list_objects(f"projects/{project_id}/figures/")
+            if o.key.endswith(".png")
+        )
+        tabs = sorted(
+            Path(o.key).name
+            for o in storage.list_objects(f"projects/{project_id}/tables/")
+            if o.key.endswith(".csv")
+        )
+        return {"figures": figs, "tables": tabs}
 
-    def _names(dirname: str, suffix: str) -> List[str]:
-        root = (base / dirname).resolve()
-        if not root.exists() or not root.is_relative_to(base):
-            return []
-        return sorted(f.name for f in root.iterdir() if f.is_file() and f.name.endswith(suffix))
-
-    return {
-        "figures": _names("figures", ".png"),
-        "tables": _names("tables", ".csv"),
-    }
+    return await asyncio.to_thread(_list_assets)
 
 
 def _parse_float(val: object) -> Optional[float]:
@@ -679,8 +786,10 @@ async def query_project_genes(
 ):
     await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS gene query not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
 
     raw_tokens = [tok.strip() for tok in genes.replace(",", " ").split() if tok.strip()]
     seen: set[str] = set()
@@ -694,19 +803,99 @@ async def query_project_genes(
     if not gene_list:
         raise HTTPException(400, "Provide at least one gene symbol")
 
-    sr = Path(settings.local_storage_root).resolve()
-    tables_dir = (sr / "projects" / project_id / "tables").resolve()
-    if not tables_dir.is_relative_to(sr):
-        raise HTTPException(403, "Access denied")
-    if not tables_dir.exists():
+    local_tables = storage.resolve_local_path(f"projects/{project_id}/tables")
+    if local_tables is not None:
+        if not local_tables.exists():
+            return {
+                "source": "unavailable",
+                "requested": gene_list,
+                "matched": [],
+                "missing": gene_list,
+                "cell_types": [],
+                "groups": [],
+                "records": [],
+            }
+        return await asyncio.to_thread(_query_project_genes_sync, local_tables, gene_list)
+
+    def _query_remote() -> dict:
+        upper_map = {g.upper(): g for g in gene_list}
+        prefix = f"projects/{project_id}/tables/"
+        expr_key = f"{prefix}06_gene_expression_summary.csv"
+        if storage.exists(expr_key):
+            records = []
+            matched_set: set[str] = set()
+            cell_types: set[str] = set()
+            groups: set[str] = set()
+            reader = csv.DictReader(io.StringIO(storage.read_text(expr_key)))
+            for row in reader:
+                g_raw = (row.get("gene") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                ct = (row.get("cell_type") or "").strip()
+                grp = (row.get("group") or "").strip()
+                cell_types.add(ct)
+                groups.add(grp)
+                records.append({
+                    "gene": g_raw,
+                    "cell_type": ct,
+                    "group": grp,
+                    "avg_expr": _parse_float(row.get("avg_expr")),
+                    "pct_expr": _parse_float(row.get("pct_expr")),
+                })
+            return {
+                "source": "expression_matrix",
+                "requested": gene_list,
+                "matched": [g for g in gene_list if g.upper() in matched_set],
+                "missing": [g for g in gene_list if g.upper() not in matched_set],
+                "cell_types": sorted(cell_types),
+                "groups": sorted(groups),
+                "records": records,
+            }
+        records = []
+        matched_set = set()
+        markers_key = f"{prefix}06_all_markers_wilcox.csv"
+        if storage.exists(markers_key):
+            for row in csv.DictReader(io.StringIO(storage.read_text(markers_key))):
+                g_raw = (row.get("gene") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                records.append({
+                    "gene": g_raw,
+                    "scope": "cluster_marker",
+                    "label": f"Cluster {row.get('cluster', '?')}",
+                    "avg_log2FC": _parse_float(row.get("avg_log2FC")),
+                    "pct_1": _parse_float(row.get("pct.1")),
+                    "pct_2": _parse_float(row.get("pct.2")),
+                    "p_val_adj": _parse_float(row.get("p_val_adj")),
+                })
+        for obj in storage.list_objects(f"{prefix}08_deg_"):
+            if not obj.key.endswith(".csv"):
+                continue
+            label = Path(obj.key).stem.replace("08_deg_", "").replace("_vs_", " vs ").replace("_", " ")
+            for row in csv.DictReader(io.StringIO(storage.read_text(obj.key))):
+                g_raw = (row.get("gene") or row.get("") or "").strip()
+                if g_raw.upper() not in upper_map:
+                    continue
+                matched_set.add(g_raw.upper())
+                records.append({
+                    "gene": g_raw,
+                    "scope": "deg",
+                    "label": label,
+                    "avg_log2FC": _parse_float(row.get("avg_log2FC")),
+                    "pct_1": _parse_float(row.get("pct.1")),
+                    "pct_2": _parse_float(row.get("pct.2")),
+                    "p_val_adj": _parse_float(row.get("p_val_adj")),
+                })
         return {
-            "source": "unavailable",
+            "source": "marker_deg_index",
             "requested": gene_list,
-            "matched": [],
-            "missing": gene_list,
+            "matched": [g for g in gene_list if g.upper() in matched_set],
+            "missing": [g for g in gene_list if g.upper() not in matched_set],
             "cell_types": [],
             "groups": [],
-            "records": [],
+            "records": records,
         }
 
-    return await asyncio.to_thread(_query_project_genes_sync, tables_dir, gene_list)
+    return await asyncio.to_thread(_query_remote)

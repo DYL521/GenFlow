@@ -24,6 +24,7 @@ from schemas.steps import (
     StepParamRecommendOut,
 )
 from services.jwt_service import get_current_user
+from services.storage import StorageNotConfiguredError, get_storage, serve_storage_file
 
 router = APIRouter()
 
@@ -191,36 +192,70 @@ async def get_step_log(
 ):
     await _get_proj(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
-    if not settings.local_storage_root:
-        raise HTTPException(501, "Log storage not configured")
-
-    storage_root = Path(settings.local_storage_root).resolve()
-    log_dir = storage_root / "projects" / project_id / "logs" / f"step{step_num:02d}"
-    latest = log_dir / "latest.log"
-
-    target: Path | None = None
-    if latest.exists() or latest.is_symlink():
-        target = latest.resolve()
-    elif log_dir.exists():
-        runs = sorted(log_dir.glob("run_*.log"))
-        target = runs[-1] if runs else None
-
-    if target is None or not target.exists():
-        return {"offset": 0, "size": 0, "text": ""}
-
     try:
-        target.resolve().relative_to(storage_root)
-    except ValueError:
-        raise HTTPException(403, "Access denied") from None
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
 
+    prefix = f"projects/{project_id}/logs/step{step_num:02d}"
+    local_dir = storage.resolve_local_path(prefix)
+    if local_dir is not None:
+        latest = local_dir / "latest.log"
+        target: Path | None = None
+        if latest.exists() or latest.is_symlink():
+            target = latest.resolve()
+        elif local_dir.exists():
+            runs = sorted(local_dir.glob("run_*.log"))
+            target = runs[-1] if runs else None
+
+        if target is None or not target.exists():
+            return {"offset": 0, "size": 0, "text": ""}
+
+        storage_root = Path(settings.local_storage_root).resolve()
+        try:
+            target.resolve().relative_to(storage_root)
+        except ValueError:
+            raise HTTPException(403, "Access denied") from None
+
+        if download:
+            return FileResponse(
+                str(target),
+                filename=f"step{step_num:02d}_{target.name}",
+                headers={"Cache-Control": "private, no-store"},
+            )
+
+        return await asyncio.to_thread(_read_log_chunk, target, from_offset, tail)
+
+    # Remote object storage (e.g. Aliyun OSS)
+    def _read_remote_log() -> tuple[str, bytes]:
+        latest_key = f"{prefix}/latest.log"
+        if storage.exists(latest_key):
+            return latest_key, storage.read_bytes(latest_key)
+        objs = [o for o in storage.list_objects(f"{prefix}/") if o.key.endswith(".log")]
+        if not objs:
+            return "", b""
+        chosen = objs[-1].key
+        return chosen, storage.read_bytes(chosen)
+
+    key, raw = await asyncio.to_thread(_read_remote_log)
+    if not key:
+        return {"offset": 0, "size": 0, "text": ""}
     if download:
-        return FileResponse(
-            str(target),
-            filename=f"step{step_num:02d}_{target.name}",
-            headers={"Cache-Control": "private, no-store"},
+        return Response(
+            content=raw,
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="step{step_num:02d}_{Path(key).name}"',
+                "Cache-Control": "private, no-store",
+            },
         )
-
-    return await asyncio.to_thread(_read_log_chunk, target, from_offset, tail)
+    size = len(raw)
+    if tail > 0:
+        start = max(0, size - min(tail, _MAX_LOG_CHUNK_BYTES))
+    else:
+        start = max(0, min(from_offset, size))
+    chunk = raw[start : start + _MAX_LOG_CHUNK_BYTES]
+    return {"offset": start + len(chunk), "size": size, "text": chunk.decode("utf-8", errors="replace")}
 
 
 # ── File serving ──────────────────────────────────────────────────────────────
@@ -258,16 +293,14 @@ async def download_step_file(
     if file_key not in known_keys:
         raise HTTPException(403, "File not associated with this step")
 
-    if settings.local_storage_root:
-        sr = Path(settings.local_storage_root).resolve()
-        fp = (sr / file_key).resolve()
-        if not fp.is_relative_to(sr):
-            raise HTTPException(403, "Access denied")
-        if not fp.exists():
-            raise HTTPException(404, "File not found")
-        return FileResponse(str(fp), filename=fp.name, headers={"Cache-Control": "private, no-store"})
-
-    raise HTTPException(501, "OSS file download not implemented")
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    try:
+        return await serve_storage_file(storage, file_key, filename=Path(file_key).name)
+    except PermissionError:
+        raise HTTPException(403, "Access denied") from None
 
 
 # ── Param recommendations ─────────────────────────────────────────────────────
