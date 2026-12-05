@@ -46,6 +46,8 @@ export function InlineChart({
 
   useEffect(() => {
     let alive = true
+    setError('')
+    setRows(null)
     ;(async () => {
       try {
         const acc: Row[] = []
@@ -56,11 +58,11 @@ export function InlineChart({
         }
         if (alive) setRows(acc)
       } catch (e) {
-        if (alive) setError((lang === 'zh' ? '数据加载失败：' : 'Data load failed: ') + (e as Error).message)
+        if (alive) setError((e as Error).message || 'unknown error')
       }
     })()
     return () => { alive = false }
-  }, [projectId, file, lang])
+  }, [projectId, file])
 
   // Persist edits: to the report config (controlled) or localStorage (fallback).
   const persist = (s: ChartSpec) => {
@@ -85,7 +87,7 @@ export function InlineChart({
     setSpec(build())
   }
 
-  if (error) return <p role="alert" style={{ fontSize: 13 }}>{error}</p>
+  if (error) return <p role="alert" style={{ fontSize: 13 }}>{(lang === 'zh' ? '数据加载失败：' : 'Data load failed: ') + error}</p>
   if (!rows) return <p role="status" style={{ fontSize: 13, color: 'var(--ink-dim)' }}>{lang === 'zh' ? '加载数据…' : 'Loading data…'}</p>
   return (
     <>
@@ -169,7 +171,7 @@ const resetBtnStyle: React.CSSProperties = {
 
 function ToggleBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
   return (
-    <button type="button" onClick={onClick} style={{
+    <button type="button" aria-pressed={active} onClick={onClick} style={{
       display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px',
       borderRadius: 'var(--r-pill)', cursor: 'pointer', border: '1px solid var(--hairline)',
       background: active ? 'var(--ink)' : 'var(--surface)', color: active ? 'var(--bg)' : 'var(--ink-mid)',

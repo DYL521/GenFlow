@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import hmac
-import os
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -9,6 +8,7 @@ from urllib.parse import quote
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from api.project_common import get_owned_project
 from config import settings
 from models.project import Project
 from models.user import User
@@ -43,9 +43,7 @@ async def presign(
     body: PresignIn,
     user: User = Depends(get_current_user),
 ):
-    proj = await Project.get(PydanticObjectId(body.project_id))
-    if not proj or proj.user_id != user.id:
-        raise HTTPException(404, "Project not found")
+    await get_owned_project(body.project_id, user)
     # Sanitize the client-supplied path segments — they are interpolated into
     # the storage key and (on the local path) into a filesystem path, so a
     # traversal sequence here would let a signed URL write outside the root.
@@ -76,7 +74,7 @@ async def local_upload(
     sig: str = Query(description="key 的 HMAC 签名"),
 ):
     expected = _sign_key(key)
-    if sig != expected:
+    if not hmac.compare_digest(sig, expected):
         raise HTTPException(403, "Invalid signature")
 
     max_bytes = settings.max_file_size_gb * 1024 ** 3
@@ -86,10 +84,10 @@ async def local_upload(
         raise HTTPException(413, f"文件超过大小上限（{settings.max_file_size_gb} GB）")
 
     # Defense in depth: even though presign sanitizes segments, confirm the
-    # resolved destination stays under the storage root before writing.
+    # resolved destination stays strictly under the storage root before writing.
     root = Path(settings.local_storage_root).resolve()
     dest = (root / key).resolve()
-    if not (dest == root or str(dest).startswith(str(root) + os.sep)):
+    if not dest.is_relative_to(root) or dest == root:
         raise HTTPException(403, "Invalid path")
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -128,9 +126,7 @@ async def upload_complete(
     its own entry, and saved the whole document back — last writer won,
     so out of N parallel completes only 1 entry survived.
     """
-    proj = await Project.get(PydanticObjectId(body.project_id))
-    if not proj or proj.user_id != user.id:
-        raise HTTPException(404, "Project not found")
+    await get_owned_project(body.project_id, user)
 
     oss_prefix = f"projects/{body.project_id}/input/{body.sample_name}/"
     new_sample = {

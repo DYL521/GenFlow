@@ -425,6 +425,24 @@ async def get_figure(
     raise HTTPException(501, "OSS figure serving not implemented")
 
 
+def _read_csv_preview(fp: Path, limit: int, offset: int, q: str) -> tuple[list[str], list[dict], int, int]:
+    with fp.open("r", encoding="utf-8-sig", newline="") as fh:
+        reader = csv.DictReader(fh)
+        columns = reader.fieldnames or []
+        rows: list[dict] = []
+        total_rows = 0
+        filtered_rows = 0
+        needle = q.strip().lower()
+        for row in reader:
+            total_rows += 1
+            if needle and not any(needle in str(value).lower() for value in row.values()):
+                continue
+            if filtered_rows >= offset and len(rows) < limit:
+                rows.append(row)
+            filtered_rows += 1
+    return columns, rows, total_rows, filtered_rows
+
+
 @router.get(
     "/{project_id}/tables/{filename}",
     summary="预览 CSV 表格",
@@ -457,20 +475,9 @@ async def get_project_table(
     if not fp.exists():
         raise HTTPException(404, "Table not found")
 
-    with fp.open("r", encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        columns = reader.fieldnames or []
-        rows = []
-        total_rows = 0
-        filtered_rows = 0
-        needle = q.strip().lower()
-        for row in reader:
-            total_rows += 1
-            if needle and not any(needle in str(value).lower() for value in row.values()):
-                continue
-            if filtered_rows >= offset and len(rows) < limit:
-                rows.append(row)
-            filtered_rows += 1
+    columns, rows, total_rows, filtered_rows = await asyncio.to_thread(
+        _read_csv_preview, fp, limit, offset, q,
+    )
 
     return {
         "filename": filename,
