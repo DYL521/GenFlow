@@ -5,7 +5,8 @@
     "1": {
       "min_cells": 3,
       "min_features": 200,
-      "organism": "human"
+      "organism": "human",
+      "gene_id_harmonize": true
     },
     "2": {
       "min_genes": 200,

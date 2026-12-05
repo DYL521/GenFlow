@@ -189,6 +189,66 @@ tryCatch({
   qc_summary$pct_retained <- round(100 * qc_summary$n_postfilter / qc_summary$n_prefilter, 1)
   save_csv(qc_summary, pid, "02_qc_summary.csv")
 
+  # Automated per-sample QC outlier guardrails (P0).
+  qc_warnings <- list()
+  low_feat <- qc_summary$sample[!is.na(qc_summary$median_nFeature_post) & qc_summary$median_nFeature_post < 400]
+  if (length(low_feat) > 0) {
+    qc_warnings[["low_gene_complexity"]] <- list(
+      severity = "high",
+      title    = "检测到低基因复杂度离群样本",
+      samples  = as.list(low_feat),
+      message  = sprintf(
+        "样本 %s 质控后中位检测基因数低于 400，提示可能存在 RNA 降解、空液滴或重度环境污染，建议在分组配置中排除后重跑。",
+        paste(low_feat, collapse = "、")
+      )
+    )
+  }
+  low_ret <- qc_summary$sample[!is.na(qc_summary$pct_retained) & qc_summary$pct_retained < 40]
+  if (length(low_ret) > 0) {
+    qc_warnings[["low_qc_retention"]] <- list(
+      severity = "high",
+      title    = "检测到极低质控留存率样本",
+      samples  = as.list(low_ret),
+      message  = sprintf(
+        "样本 %s 质控留存率低于 40%%，可能引入批次偏倚，建议核查原始测序质量或排除该样本。",
+        paste(low_ret, collapse = "、")
+      )
+    )
+  }
+  high_mt <- qc_summary$sample[!is.na(qc_summary$median_pct_mt_post) & qc_summary$median_pct_mt_post > 10]
+  if (length(high_mt) > 0) {
+    qc_warnings[["high_mito_residual"]] <- list(
+      severity = "medium",
+      title    = "部分样本线粒体比例偏高",
+      samples  = as.list(high_mt),
+      message  = sprintf(
+        "样本 %s 质控后中位线粒体比例仍高于 10%%，建议留意是否存在解离应激或细胞凋亡偏倚。",
+        paste(high_mt, collapse = "、")
+      )
+    )
+  }
+  if (nrow(qc_summary) >= 3 && sum(qc_summary$n_postfilter) > 0) {
+    shares <- qc_summary$n_postfilter / sum(qc_summary$n_postfilter)
+    dominant <- qc_summary$sample[shares > 0.4]
+    if (length(dominant) > 0) {
+      qc_warnings[["sample_cell_imbalance"]] <- list(
+        severity = "medium",
+        title    = "单样本细胞数占比过高",
+        samples  = as.list(dominant),
+        message  = sprintf(
+          "样本 %s 占质控后全队列细胞数超过 40%%，可能主导聚类与降维结构，建议结合每样本比例图评估稳健性。",
+          paste(dominant, collapse = "、")
+        )
+      )
+    }
+  }
+  if (length(qc_warnings) > 0) {
+    qw_tmp <- file.path(tempdir(), "02_qc_warnings.json")
+    writeLines(jsonlite::toJSON(qc_warnings, auto_unbox = TRUE, pretty = TRUE), qw_tmp)
+    oss_upload(qw_tmp, sprintf("projects/%s/results/02_qc_warnings.json", pid))
+    file.remove(qw_tmp)
+  }
+
   save_seurat(seurat, pid, "02_filtered.rds")
 
   write_audit(pid, STEP, STEP_NAME,

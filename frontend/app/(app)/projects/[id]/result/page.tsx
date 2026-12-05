@@ -413,6 +413,19 @@ export default function ResultPage() {
         <header className={styles.cover}>
           <p className={styles.reportNotice} role="status">{lang === 'zh' ? '仅展示已生成结果；— 表示数据暂不可用。表格为分页预览，完整数据请查看下载包内 CSV。' : 'Only generated results are shown; — means unavailable. Tables are paginated previews; full data is in the downloaded CSV files.'}</p>
           {(summaryError || assetsError) && <div className={styles.reportWarning} role="alert">{lang === 'zh' ? '部分结果加载失败。' : 'Some results failed to load.'}<Button variant="outline" onClick={() => { void reloadSummary(); void reloadAssets() }}>{lang === 'zh' ? '重新加载' : 'Reload'}</Button></div>}
+          {(realSummary?.warnings?.length ?? 0) > 0 && (
+            <div className={styles.qcAlerts} role="region" aria-label={lang === 'zh' ? '科研质量与方法学预警' : 'Scientific quality & methodology warnings'}>
+              <div className={styles.qcAlertsTitle}>
+                {lang === 'zh' ? `科研质量与方法学提示（${realSummary!.warnings!.length} 项）` : `Scientific quality & methodology notices (${realSummary!.warnings!.length})`}
+              </div>
+              {realSummary!.warnings!.map((w) => (
+                <div key={`${w.step}-${w.code}`} className={`${styles.qcAlertItem} ${styles[`qcAlert_${w.severity}`] ?? ''}`}>
+                  <strong>Step {String(w.step).padStart(2, '0')} · {w.title}</strong>
+                  <p>{w.message}</p>
+                </div>
+              ))}
+            </div>
+          )}
           {project?.display_status !== 'completed' && <p className={styles.reportWarning} role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
           <div className={styles.coverEyebrow}>
             <span>GenFlow report</span>

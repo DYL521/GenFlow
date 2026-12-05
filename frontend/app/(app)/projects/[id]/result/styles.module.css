@@ -175,6 +175,14 @@
   .mobileToc { gap: 7px; padding: 8px; }
   .zoomBody { max-height: calc(100dvh - 190px); }
 }
+.qcAlerts { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.qcAlertsTitle { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--ink); }
+.qcAlertItem { padding: 10px 12px; border-radius: 6px; border-left: 3px solid var(--border-strong); background: var(--surface); }
+.qcAlertItem strong { display: block; font-size: 12.5px; color: var(--ink); margin-bottom: 3px; }
+.qcAlertItem p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--ink-mid); }
+.qcAlert_high { border-left-color: var(--stain-rose); }
+.qcAlert_medium { border-left-color: var(--stain-amber); }
+.qcAlert_info { border-left-color: var(--stain-jade); }
 .backTop { position: fixed; right: 20px; bottom: 24px; z-index: 30; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 140ms ease, border-color 140ms ease, color 140ms ease; }
 .backTop:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-2px); }
 @media print {

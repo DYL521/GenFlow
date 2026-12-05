@@ -379,6 +379,33 @@ async def get_project_summary(
             })
 
     resolved_params = read_report_params(base)
+    gene_harmonization = _read(base / "01_gene_harmonization.json")
+
+    warnings_list: list[dict] = []
+    severity_rank = {"high": 0, "medium": 1, "info": 2}
+    for step_num, fname in (
+        (1, "01_parse_warnings.json"),
+        (2, "02_qc_warnings.json"),
+        (6, "06_annotation_warnings.json"),
+    ):
+        raw_w = _read(base / fname)
+        if isinstance(raw_w, dict):
+            for code, entry in raw_w.items():
+                if not isinstance(entry, dict) or not entry.get("message"):
+                    continue
+                sev = str(entry.get("severity") or "medium").lower()
+                if sev not in severity_rank:
+                    sev = "medium"
+                samples_raw = entry.get("samples") or []
+                warnings_list.append({
+                    "code": str(code),
+                    "step": step_num,
+                    "severity": sev,
+                    "title": str(entry.get("title") or code),
+                    "message": str(entry["message"]),
+                    "samples": [str(s) for s in samples_raw] if isinstance(samples_raw, list) else [],
+                })
+    warnings_list.sort(key=lambda w: (severity_rank.get(w["severity"], 9), w["step"], w["code"]))
 
     override_stats = override.get("stats", {})
     return {
@@ -404,6 +431,8 @@ async def get_project_summary(
         "cellchat_skipped": cellchat_skipped,
         "artifacts": artifacts,
         "step_params": resolved_params,
+        "warnings": warnings_list,
+        "gene_harmonization": gene_harmonization if isinstance(gene_harmonization, dict) else None,
     }
 
 

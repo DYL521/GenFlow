@@ -72,12 +72,19 @@ tryCatch({
   }
   enrich_kegg_cached <- function(gene_ids, species) {
     kd <- get_kegg_data(species)
-    enricher(gene_ids,
-             TERM2GENE     = kd$KEGGPATHID2EXTID,
-             TERM2NAME     = kd$KEGGPATHID2NAME,
-             pAdjustMethod = padj_method,
-             pvalueCutoff  = pcut,
-             qvalueCutoff  = qcut)
+    res <- enricher(gene_ids,
+                    TERM2GENE     = kd$KEGGPATHID2EXTID,
+                    TERM2NAME     = kd$KEGGPATHID2NAME,
+                    pAdjustMethod = padj_method,
+                    pvalueCutoff  = pcut,
+                    qvalueCutoff  = qcut)
+    if (!is.null(res) && nrow(res) > 0) {
+      res <- tryCatch(
+        clusterProfiler::setReadable(res, OrgDb = orgdb, keyType = "ENTREZID"),
+        error = function(e) res
+      )
+    }
+    res
   }
 
   # DEG test: wilcox (default), MAST, DESeq2, t. MAST/DESeq2 need their packages;
@@ -120,14 +127,16 @@ tryCatch({
   pseudobulk_de <- function(sub, group1, group2) {
     if (!has_edger) return(NULL)
     meta <- sub@meta.data
-    smap <- unique(meta[meta$group %in% c(group1, group2), c("sample", "group")])
+    donor_col <- if ("donor_id" %in% colnames(meta)) "donor_id" else "sample"
+    smap <- unique(meta[meta$group %in% c(group1, group2), c(donor_col, "group")])
+    colnames(smap)[1] <- "donor_unit"
     ns <- table(smap$group)
-    if (any(ns[c(group1, group2)] < 2)) return(NULL)   # need ≥2 samples/group
+    if (any(ns[c(group1, group2)] < 2)) return(NULL)   # need ≥2 donors/group
     counts <- GetAssayData(sub, assay = "RNA", layer = "counts")
-    samples <- as.character(sub$sample)
-    agg <- vapply(smap$sample, function(s)
-      Matrix::rowSums(counts[, samples == s, drop = FALSE]),
-      numeric(nrow(counts)))
+    donors <- as.character(meta[[donor_col]])
+    agg <- vapply(smap$donor_unit, function(d) {
+      Matrix::rowSums(counts[, donors == d, drop = FALSE])
+    }, numeric(nrow(counts)))
     grp <- factor(smap$group, levels = c(group1, group2))
     y <- edgeR::DGEList(counts = agg, group = grp)
     keep <- edgeR::filterByExpr(y, group = grp)
