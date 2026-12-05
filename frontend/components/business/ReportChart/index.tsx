@@ -1,6 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { BarChart3, Image as ImageIcon, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BarChart3, Download, Image as ImageIcon, RotateCcw } from 'lucide-react'
 import { ResultImage } from '@/components/business/ResultImage'
 import { DataChart } from '@/components/business/DataChart'
 import { getProjectTable } from '@/lib/api'
@@ -81,10 +81,23 @@ export function InlineChart({
   }
   // Inject the global palette (per-chart color overrides in spec.options win).
   const renderSpec: ChartSpec = { ...spec, options: { ...spec.options, palette } }
+  const chartWrapRef = useRef<HTMLDivElement>(null)
   const reset = () => {
     if (controlled) onOverrideChange!({})
     else { try { localStorage.removeItem(storageKey) } catch { /* ignore */ } }
     setSpec(build())
+  }
+  const exportSvg = () => {
+    const svg = chartWrapRef.current?.querySelector('svg')
+    if (!svg) return
+    const serialized = new XMLSerializer().serializeToString(svg)
+    const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${file.replace(/\.csv$/i, '')}_${spec.type}.svg`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   if (error) return <p role="alert" style={{ fontSize: 13 }}>{(lang === 'zh' ? '数据加载失败：' : 'Data load failed: ') + error}</p>
@@ -125,11 +138,16 @@ export function InlineChart({
         ) : spec.type !== 'barGrouped' && (
           <ColorInput label={lang === 'zh' ? '颜色' : 'Color'} value={spec.options?.color ?? palette?.[0] ?? '#4c78a8'} onChange={(v) => setColor('color', v)} />
         )}
+        <button type="button" onClick={exportSvg} style={resetBtnStyle} title={lang === 'zh' ? '导出矢量 SVG（适合论文排版）' : 'Export vector SVG'}>
+          <Download size={12} /> {lang === 'zh' ? '导出 SVG' : 'SVG'}
+        </button>
         <button type="button" onClick={reset} style={resetBtnStyle} title={lang === 'zh' ? '恢复默认' : 'Reset'}>
           <RotateCcw size={12} /> {lang === 'zh' ? '重置' : 'Reset'}
         </button>
       </div>
-      <DataChart spec={renderSpec} rows={rows} height={height} />
+      <div ref={chartWrapRef}>
+        <DataChart spec={renderSpec} rows={rows} height={height} />
+      </div>
     </>
   )
 }

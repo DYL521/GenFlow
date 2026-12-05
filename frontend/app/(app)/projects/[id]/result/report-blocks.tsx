@@ -8,7 +8,7 @@ import { AssetDownload } from '@/components/business/AssetDownload'
 import { Button } from '@/components/primitives/Button'
 import { Modal } from '@/components/primitives/Modal'
 import { useLang } from '@/lib/i18n'
-import { getProjectTable, type ProjectTable } from '@/lib/api'
+import { assetUrl, getProjectTable, type ProjectTable } from '@/lib/api'
 import { PIPELINE, formatValue } from '@/lib/pipeline-steps'
 import { PARAM_MAP } from '@/lib/step-catalog'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
@@ -292,6 +292,12 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
               placeholder={zh ? '过滤基因、通路、细胞类型或比较组' : 'Filter genes, pathways, cell types or groups'}
             />
             <div className={styles.tablePager}>
+              <AssetDownload
+                src={assetUrl(`/api/projects/${projectId}/tables/${encodeURIComponent(filename)}?download=true`)}
+                filename={filename}
+              >
+                {zh ? '下载 CSV' : 'CSV'}
+              </AssetDownload>
               <button type="button" disabled={!canPrev || isLoading} onClick={() => setOffset(Math.max(0, offset - limit))}>{zh ? '上一页' : 'Previous'}</button>
               <button type="button" disabled={!canNext || isLoading} onClick={() => setOffset(offset + limit)}>{zh ? '下一页' : 'Next'}</button>
             </div>

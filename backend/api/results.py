@@ -452,8 +452,8 @@ def _read_csv_preview(fp: Path, limit: int, offset: int, q: str) -> tuple[list[s
 
 @router.get(
     "/{project_id}/tables/{filename}",
-    summary="预览 CSV 表格",
-    response_description="CSV 文件的 JSON 预览",
+    summary="预览或下载 CSV 表格",
+    response_description="CSV 文件的 JSON 预览或原始文件下载",
     response_model=TablePreviewOut,
 )
 async def get_project_table(
@@ -463,9 +463,10 @@ async def get_project_table(
     limit: int = Query(default=80, description="每页行数，范围 1-300"),
     offset: int = Query(default=0, description="分页偏移量"),
     q: str = Query(default="", description="行内搜索关键字"),
+    download: bool = Query(default=False, description="是否直接下载完整原始 CSV 文件"),
     user: User = Depends(get_current_user),
 ):
-    """Serve generated CSV outputs as a small JSON preview for the Result page."""
+    """Serve generated CSV outputs as a small JSON preview (or full download) for the Result page."""
     await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
     if not _SAFE_FILENAME.match(filename) or not filename.endswith(".csv"):
@@ -481,6 +482,14 @@ async def get_project_table(
         raise HTTPException(403, "Access denied")
     if not fp.exists():
         raise HTTPException(404, "Table not found")
+
+    if download:
+        return FileResponse(
+            str(fp),
+            media_type="text/csv; charset=utf-8",
+            filename=filename,
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     columns, rows, total_rows, filtered_rows = await asyncio.to_thread(
         _read_csv_preview, fp, limit, offset, q,
