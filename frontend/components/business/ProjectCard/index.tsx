@@ -58,7 +58,7 @@ export function ProjectCard({ project, onRequestDelete }: { project: Project; on
 
   return (
     <div className={styles.wrap}>
-    {onRequestDelete && (
+    {onRequestDelete && status !== 'running' && (
       <div className={styles.menu}>
         <DropdownMenu
           trigger={<span className={styles.menuBtn} aria-label={lang === 'zh' ? '项目操作' : 'Project actions'}><MoreVertical size={16} /></span>}

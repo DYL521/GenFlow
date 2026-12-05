@@ -8,7 +8,7 @@ import { Button } from '@/components/primitives/Button'
 import { Input, Textarea } from '@/components/primitives/Input'
 import { Pill } from '@/components/primitives/Pill'
 import { useLang } from '@/lib/i18n'
-import { getMarkers, saveMarkers, resetMarkers, getDraft, putDraft, deleteDraft, type MarkerLibrary } from '@/lib/api'
+import { getMarkers, getProject, saveMarkers, resetMarkers, getDraft, putDraft, deleteDraft, type MarkerLibrary } from '@/lib/api'
 import { apiErrorMessage } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import { draftKey } from '@/lib/project-draft'
@@ -77,9 +77,13 @@ export default function MarkersPage() {
 
   const [draftStatus, setDraftStatus] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [isRunning, setIsRunning] = useState(false)
 
   useEffect(() => {
     if (!projectId) return
+    getProject(projectId)
+      .then((p) => setIsRunning(p.display_status === 'running'))
+      .catch(() => { /* best-effort lock check */ })
     getMarkers(projectId)
       .then((r) => {
         setRows(libToRows(r.markers))
@@ -258,18 +262,18 @@ export default function MarkersPage() {
         </div>
         <div className={styles.headActions}>
           {mode === 'grid' ? (
-            <Button variant="ghost" leading={<FileText size={13} />} onClick={toText}>
+            <Button variant="ghost" leading={<FileText size={13} />} onClick={toText} disabled={isRunning}>
               {zh ? '批量文本编辑' : 'Bulk text'}
             </Button>
           ) : (
-            <Button variant="ghost" leading={<LayoutGrid size={13} />} onClick={applyText}>
+            <Button variant="ghost" leading={<LayoutGrid size={13} />} onClick={applyText} disabled={isRunning}>
               {zh ? '应用并返回卡片' : 'Apply to grid'}
             </Button>
           )}
-          <Button variant="outline" leading={<RotateCcw size={13} />} onClick={doReset} disabled={saving || !isCustom}>
+          <Button variant="outline" leading={<RotateCcw size={13} />} onClick={doReset} disabled={isRunning || saving || !isCustom}>
             {zh ? '恢复默认' : 'Reset to default'}
           </Button>
-          <Button leading={<Save size={14} />} onClick={doSave} loading={saving} disabled={!dirty && mode === 'grid'}>
+          <Button leading={<Save size={14} />} onClick={doSave} loading={saving} disabled={isRunning || (!dirty && mode === 'grid')}>
             {zh ? '保存' : 'Save'}
           </Button>
         </div>
@@ -290,7 +294,16 @@ export default function MarkersPage() {
         />
       </div>
 
-      {dirty && (
+      {isRunning && (
+        <div className={`${styles.banner} ${styles.bannerHint}`} role="status">
+          <AlertTriangle size={15} color="var(--stain-amber)" />
+          <div>{zh
+            ? '分析正在运行中，Marker 库当前已锁定为只读状态。请待当前运行完成后再编辑。'
+            : 'Pipeline is currently running. The marker library is read-only until the run finishes.'}</div>
+        </div>
+      )}
+
+      {dirty && !isRunning && (
         <div className={`${styles.banner} ${styles.bannerHint}`}>
           <AlertTriangle size={15} color="var(--stain-amber)" />
           <div>{zh
@@ -310,6 +323,7 @@ export default function MarkersPage() {
           <Textarea
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
+            disabled={isRunning}
             rows={22}
             spellCheck={false}
             style={{ fontFamily: 'var(--ff-mono)', fontSize: 12.5, lineHeight: 1.7 }}
@@ -322,13 +336,14 @@ export default function MarkersPage() {
               key={r.id}
               row={r}
               zh={zh}
+              readOnly={isRunning}
               onName={(v) => setName(r.id, v)}
               onRemove={() => removeRow(r.id)}
               onAddGenes={(v) => addGenes(r.id, v)}
               onRemoveGene={(g) => removeGene(r.id, g)}
             />
           ))}
-          <button className={styles.addCard} onClick={addRow}>
+          <button type="button" className={styles.addCard} onClick={addRow} disabled={isRunning}>
             <Plus size={18} />
             <span>{zh ? '添加细胞类型' : 'Add cell type'}</span>
           </button>
@@ -341,7 +356,7 @@ export default function MarkersPage() {
           {zh ? '默认库共 ' : 'Default library has '}
           <strong>{Object.keys(defaultLib).length}</strong>
           {zh ? ' 种细胞类型。' : ' cell types. '}
-          <button className={styles.linkBtn} onClick={loadDefaultIntoEditor}>
+          <button type="button" className={styles.linkBtn} onClick={loadDefaultIntoEditor} disabled={isRunning}>
             {zh ? '把默认库载入编辑器' : 'Load default into editor'}
           </button>
         </span>
@@ -352,27 +367,29 @@ export default function MarkersPage() {
 
 // ── Cell-type card ────────────────────────────────────────────────────────────
 function CellTypeCard({
-  row, zh, onName, onRemove, onAddGenes, onRemoveGene,
+  row, zh, readOnly, onName, onRemove, onAddGenes, onRemoveGene,
 }: {
   row: Row
   zh: boolean
+  readOnly?: boolean
   onName: (v: string) => void
   onRemove: () => void
   onAddGenes: (v: string) => void
   onRemoveGene: (g: string) => void
 }) {
   const [geneInput, setGeneInput] = useState('')
-  const commit = () => { if (geneInput.trim()) { onAddGenes(geneInput); setGeneInput('') } }
+  const commit = () => { if (!readOnly && geneInput.trim()) { onAddGenes(geneInput); setGeneInput('') } }
   return (
     <section className={styles.card}>
       <div className={styles.cardHead}>
         <Input
           value={row.name}
           onChange={(e) => onName(e.target.value)}
+          disabled={readOnly}
           placeholder={zh ? '细胞类型名称' : 'Cell type name'}
           className={styles.nameInput}
         />
-        <button className={styles.removeBtn} onClick={onRemove} title={zh ? '删除此类型' : 'Remove type'}>
+        <button type="button" className={styles.removeBtn} onClick={onRemove} disabled={readOnly} title={zh ? '删除此类型' : 'Remove type'}>
           <X size={14} />
         </button>
       </div>
@@ -383,7 +400,7 @@ function CellTypeCard({
         {row.genes.map((g) => (
           <span key={g} className={styles.geneChip}>
             {g}
-            <button className={styles.geneX} onClick={() => onRemoveGene(g)} aria-label={`remove ${g}`}>
+            <button type="button" className={styles.geneX} onClick={() => onRemoveGene(g)} disabled={readOnly} aria-label={`remove ${g}`}>
               <X size={11} />
             </button>
           </span>
@@ -393,6 +410,7 @@ function CellTypeCard({
         <Input
           value={geneInput}
           onChange={(e) => setGeneInput(e.target.value)}
+          disabled={readOnly}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); commit() }
           }}
