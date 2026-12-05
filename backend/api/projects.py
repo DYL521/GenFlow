@@ -1,4 +1,6 @@
 """Projects: CRUD, sample grouping and sample removal."""
+import asyncio
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
@@ -112,7 +114,6 @@ async def delete_project(
     OSS objects are left untouched (no bulk-delete wired) — the DB record and
     local files are the parts that accumulate on the workbench.
     """
-    import shutil
     proj = await get_owned_project(project_id, user)
     if await active_run(project_id):
         raise HTTPException(400, "分析正在运行中，请等待完成或终止后再删除项目")
@@ -122,8 +123,8 @@ async def delete_project(
         target = (sr / "projects" / project_id).resolve()
         # Path-safety: never rmtree outside the storage root (mirrors the
         # figure/table serving guards elsewhere in this module).
-        if str(target).startswith(str(sr) + "/") and target.exists():
-            shutil.rmtree(str(target), ignore_errors=True)
+        if target.is_relative_to(sr) and target != sr and target.exists():
+            await asyncio.to_thread(shutil.rmtree, str(target), ignore_errors=True)
 
     await PipelineRun.find(PipelineRun.project_id == PydanticObjectId(project_id)).delete()
     await proj.delete()

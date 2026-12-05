@@ -60,6 +60,6 @@
   color: var(--error);
   border-color: transparent;
 }
-.v_danger:hover:not(:disabled) { background: var(--stain-rose); color: #fff; }
+.v_danger:hover:not(:disabled) { background: var(--stain-rose); color: var(--primary-ink); }
 
 .full { width: 100%; }

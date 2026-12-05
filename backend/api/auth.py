@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 from typing import Optional
@@ -115,8 +116,9 @@ async def register(body: RegisterIn):
     response_description="JWT access token",
     response_model=TokenOut,
 )
-async def login_password(body: LoginPasswordIn):
+async def login_password(body: LoginPasswordIn, response: Response):
     """账号密码登录（手机号或邮箱 + 密码）。"""
+    response.headers["Cache-Control"] = "private, no-store"
     identifier = body.identifier.strip()
     key = f"login_fail:{identifier.lower()}"
     if await rate_limit.too_many(key, LOGIN_MAX_FAILS):
@@ -135,8 +137,9 @@ async def login_password(body: LoginPasswordIn):
     response_description="JWT access token；未注册手机号会自动建号",
     response_model=TokenOut,
 )
-async def login_otp(body: LoginOtpIn):
+async def login_otp(body: LoginOtpIn, response: Response):
     """手机验证码登录；若手机号未注册则自动创建账号（需传 name）。"""
+    response.headers["Cache-Control"] = "private, no-store"
     _require_sms()
     phone = body.phone.strip()
     key = f"otp_fail:{phone}"
@@ -183,6 +186,15 @@ def _dir_size_bytes(root: Path) -> int:
     return total
 
 
+def _sum_project_dirs(sr: Path, project_ids: list[str]) -> int:
+    total = 0
+    for pid in project_ids:
+        pdir = (sr / "projects" / pid).resolve()
+        if pdir.is_relative_to(sr) and pdir.exists():
+            total += _dir_size_bytes(pdir)
+    return total
+
+
 async def _compute_user_storage_bytes(user: User) -> Optional[int]:
     """Sum local disk usage across all projects owned by `user`."""
     if not (settings.local_storage_root and not settings.oss_access_key_id):
@@ -192,12 +204,7 @@ async def _compute_user_storage_bytes(user: User) -> Optional[int]:
         projects = await Project.find(Project.user_id == user.id).to_list()
     except Exception:
         return None
-    total = 0
-    for proj in projects:
-        pdir = (sr / "projects" / str(proj.id)).resolve()
-        if pdir.is_relative_to(sr) and pdir.exists():
-            total += _dir_size_bytes(pdir)
-    return total
+    return await asyncio.to_thread(_sum_project_dirs, sr, [str(p.id) for p in projects])
 
 
 def _user_out(user: User, used_bytes: Optional[int] = None) -> UserOut:

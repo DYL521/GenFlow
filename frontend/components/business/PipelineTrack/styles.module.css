@@ -78,8 +78,8 @@
   border: 1px solid var(--border);
   color: var(--ink-dim);
 }
-.dot.done { background: var(--stain-jade); color: #fff; }
-.dot.failed { background: var(--stain-rose); color: #fff; }
+.dot.done { background: var(--stain-jade); color: var(--primary-ink); }
+.dot.failed { background: var(--stain-rose); color: var(--primary-ink); }
 .dot.cancelled {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -87,7 +87,7 @@
 }
 .dot.running {
   border: 2px solid var(--primary);
-  color: #fff;
+  color: var(--primary-ink);
   animation: breathe 2s var(--ease) infinite;
 }
 

@@ -56,4 +56,6 @@ class PipelineRun(Document):
             IndexModel([("status", ASCENDING)]),
             IndexModel([("run_number", ASCENDING)]),
             IndexModel([("heartbeat_at", DESCENDING)]),
+            IndexModel([("project_id", ASCENDING), ("status", ASCENDING)]),
+            IndexModel([("project_id", ASCENDING), ("run_number", DESCENDING)]),
         ]

@@ -14,11 +14,11 @@
 }
 
 .tone_jade    { background: var(--stain-jade);    color: var(--primary-ink); }
-.tone_magenta { background: var(--stain-magenta); color: #fff; }
-.tone_coral   { background: var(--stain-coral);   color: #fff; }
+.tone_magenta { background: var(--stain-magenta); color: var(--primary-ink); }
+.tone_coral   { background: var(--stain-coral);   color: var(--primary-ink); }
 .tone_amber   { background: var(--stain-amber);   color: var(--ink); }
-.tone_indigo  { background: var(--stain-indigo);  color: #fff; }
-.tone_rose    { background: var(--stain-rose);    color: #fff; }
+.tone_indigo  { background: var(--stain-indigo);  color: var(--primary-ink); }
+.tone_rose    { background: var(--stain-rose);    color: var(--primary-ink); }
 .tone_neutral { background: var(--ink-overlay);   color: var(--ink-mid); }
 
 .soft.tone_jade    { background: var(--stain-jade-soft);    color: var(--stain-jade); }
