@@ -1,6 +1,6 @@
 // Step 7 of the result page: CellChat cell-cell communication.
 'use client'
-import { useContext } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import type { Lang } from '@/lib/i18n-strings'
 import type { ReportConfig } from '@/components/business/CustomizePanel'
 import { Microscope } from 'lucide-react'
@@ -16,6 +16,14 @@ export interface CellChatFigures {
   bubbleFull: string[]
 }
 
+function cellchatComparisonKey(filename: string, primary: string): string {
+  const suffix = filename
+    .replace(/^07_cellchat_(compare_count|diff_network|pathway_scatter|bubble_full|bubble)/, '')
+    .replace(/\.png$/, '')
+    .replace(/^_/, '')
+  return suffix ? suffix.split('_vs_').reverse().join(' vs ') : primary
+}
+
 export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellchatFigures, primaryCellchatComparison }: {
   id: string
   lang: Lang
@@ -26,6 +34,32 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
   primaryCellchatComparison: string
 }) {
   const { sectionNum, t } = useContext(ReportNavContext)
+  const [selectedComp, setSelectedComp] = useState<string>('all')
+
+  const comparisons = useMemo(() => {
+    const seen = new Set<string>()
+    const all = [
+      ...cellchatFigures.compare,
+      ...cellchatFigures.diff,
+      ...cellchatFigures.pathway,
+      ...cellchatFigures.bubble,
+      ...cellchatFigures.bubbleFull,
+    ]
+    for (const f of all) {
+      seen.add(cellchatComparisonKey(f, primaryCellchatComparison))
+    }
+    return Array.from(seen)
+  }, [cellchatFigures, primaryCellchatComparison])
+
+  const activeComp = selectedComp === 'all' || comparisons.includes(selectedComp) ? selectedComp : 'all'
+  const matchComp = (name: string) => activeComp === 'all' || cellchatComparisonKey(name, primaryCellchatComparison) === activeComp
+
+  const fCompare = cellchatFigures.compare.filter(matchComp)
+  const fDiff = cellchatFigures.diff.filter(matchComp)
+  const fPathway = cellchatFigures.pathway.filter(matchComp)
+  const fBubble = cellchatFigures.bubble.filter(matchComp)
+  const fBubbleFull = cellchatFigures.bubbleFull.filter(matchComp)
+
   return (
       <section id="step7" className={styles.section}>
         <div className={styles.sectionNum}>§ {sectionNum('step7')} · Step 07</div>
@@ -43,9 +77,34 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
           </div>
         ) : (
           <>
+            {comparisons.length > 1 && (
+              <div className={styles.compSwitcher} role="group" aria-label={lang === 'zh' ? '切换 CellChat 比较组' : 'Filter CellChat comparisons'}>
+                <span className={styles.compLabel}>{lang === 'zh' ? '通讯比较组' : 'Comparison'}</span>
+                <button
+                  type="button"
+                  className={`${styles.compTab} ${activeComp === 'all' ? styles.compTabActive : ''}`}
+                  aria-pressed={activeComp === 'all'}
+                  onClick={() => setSelectedComp('all')}
+                >
+                  {lang === 'zh' ? `全部 (${comparisons.length})` : `All (${comparisons.length})`}
+                </button>
+                {comparisons.map((comp) => (
+                  <button
+                    key={comp}
+                    type="button"
+                    className={`${styles.compTab} ${activeComp === comp ? styles.compTabActive : ''}`}
+                    aria-pressed={activeComp === comp}
+                    onClick={() => setSelectedComp(comp)}
+                  >
+                    {comp}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <SubSection stepId="step7" subId="compare" labelKey="res.sub.cellchat_compare">
               <div className={styles.figureGrid2}>
-                {cellchatFigures.compare.map((name) => (
+                {fCompare.map((name) => (
                   <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                 ))}
               </div>
@@ -53,7 +112,7 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
 
             <SubSection stepId="step7" subId="diff" labelKey="res.sub.cellchat_diff">
               <div className={styles.figureGrid2}>
-                {cellchatFigures.diff.map((name) => (
+                {fDiff.map((name) => (
                   <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                 ))}
               </div>
@@ -61,7 +120,7 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
 
             <SubSection stepId="step7" subId="pathway" labelKey="res.sub.cellchat_pathway">
               <div className={styles.figureGrid2}>
-                {cellchatFigures.pathway.map((name) => (
+                {fPathway.map((name) => (
                   <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={340} />
                 ))}
               </div>
@@ -76,10 +135,10 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
             </SubSection>
 
             <SubSection stepId="step7" subId="bubble" labelKey="res.sub.cellchat_bubble">
-              {cellchatFigures.bubble.map((name) => (
+              {fBubble.map((name) => (
                 <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={500} wide />
               ))}
-              {cellchatFigures.bubbleFull.map((name) => (
+              {fBubbleFull.map((name) => (
                 <ReportFigure key={name} src={fig(name)} alt={captionForCellChat(name, lang, primaryCellchatComparison)} caption={captionForCellChat(name, lang, primaryCellchatComparison)} height={560} wide />
               ))}
               <div className={styles.tableGrid}>

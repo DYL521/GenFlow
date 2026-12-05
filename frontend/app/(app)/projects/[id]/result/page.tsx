@@ -472,7 +472,13 @@ export default function ResultPage() {
             <span>{t('res.published')} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>
             <span>QC {retention}</span>
-
+            {realSummary?.gene_harmonization?.harmonized && (
+              <span>
+                {lang === 'zh'
+                  ? `Ensembl 对齐 ${realSummary.gene_harmonization.n_genes_common?.toLocaleString() ?? '—'} 基因`
+                  : `Ensembl harmonized (${realSummary.gene_harmonization.n_genes_common?.toLocaleString() ?? '—'} genes)`}
+              </span>
+            )}
           </div>
           <div className={styles.actions}>
             <Button leading={<Sliders size={14} />} onClick={() => setOpenCustomize(true)}>
@@ -672,6 +678,9 @@ export default function ResultPage() {
             <div id="step6-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="06_celltype_proportion.csv" title={lang === 'zh' ? '细胞类型比例表' : 'Cell-type proportions'} description={lang === 'zh' ? '按实验组汇总的主要细胞类型数量与比例。' : 'Cell-type counts and fractions summarized by group.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
+              {tableNames.includes('06_proportion_pairwise.csv') && (
+                <DataTable projectId={id} filename="06_proportion_pairwise.csv" title={lang === 'zh' ? '多组两两细胞比例检验' : 'Pairwise cell proportion post-hoc test'} description={lang === 'zh' ? '3 组及以上队列的组间两两 Wilcoxon 检验与 BH FDR。' : 'Pairwise Wilcoxon tests with BH FDR for 3+ group cohorts.'} limit={config.tablePageSize} />
+              )}
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
             <GeneExplorer projectId={id} lang={lang} />
