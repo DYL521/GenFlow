@@ -29,6 +29,7 @@ tryCatch({
   orgdb <- if (org_species == "human") org.Hs.eg.db else org.Mm.eg.db
   kegg_species <- if (org_species == "human") "hsa" else "mmu"
   pcut  <- params$pvalue_cutoff %||% 0.05
+  qcut  <- params$qvalue_cutoff %||% 0.2
   lfc   <- params$log2fc_cutoff %||% 0.585   # |log2FC| cutoff for the significant-DEG set
   padj_method <- params$p_adj_method %||% "BH"
   top_n <- params$top_terms %||% 20
@@ -75,7 +76,8 @@ tryCatch({
              TERM2GENE     = kd$KEGGPATHID2EXTID,
              TERM2NAME     = kd$KEGGPATHID2NAME,
              pAdjustMethod = padj_method,
-             pvalueCutoff  = pcut)
+             pvalueCutoff  = pcut,
+             qvalueCutoff  = qcut)
   }
 
   # DEG test: wilcox (default), MAST, DESeq2, t. MAST/DESeq2 need their packages;
@@ -192,7 +194,7 @@ tryCatch({
         geom_point(size = 0.7, alpha = 0.6) +
         scale_color_manual(values = c(Up = "#d62728", Down = "#1f77b4", NS = "grey75"),
                            name = NULL) +
-        geom_vline(xintercept = c(-0.25, 0.25), linetype = "dashed", color = "grey50") +
+        geom_vline(xintercept = c(-lfc, lfc), linetype = "dashed", color = "grey50") +
         geom_hline(yintercept = -log10(pcut), linetype = "dashed", color = "grey50") +
         labs(x = "log2 fold change", y = "-log10 adjusted p",
              title = sprintf("%s: %s vs %s", cell_type_label, group2, group1)) +
@@ -231,6 +233,7 @@ tryCatch({
                     ont        = "BP",
                     pAdjustMethod = padj_method,
                     pvalueCutoff  = pcut,
+                    qvalueCutoff  = qcut,
                     readable   = TRUE)
     if (!is.null(ego) && nrow(ego) > 0) {
       p_go <- dotplot(ego, showCategory = top_n) +
@@ -300,7 +303,8 @@ tryCatch({
         if (length(gl) >= 50) {
           set.seed(42)
           gse <- gseGO(geneList = gl, OrgDb = orgdb, ont = "BP",
-                       pvalueCutoff = pcut, pAdjustMethod = padj_method, verbose = FALSE)
+                       pvalueCutoff = pcut, pAdjustMethod = padj_method,
+                       eps = 0, verbose = FALSE)
           if (!is.null(gse) && nrow(gse) > 0) {
             gsea_top <- min(top_n, 12)
             p_gse <- dotplot(gse, showCategory = gsea_top, split = ".sign") +

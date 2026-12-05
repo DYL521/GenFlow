@@ -1,8 +1,13 @@
 """The summary endpoint must serialize cell-type names emitted by R audits."""
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api import results as results_api
 from schemas.project import ProjectSummaryOut
 
 
@@ -30,3 +35,52 @@ def test_summary_response_accepts_annotation_audit_names(cell_types):
     assert response.status_code == 200
     assert response.json()["top_types"] == cell_types
     assert response.json()["total_cells"] == 1234
+
+
+def test_summary_uses_override_cell_count_and_dedups_legacy_pathway_csvs(tmp_path, monkeypatch):
+    pid = "6aa4042dbc2f1a152ad2d9d8"
+    results_dir = tmp_path / "projects" / pid / "results"
+    tables_dir = tmp_path / "projects" / pid / "tables"
+    results_dir.mkdir(parents=True)
+    tables_dir.mkdir(parents=True)
+
+    (results_dir / "step_02_audit.json").write_text(json.dumps({
+        "stats": {"cells_after": 87816, "retention_pct": 55.9},
+    }))
+    (results_dir / "step_06_audit.json").write_text(json.dumps({
+        "stats": {"n_cell_types": 10, "top_types": ["Hepatocyte", "EC"]},
+    }))
+    (results_dir / "step_00_audit.json").write_text(json.dumps({
+        "stats": {"n_cells_now": 85906, "n_cell_types": 9},
+    }))
+    # Write both suffixed and legacy unsuffixed GO CSVs — must count once, not twice.
+    csv_body = "ID,Description\nGO:0001,Test term 1\nGO:0002,Test term 2\n"
+    (tables_dir / "08_go_Macrophage_disease_vs_control.csv").write_text(csv_body)
+    (tables_dir / "08_go_Macrophage.csv").write_text(csv_body)
+
+    fake_proj = SimpleNamespace(
+        id=pid,
+        name="PSVD test",
+        updated_at=datetime(2026, 12, 5, tzinfo=timezone.utc),
+        annotation_confirmed=True,
+        step_cache=[],
+    )
+
+    async def fake_owned(_pid, _user):
+        return fake_proj
+
+    monkeypatch.setattr(results_api, "get_owned_project", fake_owned)
+    monkeypatch.setattr(results_api.settings, "local_storage_root", str(tmp_path))
+    monkeypatch.setattr(results_api.settings, "oss_access_key_id", "")
+
+    app = FastAPI()
+    app.include_router(results_api.router, prefix="/api/projects")
+    app.dependency_overrides[results_api.get_current_user] = lambda: SimpleNamespace(id="u1")
+
+    res = TestClient(app).get(f"/api/projects/{pid}/summary")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_cells"] == 85906
+    assert body["cell_types"] == 9
+    assert body["go_terms"] == 2
+    assert body["significant_pathways"] == 2

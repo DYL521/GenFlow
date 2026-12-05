@@ -298,6 +298,7 @@ async def get_project_summary(
     parse = _read(base / "parse_stats.json") or {}
     qc = _read(base / "step_02_audit.json") or {}
     ann = _read(base / "step_06_audit.json") or {}
+    override = (_read(base / "step_00_audit.json") or {}) if getattr(proj, "annotation_confirmed", False) else {}
     clu = _read(base / "step_05_audit.json") or {}
     enr = _read(base / "step_08_audit.json") or {}
 
@@ -342,11 +343,16 @@ async def get_project_summary(
         except Exception:
             return 0
 
-    total_degs = sum(
-        _count_csv_rows(f.name) for f in tables.glob("08_deg_*.csv")
-    ) if tables.exists() else 0
-    go_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_go_*.csv")) if tables.exists() else 0
-    kegg_terms = sum(_count_csv_rows(f.name) for f in tables.glob("08_kegg_*.csv")) if tables.exists() else 0
+    def _dedup_csvs(prefix: str) -> list[Path]:
+        if not tables.exists():
+            return []
+        files = list(tables.glob(f"{prefix}*.csv"))
+        suffixed = [f for f in files if "_vs_" in f.stem]
+        return suffixed if suffixed else files
+
+    total_degs = sum(_count_csv_rows(f.name) for f in _dedup_csvs("08_deg_"))
+    go_terms = sum(_count_csv_rows(f.name) for f in _dedup_csvs("08_go_"))
+    kegg_terms = sum(_count_csv_rows(f.name) for f in _dedup_csvs("08_kegg_"))
     significant_pathways = go_terms + kegg_terms
 
     # CellChat LR pair count — Step 7 dumps `07_cellchat_lr_pairs.csv` on success.
@@ -374,16 +380,17 @@ async def get_project_summary(
 
     resolved_params = read_report_params(base)
 
+    override_stats = override.get("stats", {})
     return {
         "project_name": proj.name,
         "updated_at": aware_iso(proj.updated_at),
-        "total_cells": qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
+        "total_cells": override_stats.get("n_cells_now") or qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
         "samples": parse.get("n_samples"),
         "samples_by_group": samples_by_group,
         "cells_by_group": cells_by_group,
         "retained_pct": qc.get("stats", {}).get("retention_pct"),
         "clusters": clu.get("stats", {}).get("n_clusters"),
-        "cell_types": ann.get("stats", {}).get("n_cell_types"),
+        "cell_types": override_stats.get("n_cell_types") or ann.get("stats", {}).get("n_cell_types"),
         "top_types": ann.get("stats", {}).get("top_types") or [],
         "duration_sec": round(duration_sec, 1) if duration_sec else None,
         "duration_human": _fmt_duration(duration_sec),
