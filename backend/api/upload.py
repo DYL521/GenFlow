@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -15,6 +16,7 @@ from models.user import User
 from schemas.upload import CompleteIn, CompleteOut, LocalUploadOut, PresignIn, PresignOut
 from services.jwt_service import get_current_user
 from services.oss_service import get_oss_client
+from services.storage import try_get_storage
 
 router = APIRouter()
 
@@ -52,6 +54,25 @@ async def presign(
     if not _safe_segment(body.filename) or not body.filename.lower().endswith(_ALLOWED_EXT):
         raise HTTPException(400, "文件名非法或类型不受支持（仅支持 .mtx/.tsv/.h5/.h5ad/.rds，可 gzip）")
     key = f"projects/{body.project_id}/input/{body.sample_name}/{body.filename}"
+
+    # Pre-flight per-user storage quota guard (when quota_gb > 0).
+    quota_gb = int(getattr(user, "quota_gb", 0) or 0)
+    if quota_gb > 0:
+        storage_check = try_get_storage()
+        if storage_check is not None:
+            try:
+                user_projects = await Project.find(Project.user_id == user.id).to_list()
+                pids = [str(p.id) for p in user_projects]
+                used_bytes = await asyncio.to_thread(
+                    lambda: sum(storage_check.prefix_size_bytes(f"projects/{pid}") for pid in pids)
+                )
+            except Exception:
+                used_bytes = 0
+            if used_bytes >= quota_gb * 1024 ** 3:
+                raise HTTPException(
+                    413,
+                    f"已达到账号存储配额上限（{quota_gb} GB），请清理旧项目后再上传",
+                )
 
     if settings.local_storage_root and not settings.oss_access_key_id:
         sig = _sign_key(key)

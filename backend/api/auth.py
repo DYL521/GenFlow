@@ -25,6 +25,7 @@ from services import rate_limit
 from services.jwt_service import create_token, get_current_user
 from services.password import hash_password, verify_password
 from services.sms_service import send_otp, verify_otp
+from services.storage import try_get_storage
 
 router = APIRouter()
 
@@ -196,15 +197,18 @@ def _sum_project_dirs(sr: Path, project_ids: list[str]) -> int:
 
 
 async def _compute_user_storage_bytes(user: User) -> Optional[int]:
-    """Sum local disk usage across all projects owned by `user`."""
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
+    """Sum storage usage across all projects owned by `user` (Local or OSS)."""
+    storage = try_get_storage()
+    if storage is None:
         return None
     try:
-        sr = Path(settings.local_storage_root).resolve()
         projects = await Project.find(Project.user_id == user.id).to_list()
     except Exception:
         return None
-    return await asyncio.to_thread(_sum_project_dirs, sr, [str(p.id) for p in projects])
+    pids = [str(p.id) for p in projects]
+    return await asyncio.to_thread(
+        lambda: sum(storage.prefix_size_bytes(f"projects/{pid}") for pid in pids)
+    )
 
 
 def _user_out(user: User, used_bytes: Optional[int] = None) -> UserOut:

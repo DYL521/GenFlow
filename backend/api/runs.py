@@ -18,6 +18,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 
 from api.project_common import active_run as _active_run
 from api.project_common import get_owned_project as _get_proj
+from config import settings
 from models.project import STEP_DEFINITIONS, Project
 from models.run import PipelineRun, StepState
 from models.user import User
@@ -116,6 +117,21 @@ async def create_run(
     active = await _active_run(project_id)
     if active:
         raise HTTPException(400, "流水线正在运行中，请等待完成或取消后再试")
+
+    # Guard: per-user concurrent active runs cap
+    max_concurrent = int(getattr(settings, "max_concurrent_runs_per_user", 0) or 0)
+    if max_concurrent > 0:
+        user_projects = await Project.find(Project.user_id == user.id).to_list()
+        user_pids = [p.id for p in user_projects]
+        if user_pids:
+            active_user_runs = await PipelineRun.find(
+                {"project_id": {"$in": user_pids}, "status": {"$in": ["queued", "running"]}}
+            ).count()
+            if active_user_runs >= max_concurrent:
+                raise HTTPException(
+                    429,
+                    f"当前已有 {active_user_runs} 个分析任务运行中（单账号并发上限 {max_concurrent}），请等待完成后再启动新任务",
+                )
 
     # Guard: no step currently running (step_cache check)
     if any(c.status == "running" for c in proj.step_cache):
