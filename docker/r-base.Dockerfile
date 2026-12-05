@@ -3,8 +3,16 @@
 #   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 FROM rocker/r-ver:4.6.2
 
+ARG APT_MIRROR=""
+ARG CRAN_MIRROR="https://cran.r-project.org"
+ARG BIOC_MIRROR=""
+
 # System libraries needed by R packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN if [ -n "$APT_MIRROR" ]; then \
+      sed -i "s|archive.ubuntu.com|${APT_MIRROR}|g; s|security.ubuntu.com|${APT_MIRROR}|g; s|ports.ubuntu.com|${APT_MIRROR}|g" \
+        /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
+    fi \
+ && apt-get update && apt-get install -y --no-install-recommends \
     libcurl4-openssl-dev \
     libssl-dev \
     libxml2-dev \
@@ -38,13 +46,13 @@ RUN update-alternatives --set "libblas.so.3-$(uname -m)-linux-gnu" \
       "/usr/lib/$(uname -m)-linux-gnu/openblas-pthread/liblapack.so.3" 2>/dev/null || true
 
 # ── Layer 1: BiocManager + remotes (small, cached first) ──────────────────────
-RUN R -e "install.packages(c('BiocManager','remotes'), repos='https://cran.r-project.org')"
+RUN R -e "install.packages(c('BiocManager','remotes'), repos='${CRAN_MIRROR}')"
 
 # ── Layer 2: Seurat ecosystem (largest, cache separately) ─────────────────────
-RUN R -e "install.packages('Seurat', repos='https://cran.r-project.org')"
+RUN R -e "install.packages('Seurat', repos='${CRAN_MIRROR}')"
 
 # ── Layer 3: harmony ──────────────────────────────────────────────────────────
-RUN R -e "install.packages('harmony', repos='https://cran.r-project.org')"
+RUN R -e "install.packages('harmony', repos='${CRAN_MIRROR}')"
 
 # ── Layer 4: Visualization + utilities ────────────────────────────────────────
 # qs2: multi-threaded zstd (de)serialization for the large (~1.9 GB) Seurat
@@ -58,7 +66,7 @@ RUN R -e "install.packages(c( \
     'pheatmap','RColorBrewer','circlize', \
     'Matrix','igraph','NMF', \
     'clustree','qs2' \
-  ), repos='https://cran.r-project.org')"
+  ), repos='${CRAN_MIRROR}')"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
 # BiocNeighbors is a CellChat dependency that the GitHub installer doesn't
@@ -66,7 +74,9 @@ RUN R -e "install.packages(c( \
 # glmGamPoi: SCTransform(vst.flavor='v2') needs it for the fast/memory-lean GLM
 # fit; without it Seurat falls back to the native impl which is ~10× slower and
 # OOM-kills on large (>50k cell) merges.
-RUN R -e "BiocManager::install(c( \
+RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
+  options(repos=c(CRAN='${CRAN_MIRROR}')); \
+  BiocManager::install(c( \
     'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
@@ -113,7 +123,7 @@ RUN R -e "options(timeout=600); \
 
 # ── Layer 8: Quarto report packages ───────────────────────────────────────────
 RUN R -e "install.packages(c('DT','knitr','rmarkdown','glue','gt'), \
-    repos='https://cran.r-project.org')"
+    repos='${CRAN_MIRROR}')"
 
 # ── Layer 9: Quarto CLI ────────────────────────────────────────────────────────
 # ARM64 (Apple Silicon / AWS Graviton) と AMD64 の両方に対応

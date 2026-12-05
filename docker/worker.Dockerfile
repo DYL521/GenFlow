@@ -6,28 +6,44 @@
 ARG R_BASE_IMAGE=genflow-r-base:4.5.2
 FROM ${R_BASE_IMAGE}
 
-# Install CJK fonts so Typst-rendered PDFs display Chinese characters correctly.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    fonts-noto-cjk \
-    && rm -rf /var/lib/apt/lists/*
+ARG APT_MIRROR=""
+ARG UV_INDEX_URL=""
 
-# Install uv for fast Python dep management
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Install CJK fonts so Typst-rendered PDFs display Chinese characters correctly,
+# plus uv for fast Python dep management (avoids ghcr.io pull bottlenecks).
+RUN if [ -n "$APT_MIRROR" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g; s|archive.ubuntu.com|${APT_MIRROR}|g" \
+        /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
+    fi \
+ && apt-get update && apt-get install -y --no-install-recommends \
+    fonts-noto-cjk \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --break-system-packages --no-cache-dir ${UV_INDEX_URL:+-i "$UV_INDEX_URL"} "uv>=0.9,<1"
 
 WORKDIR /app
 
 ENV UV_PROJECT_ENVIRONMENT=/venv
 ENV UV_LINK_MODE=copy
+ENV UV_HTTP_TIMEOUT=120
 ENV PATH="/venv/bin:$PATH"
 
 # Python deps (cached layer)
 COPY backend/pyproject.toml backend/uv.lock* ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "$UV_INDEX_URL" ]; then \
+      uv venv "$UV_PROJECT_ENVIRONMENT" \
+      && uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/req.txt \
+      && uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --index-url "$UV_INDEX_URL" -r /tmp/req.txt \
+      && rm -f /tmp/req.txt; \
+    else \
+      uv sync --frozen --no-dev --no-install-project; \
+    fi
 
 # Worker-only extras: prefect-kubernetes adds the kubernetes work-pool type
 # (needed by `prefect worker start --type kubernetes` and `work-pool create --type kubernetes`).
 # Harmless on process-pool workers — module loaded only when --type kubernetes.
-RUN uv pip install --no-cache "prefect-kubernetes>=0.5,<1"
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" ${UV_INDEX_URL:+--index-url "$UV_INDEX_URL"} "prefect-kubernetes>=0.5,<1"
 
 # Application code
 COPY backend/ .

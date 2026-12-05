@@ -78,6 +78,7 @@ docker compose up -d --build
 ```
 
 > 端口 80 已被占用时：`GENFLOW_HTTP_PORT=8080 docker compose up -d`（下文脚本相应加 `--api http://localhost:8080`）。
+> 国内构建加速：在仓库根目录 `.env`（已被 Git 忽略）中设置 `APT_MIRROR=mirrors.tuna.tsinghua.edu.cn`、`UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple`、`NPM_REGISTRY=https://registry.npmmirror.com`；构建 R 基础镜像时可追加 `--build-arg CRAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CRAN --build-arg BIOC_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/bioconductor`。
 
 ### 用示例数据跑通一次（下载约 3 分钟，分析约 3–10 分钟）
 

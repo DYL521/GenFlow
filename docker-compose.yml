@@ -39,6 +39,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        APT_MIRROR: ${APT_MIRROR:-}
+        UV_INDEX_URL: ${UV_INDEX_URL:-}
     restart: unless-stopped
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 5
     expose: ["8000"]
@@ -103,6 +106,8 @@ services:
       args:
         # 本地构建的 r-base，或预构建镜像，如 ghcr.io/<owner>/genflow-r-base:4.5.2
         R_BASE_IMAGE: ${R_BASE_IMAGE:-genflow-r-base:4.5.2}
+        APT_MIRROR: ${APT_MIRROR:-}
+        UV_INDEX_URL: ${UV_INDEX_URL:-}
     restart: unless-stopped
     <<: *backend-env
     environment:
@@ -145,6 +150,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
     restart: unless-stopped
     expose: ["3000"]
     environment:
