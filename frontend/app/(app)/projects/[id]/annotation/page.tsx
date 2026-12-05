@@ -13,7 +13,7 @@ import { useLang } from '@/lib/i18n'
 import { type Cluster } from '@/lib/annotation-types'
 import { ResultImage } from '@/components/business/ResultImage'
 import { Modal } from '@/components/primitives/Modal'
-import { api, apiErrorMessage, assetUrl, getDraft, putDraft, deleteDraft } from '@/lib/api'
+import { api, apiErrorMessage, assetUrl, getDraft, getProject, putDraft, deleteDraft } from '@/lib/api'
 import { toastBus } from '@/lib/toast-bus'
 import styles from './styles.module.css'
 
@@ -121,9 +121,17 @@ export default function AnnotationPage() {
   const [draftStatus, setDraftStatus] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [showDotPlot, setShowDotPlot] = useState(false)
+  const [isRunning, setIsRunning] = useState(false)
+  const [alreadyConfirmed, setAlreadyConfirmed] = useState(false)
 
   useEffect(() => {
     if (!projectId) return
+    getProject(projectId)
+      .then((p) => {
+        setIsRunning(p.display_status === 'running')
+        setAlreadyConfirmed(Boolean(p.annotation_confirmed))
+      })
+      .catch(() => { /* best-effort status check */ })
     api
       .get<{ clusters: ApiCluster[] }>(`/api/projects/${projectId}/annotation/clusters`)
       .then((r) => {
@@ -349,7 +357,11 @@ export default function AnnotationPage() {
           <div className={styles.pillRow}>
             <span className={styles.statusPill}>
               <span className={styles.pillDot} />
-              {lang === 'zh' ? '等待人工审核' : 'Awaiting review'}
+              {isRunning
+                ? (lang === 'zh' ? '下游分析运行中' : 'Downstream running')
+                : alreadyConfirmed
+                  ? (lang === 'zh' ? '注释已确认' : 'Annotation confirmed')
+                  : (lang === 'zh' ? '等待人工审核' : 'Awaiting review')}
             </span>
             <span className={styles.stepLabel}>
               Step 06 · {lang === 'zh' ? '细胞类型注释' : 'Cell type annotation'}
@@ -359,17 +371,25 @@ export default function AnnotationPage() {
             {lang === 'zh' ? '审核与命名细胞类型' : 'Review & name cell types'}
           </h1>
           <p className={styles.sub}>
-            {lang === 'zh'
-              ? `${clusters.length} 个 cluster, ${new Set(clusters.map((c) => c.suggestedType)).size} 种自动注释${
-                  flaggedCount > 0 ? `, ${flaggedCount} 个置信度较低需重点检查` : ''
-                }. 下游 Step 7-12 等待你审核.`
-              : `${clusters.length} clusters, ${new Set(clusters.map((c) => c.suggestedType)).size} auto-annotated types${
-                  flaggedCount > 0 ? `, ${flaggedCount} flagged for low confidence` : ''
-                }. Downstream Step 7-12 waits on your review.`}
+            {isRunning
+              ? (lang === 'zh'
+                ? '注释已提交，下游 Step 7–12 正在运行中，无需重复点击确认。'
+                : 'Annotations submitted. Downstream Steps 7–12 are running; no action needed.')
+              : alreadyConfirmed
+                ? (lang === 'zh'
+                  ? `${clusters.length} 个 cluster, ${new Set(clusters.map((c) => c.suggestedType)).size} 种细胞类型已确认。如需重新修订并重跑下游，编辑后保存即可。`
+                  : `${clusters.length} clusters, ${new Set(clusters.map((c) => c.suggestedType)).size} cell types confirmed. Edit below only if you want to revise and re-run downstream steps.`)
+                : (lang === 'zh'
+                  ? `${clusters.length} 个 cluster, ${new Set(clusters.map((c) => c.suggestedType)).size} 种自动注释${
+                      flaggedCount > 0 ? `, ${flaggedCount} 个置信度较低需重点检查` : ''
+                    }. 下游 Step 7-12 等待你审核.`
+                  : `${clusters.length} clusters, ${new Set(clusters.map((c) => c.suggestedType)).size} auto-annotated types${
+                      flaggedCount > 0 ? `, ${flaggedCount} flagged for low confidence` : ''
+                    }. Downstream Step 7-12 waits on your review.`)}
           </p>
         </div>
         <div className={styles.headActions}>
-          <Button variant="ghost" leading={<RotateCcw size={13} />} onClick={undo} disabled={history.length === 0}>
+          <Button variant="ghost" leading={<RotateCcw size={13} />} onClick={undo} disabled={isRunning || history.length === 0}>
             {lang === 'zh' ? '撤销' : 'Undo'}
           </Button>
           <Button variant="outline" leading={<Grid3x3 size={13} />} onClick={() => setShowDotPlot(true)}>
@@ -378,15 +398,29 @@ export default function AnnotationPage() {
           <Button variant="ghost" leading={<Dna size={13} />} href={`/projects/${projectId}/markers`}>
             {lang === 'zh' ? 'Marker 基因库' : 'Marker library'}
           </Button>
-          {!unavailable && flaggedCount > 0 && (
+          {!unavailable && !isRunning && flaggedCount > 0 && (
             <Button variant="outline" leading={<Trash2 size={13} />} onClick={skipLowConfidence}>
               {lang === 'zh' ? `排除低置信簇 (${flaggedCount})` : `Exclude low-confidence (${flaggedCount})`}
             </Button>
           )}
           {!unavailable && (
-            <Button leading={<Check size={14} />} trailing={<ArrowRight size={14} />} onClick={confirmAndContinue} loading={confirming}>
-              {lang === 'zh' ? '确认并继续下游' : 'Confirm & continue'}
-            </Button>
+            isRunning ? (
+              <Button trailing={<ArrowRight size={14} />} href={`/projects/${projectId}/progress`}>
+                {lang === 'zh' ? '查看运行进度' : 'View progress'}
+              </Button>
+            ) : (
+              <Button
+                leading={<Check size={14} />}
+                trailing={<ArrowRight size={14} />}
+                onClick={confirmAndContinue}
+                loading={confirming}
+                disabled={alreadyConfirmed && editedCount === 0}
+              >
+                {alreadyConfirmed
+                  ? (lang === 'zh' ? '保存修订并重跑下游' : 'Save & re-run downstream')
+                  : (lang === 'zh' ? '确认并继续下游' : 'Confirm & continue')}
+              </Button>
+            )
           )}
         </div>
       </header>
