@@ -292,15 +292,19 @@ STEP_PARAM_SCHEMA: dict = {
 # real EC clusters to "Unknown". Subtyping is done later by steps 9/10/11, which
 # carry their own marker panels (see DEFAULT_SUBTYPE_MARKERS below for reference).
 DEFAULT_CELLTYPE_MARKERS: dict = {
-    "Hepatocyte":  ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
-    "EC":          ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
-    "LSEC":        ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
-    "Macrophage":  ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
-    "T_cell":      ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
-    "B_cell":      ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
-    "NK_cell":     ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
-    "Fibroblast":  ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
-                    "RGS5", "TAGLN", "MYL9"],
+    "Hepatocyte":    ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
+    "Cholangiocyte": ["KRT19", "KRT7", "EPCAM", "SOX9", "CFTR", "DCDC2", "KCNJ16", "ANXA4"],
+    "EC":            ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
+    "LSEC":          ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
+    "Macrophage":    ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
+    "Neutrophil":    ["FCGR3B", "CSF3R", "CXCR2", "S100A8", "S100A9", "CXCL8", "PROK2"],
+    "pDC":           ["LILRA4", "CLEC4C", "IL3RA", "IRF7", "TCF4", "LRRC26"],
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "SDC1", "TNFRSF17", "XBP1", "IGHG1", "IGHG3"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
+    "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
+                      "RGS5", "TAGLN", "MYL9"],
 }
 
 # ── Tissue presets ───────────────────────────────────────────────────────────

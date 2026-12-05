@@ -123,6 +123,7 @@ export default function AnnotationPage() {
   const [showDotPlot, setShowDotPlot] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
   const [alreadyConfirmed, setAlreadyConfirmed] = useState(false)
+  const [onlyFlagged, setOnlyFlagged] = useState(false)
 
   useEffect(() => {
     if (!projectId) return
@@ -471,15 +472,30 @@ export default function AnnotationPage() {
         <section className={styles.card} style={{ padding: 0, display: 'flex', flexDirection: 'column' }}>
           <div className={styles.cardHead}>
             <span className={styles.eyebrow}>{lang === 'zh' ? '簇列表' : 'Clusters'}</span>
-            {mergeSource && (
+            {mergeSource ? (
               <span className={styles.mergeHint}>
                 <Activity size={11} /> {lang === 'zh' ? '点击目标簇' : 'Click target'}
                 <button className={styles.linkBtn} onClick={cancelMerge}>{lang === 'zh' ? '取消' : 'cancel'}</button>
               </span>
+            ) : flaggedCount > 0 && (
+              <button
+                type="button"
+                className={styles.linkBtn}
+                aria-pressed={onlyFlagged}
+                onClick={() => setOnlyFlagged((v) => !v)}
+              >
+                {onlyFlagged
+                  ? (lang === 'zh' ? `显示全部 (${clusters.length})` : `Show all (${clusters.length})`)
+                  : (lang === 'zh' ? `仅看低置信 (${flaggedCount})` : `Flagged only (${flaggedCount})`)}
+              </button>
             )}
           </div>
           <div className={styles.clusterList}>
-            {clusters.map((c) => {
+            {clusters.filter((c) => {
+              if (!onlyFlagged) return true
+              const edited = originalLabels[c.id] && originalLabels[c.id] !== c.suggestedType
+              return c.confidence < 0.5 && !edited
+            }).map((c) => {
               const color = colorFor(c.suggestedType)
               const dropped = c.suggestedType === 'Drop'
               const isSel = selected?.id === c.id

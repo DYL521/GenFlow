@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { ChevronRight, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
+import { ArrowUp, ChevronRight, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { fetchProjectAsset } from '@/lib/protected-assets'
@@ -125,6 +125,7 @@ export default function ResultPage() {
   }, [config.sections, config.enrichment, config.subtypes, lang, t])
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
+  const [showBackTop, setShowBackTop] = useState(false)
 
   // Load saved config last-used (if any version) — fallback default.
   // Load report config: cloud copy (cross-device) wins over the local one, else
@@ -151,6 +152,7 @@ export default function ResultPage() {
     let rafId = 0
     const updateActive = () => {
       rafId = 0
+      setShowBackTop(window.scrollY > 600)
       const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24
       if (atBottom && tocItems.length > 0) {
         setActiveSection(tocItems[tocItems.length - 1].id)
@@ -792,6 +794,18 @@ export default function ResultPage() {
           </section>
         )}
       </article>
+
+      {showBackTop && (
+        <button
+          type="button"
+          className={styles.backTop}
+          aria-label={lang === 'zh' ? '返回报告顶部' : 'Back to top'}
+          title={lang === 'zh' ? '返回顶部' : 'Back to top'}
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          <ArrowUp size={16} />
+        </button>
+      )}
 
       <CustomizePanel
         open={openCustomize}
