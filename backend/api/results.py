@@ -481,6 +481,7 @@ async def get_project_summary(
         (1, "01_parse_warnings.json"),
         (2, "02_qc_warnings.json"),
         (6, "06_annotation_warnings.json"),
+        (8, "08_deg_warnings.json"),
     ):
         raw_w = _read(base / fname)
         if isinstance(raw_w, dict):

@@ -120,6 +120,7 @@ tryCatch({
   # Squair 2021). Falls back to Wilcoxon when a cell type has <2 samples/group.
   deg_method <- params$deg_method %||% "pseudobulk"
   has_edger  <- requireNamespace("edgeR", quietly = TRUE)
+  wilcoxon_fallbacks <- character(0)
 
   # Pseudobulk DE via edgeR quasi-likelihood. Returns a Seurat-FindMarkers-shaped
   # data.frame (rownames=gene, avg_log2FC, p_val, p_val_adj) or NULL to signal
@@ -173,6 +174,12 @@ tryCatch({
       if (!is.null(deg_all)) deg_method_used <- "pseudobulk"
     }
     if (is.null(deg_all)) {
+      if (deg_method == "pseudobulk") {
+        wilcoxon_fallbacks <<- c(
+          wilcoxon_fallbacks,
+          sprintf("%s (%s vs %s)", cell_type_label, group2, group1)
+        )
+      }
       # On the SCT path FindMarkers defaults to recorrect_umi=TRUE, which re-runs
       # the cross-sample UMI correction and re-triggers "multiple models with
       # unequal library sizes"; prep_markers() already ran PrepSCTFindMarkers().
@@ -360,6 +367,27 @@ tryCatch({
     for (ct in deg_cell_types) run_enrichment(ct, g1, g2, legacy = is_primary)
   }
 
+  if (length(wilcoxon_fallbacks) > 0) {
+    deg_warnings <- list(
+      deg_wilcoxon_fallback = list(
+        severity = "medium",
+        title = "部分差异分析已降级为单细胞 Wilcoxon 检验",
+        message = sprintf(
+          paste0(
+            "以下比较因组内供体/样本数不足（<2 个生物学重复）或 pseudobulk 建模失败，",
+            "已自动降级为单细胞级 %s 检验（p 值可能偏乐观，建议结合 log2FC 与供体一致性复核）：%s。"
+          ),
+          deg_test,
+          paste(unique(wilcoxon_fallbacks), collapse = "；")
+        )
+      )
+    )
+    w_tmp <- file.path(tempdir(), "08_deg_warnings.json")
+    writeLines(toJSON(deg_warnings, auto_unbox = TRUE, pretty = TRUE), w_tmp)
+    oss_upload(w_tmp, sprintf("projects/%s/results/08_deg_warnings.json", pid))
+    file.remove(w_tmp)
+  }
+
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
       organism      = org_species,
@@ -373,7 +401,8 @@ tryCatch({
       gsea_enable   = isTRUE(params$gsea_enable %||% TRUE)
     ),
     stats = list(
-      cell_types_analysed = as.list(deg_cell_types)
+      cell_types_analysed = as.list(deg_cell_types),
+      wilcoxon_fallback_comparisons = as.list(unique(wilcoxon_fallbacks))
     ),
     started_at = STEP_START,
     extra_pkgs = c("clusterProfiler")
