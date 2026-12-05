@@ -14,6 +14,7 @@ class SampleMetaIn(BaseModel):
     name: str = Field(description="样本显示名称")
     group: str = Field(description="所属分组名称")
     donor_id: Optional[str] = Field(default=None, description="供体唯一标识（可选，用于防伪重复聚合）")
+    batch: Optional[str] = Field(default=None, description="批次/中心标识（可选，用于 Step 08 协变量校正）")
     oss_prefix: Optional[str] = Field(default=None, description="上传文件前缀路径")
 
 
@@ -118,6 +119,7 @@ class ResultZipIn(BaseModel):
     report_config: dict = Field(default={}, description="报告配置 JSON")
     report_title: Optional[str] = Field(default=None, description="报告标题")
     report_html: Optional[str] = Field(default=None, description="前端渲染的报告 HTML 字符串")
+    materials_methods: Optional[str] = Field(default=None, description="自动生成的论文 Materials & Methods 文本")
 
 
 class AnalysisWarningOut(BaseModel):

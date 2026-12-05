@@ -189,7 +189,15 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
   const chartCfg = useContext(ChartCfgContext)
   const [open, setOpen] = useState(false)
   const [actualSize, setActualSize] = useState(false)
+  const [captionCopied, setCaptionCopied] = useState(false)
   const [view, setView] = useState<'png' | 'chart'>('png')
+  const copyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(caption)
+      setCaptionCopied(true)
+      window.setTimeout(() => setCaptionCopied(false), 1600)
+    } catch { /* ignore clipboard denial */ }
+  }
   const source = provenanceForFile(filenameFromSrc(src))
   const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
   // Figures with tabular backing can flip to an interactive, re-labelable chart.
@@ -224,6 +232,7 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
         <div className={styles.zoomTools}>
           <button type="button" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>{lang === 'zh' ? '适应窗口' : 'Fit to window'}</button>
           <button type="button" aria-pressed={actualSize} onClick={() => setActualSize(true)}>{lang === 'zh' ? '原始尺寸' : 'Actual size'}</button>
+          <button type="button" onClick={copyCaption}>{captionCopied ? (lang === 'zh' ? '已复制图注' : 'Caption copied') : (lang === 'zh' ? '复制图注' : 'Copy caption')}</button>
           <AssetDownload src={src} filename={filenameFromSrc(src)}>{lang === 'zh' ? '下载原图' : 'Download original'}</AssetDownload>
         </div>
         <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>

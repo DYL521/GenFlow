@@ -34,6 +34,11 @@ tryCatch({
     } else {
       sample_name
     }
+    batch_val   <- if (!is.null(s$batch) && nzchar(trimws(as.character(s$batch)))) {
+      trimws(as.character(s$batch))
+    } else {
+      ""
+    }
     log_step(STEP, STEP_NAME, 5 + i * (70 / length(samples)),
              sprintf("Loading sample %s (%s)...", sample_name, s$group))
 
@@ -94,6 +99,7 @@ tryCatch({
       group        = s$group,
       sample_id    = s$sample_id,
       donor_id     = donor_val,
+      batch        = batch_val,
       used_ensembl = used_ensembl
     )
     unlink(local_dir, recursive = TRUE)
@@ -175,6 +181,7 @@ tryCatch({
     sobj$group     <- entry$group
     sobj$sample_id <- entry$sample_id
     sobj$donor_id  <- entry$donor_id
+    sobj$batch     <- entry$batch
     seurat_list[[entry$sample_name]] <- sobj
   }
   rm(raw_entries)
