@@ -597,7 +597,9 @@ export default function ResultPage() {
             />
             <div id="step5-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.elbow} alt="Elbow plot" caption={lang === 'zh' ? 'PCA elbow plot 用于选择下游维度。' : 'PCA elbow plot for downstream dimension choice.'} height={280} />
-              <ReportFigure src={FIGS.clustree} alt="Clustree" caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
+              {(!assets || figureNames.includes('05_clustree.png')) && (
+                <ReportFigure src={FIGS.clustree} alt="Clustree" caption={lang === 'zh' ? '不同 resolution 下的聚类稳定性。' : 'Cluster stability across resolutions.'} height={280} />
+              )}
               <ReportFigure src={FIGS.clusters} alt="Cluster UMAP" caption={lang === 'zh' ? '最终聚类 UMAP。' : 'Final clustering UMAP.'} height={300} />
             </div>
             <div id="step5-tables" className={styles.tableGrid}>
