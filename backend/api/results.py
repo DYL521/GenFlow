@@ -1,4 +1,5 @@
 """Analysis results: HTML/PDF report, result bundles, summary, figures, tables, asset listing."""
+import asyncio
 import csv
 import io
 import json
@@ -79,6 +80,16 @@ async def get_report_pdf(
     raise HTTPException(501, "OSS PDF serving not implemented")
 
 
+def _zip_report_dir(report_dir: Path) -> io.BytesIO:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in report_dir.rglob("*"):
+            if safe_archive_file(f, report_dir):
+                zf.write(f, f.relative_to(report_dir))
+    buf.seek(0)
+    return buf
+
+
 @router.get(
     "/{project_id}/report.zip",
     summary="下载报告 zip 包",
@@ -94,15 +105,11 @@ async def get_report_zip(
     if not proj.result_url:
         raise HTTPException(400, "Report not ready")
     if settings.local_storage_root and not settings.oss_access_key_id:
-        report_dir = Path(settings.local_storage_root) / "projects" / project_id / "report"
-        if not report_dir.exists():
+        sr = Path(settings.local_storage_root).resolve()
+        report_dir = (sr / "projects" / project_id / "report").resolve()
+        if not report_dir.is_relative_to(sr) or not report_dir.exists():
             raise HTTPException(404, "Report directory not found")
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in report_dir.rglob("*"):
-                if f.is_file():
-                    zf.write(f, f.relative_to(report_dir))
-        buf.seek(0)
+        buf = await asyncio.to_thread(_zip_report_dir, report_dir)
         fname = f"GenFlow_report_{project_id[:8]}.zip"
         return StreamingResponse(
             buf,
@@ -161,18 +168,13 @@ def _inline_report_css(html: str) -> str:
     return _LINK_TAG_RE.sub(replace_link, html)
 
 
-async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
-    proj = await get_owned_project(project_id, user)
-    if await active_run(project_id):
-        raise HTTPException(409, "Analysis is running; export after it finishes")
-    if not (settings.local_storage_root and not settings.oss_access_key_id):
-        raise HTTPException(501, "OSS result zip serving not implemented")
-
-    sr = Path(settings.local_storage_root).resolve()
-    base = (sr / "projects" / project_id).resolve()
-    if not base.is_relative_to(sr) or not base.exists():
-        raise HTTPException(404, "Project files not found")
-
+def _package_result_zip(
+    base: Path,
+    project_id: str,
+    project_updated_at: str,
+    step_cache_json: list,
+    extra_manifest: Optional[dict],
+) -> io.BytesIO:
     buf = io.BytesIO()
     include_dirs = ("figures", "tables", "results")
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -191,8 +193,8 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
         zf.writestr("manifest.json", json.dumps({
             "project_id": project_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "project_updated_at": proj.updated_at.isoformat(),
-            "step_cache": [c.model_dump(mode="json") for c in proj.step_cache],
+            "project_updated_at": project_updated_at,
+            "step_cache": step_cache_json,
             "contents": ["figures", "tables", "results/*.json", "results/*.csv", "table-pages"],
             **manifest_extra,
         }, ensure_ascii=False, indent=2))
@@ -200,6 +202,29 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
             html = write_snapshot_tables(zf, _inline_report_css(html))
             zf.writestr("result-report.html", html)
     buf.seek(0)
+    return buf
+
+
+async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
+    proj = await get_owned_project(project_id, user)
+    if await active_run(project_id):
+        raise HTTPException(409, "Analysis is running; export after it finishes")
+    if not (settings.local_storage_root and not settings.oss_access_key_id):
+        raise HTTPException(501, "OSS result zip serving not implemented")
+
+    sr = Path(settings.local_storage_root).resolve()
+    base = (sr / "projects" / project_id).resolve()
+    if not base.is_relative_to(sr) or not base.exists():
+        raise HTTPException(404, "Project files not found")
+
+    buf = await asyncio.to_thread(
+        _package_result_zip,
+        base,
+        project_id,
+        proj.updated_at.isoformat(),
+        [c.model_dump(mode="json") for c in proj.step_cache],
+        extra_manifest,
+    )
     fname = f"GenFlow_result_{project_id[:8]}.zip"
     return StreamingResponse(
         buf,

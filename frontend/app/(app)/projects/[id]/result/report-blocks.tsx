@@ -239,7 +239,12 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
   const ref = useRef<HTMLElement | null>(null)
   const [visible, setVisible] = useState(false)
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [offset, setOffset] = useState(0)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
   useEffect(() => {
     if (visible) return
     const el = ref.current
@@ -251,8 +256,8 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
     return () => obs.disconnect()
   }, [visible])
   const { data, error, isLoading, mutate } = useSWR<ProjectTable>(
-    projectId && visible ? ['/project-table', projectId, filename, limit, offset, query] : null,
-    () => getProjectTable(projectId, filename, limit, offset, query)
+    projectId && visible ? ['/project-table', projectId, filename, limit, offset, debouncedQuery] : null,
+    () => getProjectTable(projectId, filename, limit, offset, debouncedQuery)
   )
   const columns = preferredColumns(filename, data?.columns ?? [])
   const total = data?.filtered_rows ?? data?.total_rows ?? 0

@@ -194,7 +194,6 @@ async def delete_sample(
     reset_steps: bool = Query(default=False, description="删除后是否重置所有步骤状态"),
     user: User = Depends(get_current_user),
 ):
-    import shutil
     proj = await get_owned_project(project_id, user)
     active = await active_run(project_id)
     if active:
@@ -207,9 +206,10 @@ async def delete_sample(
         raise HTTPException(404, "Sample not found")
 
     if settings.local_storage_root and sample.oss_prefix:
-        p = Path(settings.local_storage_root) / sample.oss_prefix.rstrip('/')
-        if p.exists():
-            shutil.rmtree(str(p), ignore_errors=True)
+        sr = Path(settings.local_storage_root).resolve()
+        p = (sr / sample.oss_prefix.rstrip('/')).resolve()
+        if p.is_relative_to(sr) and p != sr and p.exists():
+            await asyncio.to_thread(shutil.rmtree, str(p), ignore_errors=True)
 
     collection = Project.get_motor_collection()
     await collection.update_one(

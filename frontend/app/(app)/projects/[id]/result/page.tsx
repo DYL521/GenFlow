@@ -148,7 +148,9 @@ export default function ResultPage() {
   }, [config, id])
 
   useEffect(() => {
+    let rafId = 0
     const updateActive = () => {
+      rafId = 0
       let current = tocItems[0]?.id ?? RUN_SECTION.id
       for (const item of tocItems) {
         const el = document.getElementById(item.id)
@@ -157,12 +159,17 @@ export default function ResultPage() {
       }
       setActiveSection(current)
     }
+    const scheduleUpdate = () => {
+      if (rafId) return
+      rafId = window.requestAnimationFrame(updateActive)
+    }
     updateActive()
-    window.addEventListener('scroll', updateActive, { passive: true })
-    window.addEventListener('resize', updateActive)
+    window.addEventListener('scroll', scheduleUpdate, { passive: true })
+    window.addEventListener('resize', scheduleUpdate, { passive: true })
     return () => {
-      window.removeEventListener('scroll', updateActive)
-      window.removeEventListener('resize', updateActive)
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('scroll', scheduleUpdate)
+      window.removeEventListener('resize', scheduleUpdate)
     }
   }, [tocItems])
 
