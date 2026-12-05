@@ -1,6 +1,6 @@
 // Step 8 of the result page: differential expression and GO / KEGG / GSEA enrichment.
 'use client'
-import { useContext } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import type { Lang } from '@/lib/i18n-strings'
 import type { ReportConfig } from '@/components/business/CustomizePanel'
 import { DataTable, MethodBox, ReportFigure, ReportNavContext, StepParams, SubSection, type RealSummary } from '../report-blocks'
@@ -18,6 +18,15 @@ export interface DegEnrichmentAssets {
   gseaTables: string[]
 }
 
+export function extractComparisonKey(filename: string): string | null {
+  const m = filename.match(/_([^_]+_vs_[^_]+)\.(?:png|csv)$/)
+  return m ? m[1] : null
+}
+
+function formatComparisonLabel(key: string): string {
+  return key.replace('_vs_', ' vs ')
+}
+
 export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, realSummary, assets }: {
   id: string
   lang: Lang
@@ -29,6 +38,33 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
 }) {
   const { sectionNum, t } = useContext(ReportNavContext)
   const { volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, gseaFigures, gseaTables } = assets
+  const [selectedComp, setSelectedComp] = useState<string>('all')
+
+  const comparisons = useMemo(() => {
+    const seen = new Set<string>()
+    const all = [
+      ...volcanoFigures, ...degTables, ...goFigures, ...goTables,
+      ...keggFigures, ...keggTables, ...gseaFigures, ...gseaTables,
+    ]
+    for (const f of all) {
+      const key = extractComparisonKey(f)
+      if (key) seen.add(key)
+    }
+    return Array.from(seen)
+  }, [volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, gseaFigures, gseaTables])
+
+  const activeComp = selectedComp === 'all' || comparisons.includes(selectedComp) ? selectedComp : 'all'
+  const matchComp = (name: string) => activeComp === 'all' || extractComparisonKey(name) === activeComp
+
+  const fVolcano = volcanoFigures.filter(matchComp)
+  const fDeg = degTables.filter(matchComp)
+  const fGoFig = goFigures.filter(matchComp)
+  const fGoTab = goTables.filter(matchComp)
+  const fKeggFig = keggFigures.filter(matchComp)
+  const fKeggTab = keggTables.filter(matchComp)
+  const fGseaFig = gseaFigures.filter(matchComp)
+  const fGseaTab = gseaTables.filter(matchComp)
+
   return (
       <section id="step8" className={styles.section}>
         <div className={styles.sectionNum}>§ {sectionNum('step8')} · Step 08</div>
@@ -42,6 +78,31 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
           params={<StepParams step={8} summary={realSummary} lang={lang} />}
         />
 
+        {comparisons.length > 1 && (
+          <div className={styles.compSwitcher} role="group" aria-label={lang === 'zh' ? '切换比较组' : 'Filter by group comparison'}>
+            <span className={styles.compLabel}>{lang === 'zh' ? '比较组' : 'Comparison'}</span>
+            <button
+              type="button"
+              className={`${styles.compTab} ${activeComp === 'all' ? styles.compTabActive : ''}`}
+              aria-pressed={activeComp === 'all'}
+              onClick={() => setSelectedComp('all')}
+            >
+              {lang === 'zh' ? `全部 (${comparisons.length})` : `All (${comparisons.length})`}
+            </button>
+            {comparisons.map((comp) => (
+              <button
+                key={comp}
+                type="button"
+                className={`${styles.compTab} ${activeComp === comp ? styles.compTabActive : ''}`}
+                aria-pressed={activeComp === comp}
+                onClick={() => setSelectedComp(comp)}
+              >
+                {formatComparisonLabel(comp)}
+              </button>
+            ))}
+          </div>
+        )}
+
         <SubSection stepId="step8" subId="deg" labelKey="res.sub.deg">
           <div className={styles.prose}>
             <p>{lang === 'zh'
@@ -49,7 +110,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
               : 'Differential expression is modeled at sample level when possible, with a cell-level Wilcoxon fallback when the design is underpowered. Volcano plots show effect size and significance; tables retain the generated statistical columns for review.'}</p>
           </div>
           <div className={styles.figureGrid2}>
-            {(volcanoFigures.length ? volcanoFigures : ['08_volcano_EC.png', '08_volcano_Macrophage.png']).map((name) => (
+            {(fVolcano.length ? fVolcano : (volcanoFigures.length ? [] : ['08_volcano_EC.png', '08_volcano_Macrophage.png'])).map((name) => (
               <ReportFigure
                 key={name}
                 src={fig(name)}
@@ -60,7 +121,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
             ))}
           </div>
           <div className={styles.tableGrid}>
-            {degTables.map((name) => (
+            {fDeg.map((name) => (
               <DataTable
                 key={name}
                 projectId={id}
@@ -76,7 +137,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.go !== false && (
           <SubSection stepId="step8" subId="go" labelKey="res.sub.go">
             <div className={styles.figureGrid2}>
-              {(goFigures.length ? goFigures : ['08_go_EC.png', '08_go_Macrophage.png']).filter((name) =>
+              {(fGoFig.length ? fGoFig : (goFigures.length ? [] : ['08_go_EC.png', '08_go_Macrophage.png'])).filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -91,7 +152,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
               ))}
             </div>
             <div className={styles.tableGrid}>
-              {goTables.filter((name) =>
+              {fGoTab.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -112,7 +173,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.kegg !== false && (
           <SubSection stepId="step8" subId="kegg" labelKey="res.sub.kegg">
             <div className={styles.figureGrid2}>
-              {(keggFigures.length ? keggFigures : ['08_kegg_EC.png', '08_kegg_Macrophage.png']).filter((name) =>
+              {(fKeggFig.length ? fKeggFig : (keggFigures.length ? [] : ['08_kegg_EC.png', '08_kegg_Macrophage.png'])).filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -127,7 +188,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
               ))}
             </div>
             <div className={styles.tableGrid}>
-              {keggTables.filter((name) =>
+              {fKeggTab.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -148,7 +209,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.gsea !== false && (
           <SubSection stepId="step8" subId="gsea" labelKey="res.sub.gsea">
             <div className={styles.figureGrid2}>
-              {(gseaFigures.length ? gseaFigures : ['08_gsea_go_EC.png', '08_gsea_go_Macrophage.png']).filter((name) =>
+              {(fGseaFig.length ? fGseaFig : (gseaFigures.length ? [] : ['08_gsea_go_EC.png', '08_gsea_go_Macrophage.png'])).filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -163,7 +224,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
               ))}
             </div>
             <div className={styles.tableGrid}>
-              {gseaTables.filter((name) =>
+              {fGseaTab.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')

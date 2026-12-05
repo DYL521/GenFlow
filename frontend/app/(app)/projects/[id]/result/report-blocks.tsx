@@ -46,7 +46,10 @@ export type RealSummary = {
   step_timings?: StepTiming[]
   step_params?: StepParamEntry[]
   artifacts?: Artifact[]
+  warnings?: AnalysisWarning[]
+  gene_harmonization?: { harmonized?: boolean; n_symbols_remapped?: number; n_genes_common?: number; gene_overlap_pct?: number } | null
 }
+export type AnalysisWarning = { code: string; step: number; severity: 'high' | 'medium' | 'info' | string; title: string; message: string; samples?: string[] }
 export type StepTiming = { step: number; name: string; duration_sec?: number | null; duration_human?: string }
 export type StepParamEntry = { step: number; name: string; params: Record<string, unknown>; source?: 'audit' | 'unavailable' }
 export type Artifact = { step: number; step_name: string; key: string; filename: string; size_bytes: number; file_type: string }

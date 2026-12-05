@@ -231,6 +231,39 @@ tryCatch({
       message = sprintf("%.1f%% 细胞落在 Unknown cluster (低置信). 建议在 AnnotationReview 中根据 marker 人工命名.", unknown_pct)
     )
   }
+
+  # Cross-group platform modality mismatch guard (snRNA-seq vs scRNA-seq).
+  grp_vals <- unique(as.character(seurat$group))
+  if (length(grp_vals) >= 2) {
+    immune_types <- c("T_cell", "NK_cell", "B_cell", "Plasma_cell")
+    grp_stats <- lapply(grp_vals, function(g) {
+      idx <- which(as.character(seurat$group) == g)
+      if (length(idx) == 0) return(NULL)
+      cts <- as.character(seurat$cell_type[idx])
+      list(
+        group   = g,
+        hep_pct = 100 * mean(cts == "Hepatocyte"),
+        imm_pct = 100 * mean(cts %in% immune_types)
+      )
+    })
+    grp_stats <- Filter(Negate(is.null), grp_stats)
+    sn_like <- Filter(function(x) x$hep_pct > 65 && x$imm_pct < 2, grp_stats)
+    sc_like <- Filter(function(x) x$hep_pct < 35 && x$imm_pct > 15, grp_stats)
+    if (length(sn_like) > 0 && length(sc_like) > 0) {
+      warnings_out[["platform_modality_mismatch"]] <- list(
+        severity = "high",
+        title    = "疑似 snRNA-seq（单核）与 scRNA-seq（全细胞）跨模态混跑",
+        message  = sprintf(
+          paste0(
+            "组 %s 肝细胞占比 >65%% 且淋巴细胞 <2%%（典型单核测序特征），而组 %s 肝细胞 <35%% 且淋巴细胞 >15%%（典型全细胞测序特征）。",
+            "组间比例检验与差异表达可能主要由建库技术差异驱动，请务必核查样本来源。"
+          ),
+          paste(vapply(sn_like, `[[`, character(1), "group"), collapse = "/"),
+          paste(vapply(sc_like, `[[`, character(1), "group"), collapse = "/")
+        )
+      )
+    }
+  }
   if (length(warnings_out) > 0) {
     w_tmp <- file.path(tempdir(), "06_annotation_warnings.json")
     writeLines(toJSON(warnings_out, auto_unbox = TRUE, pretty = TRUE), w_tmp)

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowUp, ChevronRight, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { fetchProjectAsset } from '@/lib/protected-assets'
@@ -14,9 +14,10 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/report-sections'
 import { DEFAULT_PALETTE } from '@/lib/report-charts'
 import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataTable, ProjectIdContext, ChartCfgContext, RealSummary, ReportNavContext, SubSection } from './report-blocks'
-import { captionForTable, formatBytes, escapeHtml } from './report-format'
+import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
+import { GeneExplorer } from '@/components/business/GeneExplorer'
 import styles from './styles.module.css'
 
 const ACCENT_MAP: Record<AccentName, string> = {
@@ -126,6 +127,24 @@ export default function ResultPage() {
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
   const [showBackTop, setShowBackTop] = useState(false)
+  const [methodsLang, setMethodsLang] = useState<'zh' | 'en' | null>(null)
+  const [methodsCopied, setMethodsCopied] = useState(false)
+  const activeMethodsLang = methodsLang ?? lang
+  const methodsProse = useMemo(
+    () => generateMaterialsMethods(realSummary, activeMethodsLang),
+    [realSummary, activeMethodsLang],
+  )
+  const copyMethods = async () => {
+    if (!methodsProse) return
+    try {
+      await navigator.clipboard.writeText(methodsProse)
+      setMethodsCopied(true)
+      window.setTimeout(() => setMethodsCopied(false), 1800)
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制论文 Methods 段落' : 'Materials & Methods copied to clipboard' })
+    } catch {
+      toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败，请手动选中文本复制' : 'Copy failed — please select and copy the text manually' })
+    }
+  }
 
   // Load saved config last-used (if any version) — fallback default.
   // Load report config: cloud copy (cross-device) wins over the local one, else
@@ -413,6 +432,19 @@ export default function ResultPage() {
         <header className={styles.cover}>
           <p className={styles.reportNotice} role="status">{lang === 'zh' ? '仅展示已生成结果；— 表示数据暂不可用。表格为分页预览，完整数据请查看下载包内 CSV。' : 'Only generated results are shown; — means unavailable. Tables are paginated previews; full data is in the downloaded CSV files.'}</p>
           {(summaryError || assetsError) && <div className={styles.reportWarning} role="alert">{lang === 'zh' ? '部分结果加载失败。' : 'Some results failed to load.'}<Button variant="outline" onClick={() => { void reloadSummary(); void reloadAssets() }}>{lang === 'zh' ? '重新加载' : 'Reload'}</Button></div>}
+          {(realSummary?.warnings?.length ?? 0) > 0 && (
+            <div className={styles.qcAlerts} role="region" aria-label={lang === 'zh' ? '科研质量与方法学预警' : 'Scientific quality & methodology warnings'}>
+              <div className={styles.qcAlertsTitle}>
+                {lang === 'zh' ? `科研质量与方法学提示（${realSummary!.warnings!.length} 项）` : `Scientific quality & methodology notices (${realSummary!.warnings!.length})`}
+              </div>
+              {realSummary!.warnings!.map((w) => (
+                <div key={`${w.step}-${w.code}`} className={`${styles.qcAlertItem} ${styles[`qcAlert_${w.severity}`] ?? ''}`}>
+                  <strong>Step {String(w.step).padStart(2, '0')} · {w.title}</strong>
+                  <p>{w.message}</p>
+                </div>
+              ))}
+            </div>
+          )}
           {project?.display_status !== 'completed' && <p className={styles.reportWarning} role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
           <div className={styles.coverEyebrow}>
             <span>GenFlow report</span>
@@ -642,6 +674,7 @@ export default function ResultPage() {
               <DataTable projectId={id} filename="06_proportion_test.csv" title={lang === 'zh' ? '细胞比例差异检验' : 'Cell proportion test'} description={lang === 'zh' ? 'propeller 组间细胞比例检验结果。' : 'Between-group cell proportion test from propeller.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
+            <GeneExplorer projectId={id} lang={lang} />
           </section>
         )}
 
@@ -759,6 +792,47 @@ export default function ResultPage() {
                 ? '本报告采用单细胞转录组常见分析框架组织结果：质控与归一化、降维聚类、细胞类型注释、样本层面差异表达、通路富集和配体-受体通讯推断。统计显著性、效应量、样本重复和生物学背景应共同用于解释结果。'
                 : 'This report follows common scRNA-seq analysis practice: QC and normalization, embedding and clustering, cell-type annotation, sample-aware differential expression, pathway enrichment, and ligand-receptor communication inference. Statistical significance, effect size, biological replication, and context should be interpreted together.'}</p>
             </div>
+            {methodsProse && (
+              <div className={styles.methodsCard}>
+                <div className={styles.methodsHead}>
+                  <div>
+                    <div className={styles.methodsTitle}>
+                      {lang === 'zh' ? '自动生成的论文 Materials & Methods 草稿' : 'Auto-generated Materials & Methods draft'}
+                    </div>
+                    <div className={styles.methodsSub}>
+                      {lang === 'zh' ? '基于本次运行的真实审计参数与统计结果拼装，可直接粘贴至稿件方法部分。' : 'Assembled strictly from recorded audit parameters and run statistics; ready to paste into a manuscript.'}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`${styles.compTab} ${activeMethodsLang === 'zh' ? styles.compTabActive : ''}`}
+                      aria-pressed={activeMethodsLang === 'zh'}
+                      onClick={() => setMethodsLang('zh')}
+                    >
+                      中文
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.compTab} ${activeMethodsLang === 'en' ? styles.compTabActive : ''}`}
+                      aria-pressed={activeMethodsLang === 'en'}
+                      onClick={() => setMethodsLang('en')}
+                    >
+                      English
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      leading={methodsCopied ? <Check size={13} /> : <Copy size={13} />}
+                      onClick={copyMethods}
+                    >
+                      {methodsCopied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制方法段落' : 'Copy Methods')}
+                    </Button>
+                  </div>
+                </div>
+                <div className={styles.methodsBody}>{methodsProse}</div>
+              </div>
+            )}
             <ul className={styles.referenceList}>
               <li>Amezquita et al. 2020. Orchestrating single-cell analysis with Bioconductor.</li>
               <li>Hao et al. 2024. Dictionary learning for integrative, multimodal and scalable single-cell analysis.</li>

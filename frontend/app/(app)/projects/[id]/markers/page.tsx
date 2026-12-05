@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import {
-  ArrowLeft, Plus, X, RotateCcw, Save, Dna, FileText, LayoutGrid, AlertTriangle,
+  ArrowLeft, Plus, X, RotateCcw, Save, Dna, FileText, LayoutGrid, AlertTriangle, Download, Upload,
 } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Input, Textarea } from '@/components/primitives/Input'
@@ -59,6 +59,65 @@ function textToRows(text: string): Row[] {
     .filter((r) => r.name)
 }
 
+function libToGmt(lib: MarkerLibrary): string {
+  return Object.entries(lib)
+    .map(([name, genes]) => [name, 'GenFlow', ...genes].join('\t'))
+    .join('\n') + '\n'
+}
+
+function parseMarkerFile(filename: string, raw: string): MarkerLibrary {
+  const trimmed = raw.trim()
+  if (!trimmed) throw new Error('empty')
+  const isJson = filename.toLowerCase().endsWith('.json') || trimmed.startsWith('{')
+  if (isJson) {
+    const parsed = JSON.parse(trimmed) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('invalid_json')
+    }
+    const out: MarkerLibrary = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const name = k.trim()
+      if (!name || !Array.isArray(v)) continue
+      const genes = Array.from(new Set(v.map((g) => String(g).trim()).filter(Boolean)))
+      if (genes.length) out[name] = genes
+    }
+    if (Object.keys(out).length === 0) throw new Error('empty')
+    return out
+  }
+  // GMT (tab-delimited: name \t desc \t gene1 \t gene2 ...) or Name: G1, G2 fallback
+  const out: MarkerLibrary = {}
+  for (const line of trimmed.split(/\r?\n/)) {
+    const clean = line.trim()
+    if (!clean || clean.startsWith('#')) continue
+    if (clean.includes('\t')) {
+      const cols = clean.split('\t').map((c) => c.trim()).filter(Boolean)
+      if (cols.length < 3) continue
+      const name = cols[0]
+      const genes = Array.from(new Set(cols.slice(2).filter(Boolean)))
+      if (name && genes.length) out[name] = genes
+    } else if (clean.includes(':')) {
+      const idx = clean.indexOf(':')
+      const name = clean.slice(0, idx).trim()
+      const genes = Array.from(new Set(clean.slice(idx + 1).split(/[,\s]+/).map((g) => g.trim()).filter(Boolean)))
+      if (name && genes.length) out[name] = genes
+    }
+  }
+  if (Object.keys(out).length === 0) throw new Error('empty')
+  return out
+}
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 export default function MarkersPage() {
   const { lang } = useLang()
   const router = useRouter()
@@ -78,6 +137,7 @@ export default function MarkersPage() {
   const [draftStatus, setDraftStatus] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
+  const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!projectId) return
@@ -229,6 +289,38 @@ export default function MarkersPage() {
 
   const loadDefaultIntoEditor = () => { setRows(libToRows(defaultLib)); setMode('grid') }
 
+  const exportJson = () => {
+    triggerDownload(`genflow-markers-${projectId.slice(-6)}.json`, JSON.stringify(currentLib, null, 2) + '\n', 'application/json')
+  }
+  const exportGmt = () => {
+    triggerDownload(`genflow-markers-${projectId.slice(-6)}.gmt`, libToGmt(currentLib), 'text/tab-separated-values')
+  }
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await file.text()
+      const imported = parseMarkerFile(file.name, text)
+      setRows(libToRows(imported))
+      setBulkText(rowsToText(libToRows(imported)))
+      setMode('grid')
+      toastBus.emit({
+        type: 'success',
+        message: zh
+          ? `已导入 ${Object.keys(imported).length} 种细胞类型（点击“保存”以应用）`
+          : `Imported ${Object.keys(imported).length} cell types (click Save to apply)`,
+      })
+    } catch {
+      toastBus.emit({
+        type: 'error',
+        message: zh
+          ? '导入失败：请提供有效的 .json（{"CellType": ["G1", ...]}）或 .gmt（制表符分隔）文件'
+          : 'Import failed: please provide a valid .json or tab-delimited .gmt file',
+      })
+    }
+  }
+
   if (loading) {
     return <div className={styles.page}><div className={styles.loading}>{zh ? '加载中…' : 'Loading…'}</div></div>
   }
@@ -261,6 +353,22 @@ export default function MarkersPage() {
           </p>
         </div>
         <div className={styles.headActions}>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,.gmt,.txt"
+            style={{ display: 'none' }}
+            onChange={handleImportFile}
+          />
+          <Button variant="ghost" leading={<Upload size={13} />} onClick={() => importInputRef.current?.click()} disabled={isRunning}>
+            {zh ? '导入 JSON/GMT' : 'Import JSON/GMT'}
+          </Button>
+          <Button variant="ghost" leading={<Download size={13} />} onClick={exportJson}>
+            {zh ? '导出 JSON' : 'Export JSON'}
+          </Button>
+          <Button variant="ghost" leading={<Download size={13} />} onClick={exportGmt}>
+            {zh ? '导出 GMT' : 'Export GMT'}
+          </Button>
           {mode === 'grid' ? (
             <Button variant="ghost" leading={<FileText size={13} />} onClick={toText} disabled={isRunning}>
               {zh ? '批量文本编辑' : 'Bulk text'}

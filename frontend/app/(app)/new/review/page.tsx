@@ -33,7 +33,12 @@ function buildGrouping(samples: DraftSampleLite[]): Grouping {
       { name: 'control', color: '#34a78a' },
       { name: 'disease', color: '#d98a3a' },
     ],
-    samples: active.map((s) => ({ sample_id: s.id, name: s.name, group: s.group as string })),
+    samples: active.map((s) => ({
+      sample_id: s.id,
+      name: s.name,
+      group: s.group as string,
+      ...(s.donorId?.trim() ? { donor_id: s.donorId.trim() } : {}),
+    })),
     control_group: 'control',
     disease_group: 'disease',
   }

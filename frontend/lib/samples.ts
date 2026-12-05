@@ -7,6 +7,8 @@ export interface DraftSample {
   tissue: string
   estCells: number
   group: GroupKind | null
+  /** Optional biological donor ID for aggregating technical replicates. */
+  donorId?: string
   /** Upload lifecycle for real (non-mock) samples. Absent ⇒ treated as ready. */
   status?: 'uploading' | 'done' | 'error'
 }

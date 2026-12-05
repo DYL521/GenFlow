@@ -13,6 +13,7 @@ class SampleMetaIn(BaseModel):
     sample_id: str = Field(description="样本唯一标识")
     name: str = Field(description="样本显示名称")
     group: str = Field(description="所属分组名称")
+    donor_id: Optional[str] = Field(default=None, description="供体唯一标识（可选，用于防伪重复聚合）")
     oss_prefix: Optional[str] = Field(default=None, description="上传文件前缀路径")
 
 
@@ -119,6 +120,15 @@ class ResultZipIn(BaseModel):
     report_html: Optional[str] = Field(default=None, description="前端渲染的报告 HTML 字符串")
 
 
+class AnalysisWarningOut(BaseModel):
+    code: str = Field(description="预警标识码")
+    step: int = Field(description="触发步骤编号")
+    severity: str = Field(description="严重级别：high | medium | info")
+    title: str = Field(description="预警标题")
+    message: str = Field(description="预警详细说明与建议")
+    samples: List[str] = Field(default_factory=list, description="涉及的样本列表（可选）")
+
+
 class ProjectSummaryOut(BaseModel):
     project_name: str = Field(description="项目名称")
     updated_at: Optional[str] = Field(default=None, description="项目更新时间")
@@ -142,3 +152,5 @@ class ProjectSummaryOut(BaseModel):
     cellchat_skipped: bool = Field(description="CellChat 是否被跳过")
     artifacts: List[dict] = Field(default=[], description="生成的产物文件列表")
     step_params: List[dict] = Field(default=[], description="每步审计记录中的运行参数；形如 {step, name, params, source}，source 为 audit 或 unavailable，不补入当前默认值")
+    warnings: List[AnalysisWarningOut] = Field(default_factory=list, description="跨步骤科研质量与方法学预警列表")
+    gene_harmonization: Optional[dict] = Field(default=None, description="Step 01 跨样本 Ensembl ID 基因对齐统计")

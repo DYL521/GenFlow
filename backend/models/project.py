@@ -16,6 +16,7 @@ class SampleMeta(BaseModel):
     sample_id: str = Field(description="样本唯一标识，通常由前端生成")
     name: str = Field(description="样本显示名称")
     group: str = Field(description="样本所属分组名称，空字符串表示未分配")
+    donor_id: Optional[str] = Field(default=None, description="供体唯一标识（用于同供体技术重复聚合，留空则默认按 sample_id）")
     oss_prefix: Optional[str] = Field(default=None, description="该样本上传文件在存储中的前缀路径")
 
 class GroupingConfig(BaseModel):
@@ -166,7 +167,7 @@ class Project(Document):
 PARAM_DEFAULTS_VERSION = 2
 
 STEP_DEFAULT_PARAMS: dict = {
-    1:  {"min_cells": 3, "min_features": 200, "organism": "human"},
+    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True},
     2:  {"min_genes": 200, "max_genes": 5000, "max_mt_pct": 20, "max_percent_hb": 5,
         "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
@@ -205,6 +206,7 @@ LEGACY_DEFAULT_OVERRIDES: dict = {
 
 # Backend parameters without a control in the web UI, and why.
 BACKEND_ONLY_PARAMS: dict = {
+    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"},
     4:  {"enable_harmony": "legacy switch; integration_method decides"},
     6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
          "proportion_test": "always on; no UI control yet"},
@@ -305,6 +307,7 @@ DEFAULT_CELLTYPE_MARKERS: dict = {
     "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
     "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
                       "RGS5", "TAGLN", "MYL9"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1", "ITGA2B"],
 }
 
 # ── Tissue presets ───────────────────────────────────────────────────────────
@@ -325,7 +328,7 @@ PBMC_CELLTYPE_MARKERS: dict = {
     "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
     "DC":            ["FCER1A", "CD1C", "CLEC10A"],
     "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
-    "Platelet":      ["PPBP", "PF4"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1"],
 }
 
 GENERIC_CELLTYPE_MARKERS: dict = {

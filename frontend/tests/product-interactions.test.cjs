@@ -374,3 +374,53 @@ test('chart views: enrichment bar↔bubble and proportion grouped↔stacked', ()
   const s = specToEChartsOption({ ...proportionSpec(), options: { stack: true } }, [{ group: 'a', cell_type: 'X', pct: 1 }])
   assert.equal(s.series[0].stack, 'total')
 })
+
+test('draft auto-save tracks donorId edits without dropping server donor_id', () => {
+  const load = loader()
+  const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
+  const { buildDefaults } = load('lib/pipeline-steps.ts')
+  const base = serverBaseline(
+    [{ sample_id: 'C41_CST', name: 'C41_CST', group: 'control', donor_id: 'C41' }],
+    []
+  )
+  const unchanged = planDraftSync(
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41' }],
+    buildDefaults(),
+    base
+  )
+  assert.equal(unchanged.grouping, undefined)
+  const changed = planDraftSync(
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41_v2' }],
+    buildDefaults(),
+    base
+  )
+  assert.equal(changed.grouping.samples[0].donor_id, 'C41_v2')
+})
+
+test('Materials & Methods generator uses recorded audit params and omits missing fields', () => {
+  const load = loader()
+  const { generateMaterialsMethods } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const summary = {
+    samples: 10,
+    total_cells: 86251,
+    retained_pct: 77.6,
+    clusters: 22,
+    cell_types: 9,
+    cellchat_skipped: false,
+    gene_harmonization: { harmonized: true, n_genes_common: 26390 },
+    step_params: [
+      { step: 2, params: { min_genes: 200, max_genes: 6000, max_mt_pct: 15, doublet_removal: true } },
+      { step: 4, params: { enable_harmony: true, theta: 2 } },
+      { step: 8, params: { pvalue_cutoff: 0.05, qvalue_cutoff: 0.2, p_adj_method: 'BH' } },
+    ],
+  }
+  const zh = generateMaterialsMethods(summary, 'zh')
+  assert.ok(zh.includes('86,251'))
+  assert.ok(zh.includes('scDblFinder'))
+  assert.ok(zh.includes('Ensembl ID'))
+  assert.ok(!zh.includes('decontX'))
+  const en = generateMaterialsMethods(summary, 'en')
+  assert.ok(en.includes('Harmony (theta = 2)'))
+  assert.ok(en.includes('clusterProfiler'))
+  assert.ok(!en.includes('decontX'))
+})

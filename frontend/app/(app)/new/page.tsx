@@ -80,7 +80,9 @@ export default function NewProjectPage() {
           setParams(fromBackendStepParams(p.step_cache))
           setSamples((p.grouping?.samples ?? []).map(sample => ({
             id: sample.sample_id, name: sample.name, size: '—', tissue: '', estCells: 0,
-            group: sample.group === 'disease' ? 'disease' : sample.group === 'exclude' ? 'exclude' : 'control', status: 'done',
+            group: sample.group === 'disease' ? 'disease' : sample.group === 'exclude' ? 'exclude' : 'control',
+            donorId: sample.donor_id ?? '',
+            status: 'done',
           })))
         }
         setReady(true)
@@ -204,6 +206,7 @@ export default function NewProjectPage() {
 
   const clearSamples = () => setSamples(prev => prev.map(s => ({ ...s, group: 'exclude' })))
   const setGroup = (id: string, group: GroupKind) => setSamples(prev => prev.map(s => s.id === id ? { ...s, group } : s))
+  const setDonorId = (id: string, donorId: string) => setSamples(prev => prev.map(s => s.id === id ? { ...s, donorId } : s))
   // Block 03 chips cycle control → disease → exclude, mirroring Block 02's select.
   const cycleGroup = (id: string) => setSamples(prev => prev.map(s => {
     if (s.id !== id) return s
@@ -371,6 +374,7 @@ export default function NewProjectPage() {
                 <span>{lang === 'zh' ? '样本' : 'Sample'}</span>
                 <span>{lang === 'zh' ? '大小' : 'Size'}</span>
                 <span>{lang === 'zh' ? '状态' : 'Status'}</span>
+                <span>{lang === 'zh' ? '供体 ID（可选）' : 'Donor ID (opt.)'}</span>
                 <span>{lang === 'zh' ? '分组' : 'Group'}</span>
               </div>
               {samples.map((s) => (
@@ -392,6 +396,14 @@ export default function NewProjectPage() {
                       </span>
                     )}
                   </span>
+                  <input
+                    type="text"
+                    className={styles.donorInput}
+                    aria-label={(lang === 'zh' ? '供体 ID：' : 'Donor ID: ') + s.name}
+                    placeholder={lang === 'zh' ? '默认同样本' : 'Same as sample'}
+                    value={s.donorId ?? ''}
+                    onChange={(e) => setDonorId(s.id, e.target.value)}
+                  />
                   <select aria-label={(lang === 'zh' ? '分组：' : 'Group: ') + s.name} value={s.group ?? 'control'} onChange={e => setGroup(s.id, e.target.value as GroupKind)}>
                     {GROUP_ORDER.map(g => <option key={g} value={g}>{t('new.groups.' + g)}</option>)}
                   </select>
