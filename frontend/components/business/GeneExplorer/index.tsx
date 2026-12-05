@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Search, Dna } from 'lucide-react'
+import { Search, Dna, Download } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Pill } from '@/components/primitives/Pill'
 import { apiErrorMessage, queryProjectGenes, type GeneQueryResult } from '@/lib/api'
@@ -13,6 +13,32 @@ function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v == null || !Number.isFinite(v)) return '—'
   if (Math.abs(v) > 0 && Math.abs(v) < 0.001) return v.toExponential(2)
   return v.toFixed(digits)
+}
+
+function csvCell(v: unknown): string {
+  const s = v == null ? '' : String(v)
+  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
+}
+
+function downloadGeneCsv(result: GeneQueryResult) {
+  const isMatrix = result.source === 'expression_matrix'
+  const header = isMatrix
+    ? ['gene', 'cell_type', 'group', 'pct_expr', 'avg_expr']
+    : ['gene', 'scope', 'label', 'avg_log2FC', 'pct_1', 'pct_2', 'p_val_adj']
+  const rows = result.records.map((r) =>
+    isMatrix
+      ? [r.gene, r.cell_type, r.group, r.pct_expr, r.avg_expr].map(csvCell).join(',')
+      : [r.gene, r.scope, r.label, r.avg_log2FC, r.pct_1, r.pct_2, r.p_val_adj].map(csvCell).join(',')
+  )
+  const blob = new Blob([[header.join(','), ...rows].join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `genflow-genes-${result.matched.slice(0, 3).join('_') || 'query'}.csv`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
 export function GeneExplorer({ projectId, lang }: { projectId: string; lang: Lang }) {
@@ -46,12 +72,19 @@ export function GeneExplorer({ projectId, lang }: { projectId: string; lang: Lan
             <Dna size={15} color="var(--primary)" />
             {zh ? '交互式基因表达与差异在线查询' : 'Interactive gene expression & marker explorer'}
           </div>
-          {result?.source === 'expression_matrix' && (
-            <Pill tone="jade" soft>{zh ? '全细胞类型表达矩阵' : 'Full expression matrix'}</Pill>
-          )}
-          {result?.source === 'marker_deg_index' && (
-            <Pill tone="indigo" soft>{zh ? 'Marker & DEG 索引' : 'Marker & DEG index'}</Pill>
-          )}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {result?.source === 'expression_matrix' && (
+              <Pill tone="jade" soft>{zh ? '全细胞类型表达矩阵' : 'Full expression matrix'}</Pill>
+            )}
+            {result?.source === 'marker_deg_index' && (
+              <Pill tone="indigo" soft>{zh ? 'Marker & DEG 索引' : 'Marker & DEG index'}</Pill>
+            )}
+            {result && result.records.length > 0 && (
+              <Button size="sm" variant="ghost" leading={<Download size={12} />} onClick={() => downloadGeneCsv(result)}>
+                {zh ? '导出 CSV' : 'Export CSV'}
+              </Button>
+            )}
+          </div>
         </div>
         <p className={styles.sub}>
           {zh
@@ -160,7 +193,16 @@ export function GeneExplorer({ projectId, lang }: { projectId: string; lang: Lan
                           <td>{r.scope === 'deg' ? (zh ? '组间差异' : 'Group DEG') : (zh ? '聚类 Marker' : 'Cluster marker')}</td>
                           <td>{r.label}</td>
                           <td className={lfc > 0 ? styles.up : lfc < 0 ? styles.down : undefined}>
-                            {lfc > 0 ? `+${fmtNum(lfc, 2)}` : fmtNum(lfc, 2)}
+                            <span className={styles.dotCell}>
+                              <span
+                                className={styles.fcBar}
+                                style={{
+                                  width: Math.min(44, Math.max(4, Math.round(Math.abs(lfc) * 8))),
+                                  background: lfc >= 0 ? 'var(--stain-coral)' : 'var(--stain-jade)',
+                                }}
+                              />
+                              {lfc > 0 ? `+${fmtNum(lfc, 2)}` : fmtNum(lfc, 2)}
+                            </span>
                           </td>
                           <td>{fmtNum(r.pct_1, 3)}</td>
                           <td>{fmtNum(r.pct_2, 3)}</td>

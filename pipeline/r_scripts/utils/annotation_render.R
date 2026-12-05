@@ -157,6 +157,40 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
         theme_bw() + theme(legend.position = "none",
                            axis.text.x = element_text(angle = 45, hjust = 1))
       save_plot(p_box, pid, "06_proportion_boxplot", width = 12, height = 8)
+
+      # For 3+ group cohorts, propeller runs a global ANOVA F-test; add a
+      # pairwise Wilcoxon post-hoc table per (group1, group2, cell_type).
+      grp_levels <- sort(unique(as.character(prop_box$group)))
+      if (length(grp_levels) >= 3) {
+        pairs_mat <- combn(grp_levels, 2, simplify = TRUE)
+        pw_rows <- list()
+        for (pi in seq_len(ncol(pairs_mat))) {
+          g1 <- pairs_mat[1, pi]
+          g2 <- pairs_mat[2, pi]
+          for (ct in sort(unique(prop_box$cell_type))) {
+            v1 <- prop_box$pct[prop_box$group == g1 & prop_box$cell_type == ct]
+            v2 <- prop_box$pct[prop_box$group == g2 & prop_box$cell_type == ct]
+            if (length(v1) >= 2 && length(v2) >= 2) {
+              wt <- suppressWarnings(wilcox.test(v2, v1))
+              pw_rows[[length(pw_rows) + 1]] <- data.frame(
+                cell_type   = ct,
+                group_1     = g1,
+                group_2     = g2,
+                mean_pct_1  = round(mean(v1), 3),
+                mean_pct_2  = round(mean(v2), 3),
+                diff_pct    = round(mean(v2) - mean(v1), 3),
+                p_value     = wt$p.value,
+                stringsAsFactors = FALSE
+              )
+            }
+          }
+        }
+        if (length(pw_rows) > 0) {
+          pw_df <- do.call(rbind, pw_rows)
+          pw_df$fdr <- p.adjust(pw_df$p_value, method = "BH")
+          save_csv(pw_df, pid, "06_proportion_pairwise.csv")
+        }
+      }
     }, error = function(e) message("proportion test skipped: ", conditionMessage(e)))
   }
 
