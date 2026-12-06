@@ -23,17 +23,23 @@ tryCatch({
   seurat <- FindNeighbors(seurat, reduction = reduction_use,
                           dims = 1:params$n_pcs, k.param = n_neighbors, verbose = FALSE)
 
-  # Clustering algorithm: 1 = Louvain (default), 4 = Leiden. Leiden needs the
-  # python leidenalg module via reticulate; fall back to Louvain if unavailable.
+  # Clustering algorithm: 1 = Louvain (default), 4 = Leiden. Prefer native
+  # igraph Leiden (no Python dependency), fall back to reticulate/leidenalg,
+  # then Louvain if neither is available.
   cluster_algo <- params$cluster_algo %||% "Louvain"
   algo_code <- 1L
+  leiden_method <- NULL
   if (identical(cluster_algo, "Leiden")) {
-    leiden_ok <- requireNamespace("reticulate", quietly = TRUE) &&
-                 reticulate::py_module_available("leidenalg")
-    if (leiden_ok) {
+    if (requireNamespace("igraph", quietly = TRUE) &&
+        exists("cluster_leiden", envir = asNamespace("igraph"), inherits = FALSE)) {
       algo_code <- 4L
+      leiden_method <- "igraph"
+    } else if (requireNamespace("reticulate", quietly = TRUE) &&
+               reticulate::py_module_available("leidenalg")) {
+      algo_code <- 4L
+      leiden_method <- "matrix"
     } else {
-      log_step(STEP, STEP_NAME, 38, "Leiden requested but leidenalg unavailable — using Louvain.")
+      log_step(STEP, STEP_NAME, 38, "Leiden requested but igraph/leidenalg unavailable — using Louvain.")
       cluster_algo <- "Louvain"
     }
   }
@@ -45,7 +51,23 @@ tryCatch({
   # Only compute the user-selected resolution. Computing a full clustree
   # resolution sweep (0.1-1.2) on 200k+ cells is pathologically slow and not
   # required for downstream analysis now that clustree is optional.
-  seurat <- FindClusters(seurat, resolution = best_res, algorithm = algo_code, verbose = FALSE)
+  find_clusters_compat <- function(obj, res) {
+    if (algo_code == 4L && !is.null(leiden_method)) {
+      tryCatch(
+        FindClusters(obj, resolution = res, algorithm = 4L, method = leiden_method, verbose = FALSE),
+        error = function(e) {
+          log_step(STEP, STEP_NAME, 42, sprintf("Leiden (%s) failed (%s) — falling back to Louvain.",
+                                                leiden_method, conditionMessage(e)))
+          algo_code <<- 1L
+          cluster_algo <<- "Louvain"
+          FindClusters(obj, resolution = res, algorithm = 1L, verbose = FALSE)
+        }
+      )
+    } else {
+      FindClusters(obj, resolution = res, algorithm = algo_code, verbose = FALSE)
+    }
+  }
+  seurat <- find_clusters_compat(seurat, best_res)
   snn_prefix <- paste0(DefaultAssay(seurat), "_snn_res.")
 
   # Optional clustree resolution-tree plot. Sweeping resolutions 0.1-1.2 is 12×
@@ -128,28 +150,91 @@ tryCatch({
   save_csv(comp, pid, "05_cluster_composition.csv")
 
   # Warn when multi-sample cohorts contain clusters heavily dominated (>85%) by a single sample.
+  cl_warnings <- list()
   if (n_samp >= 2L) {
     dom_cl <- comp[comp$n_cells >= 20L & comp$dominant_sample_pct > 85, , drop = FALSE]
     if (nrow(dom_cl) > 0L) {
       dom_labels <- sprintf("Cluster %s (%.1f%%, n=%d)", dom_cl$cluster, dom_cl$dominant_sample_pct, dom_cl$n_cells)
-      cl_warnings <- list(
-        single_sample_clusters = list(
-          severity = "medium",
-          title    = "检测到单样本高度主导的聚类簇",
-          message  = sprintf(
-            paste0(
-              "以下聚类簇中单一来源样本占比超过 85%%：%s。",
-              "请结合批次混合度与生物学背景核查是否为样本特异性状态或残余批次效应。"
-            ),
-            paste(dom_labels, collapse = "、")
-          )
+      cl_warnings[["single_sample_clusters"]] <- list(
+        severity = "medium",
+        title    = "检测到单样本高度主导的聚类簇",
+        message  = sprintf(
+          paste0(
+            "以下聚类簇中单一来源样本占比超过 85%%：%s。",
+            "请结合批次混合度与生物学背景核查是否为样本特异性状态或残余批次效应。"
+          ),
+          paste(dom_labels, collapse = "、")
         )
       )
-      w_tmp <- file.path(tempdir(), "05_clustering_warnings.json")
-      writeLines(jsonlite::toJSON(cl_warnings, auto_unbox = TRUE, pretty = TRUE), w_tmp)
-      oss_upload(w_tmp, sprintf("projects/%s/results/05_clustering_warnings.json", pid))
-      file.remove(w_tmp)
     }
+  }
+
+  # ── Cluster quality metrics (bluster: approximate silhouette & neighbor purity) ──
+  bluster_used <- FALSE
+  median_sil <- NA_real_
+  if (requireNamespace("bluster", quietly = TRUE) && nlevels(Idents(seurat)) >= 2L) {
+    tryCatch({
+      log_step(STEP, STEP_NAME, 78, "Computing cluster silhouette & purity (bluster)...")
+      emb <- Embeddings(seurat, reduction = reduction_use)
+      n_dims_use <- min(as.integer(params$n_pcs %||% 30L), ncol(emb))
+      emb <- emb[, seq_len(n_dims_use), drop = FALSE]
+      max_q_cells <- min(30000L, nrow(emb))
+      q_idx <- if (nrow(emb) > max_q_cells) sort(sample.int(nrow(emb), max_q_cells)) else seq_len(nrow(emb))
+      emb_sub <- emb[q_idx, , drop = FALSE]
+      cl_sub  <- factor(clusters_chr[q_idx])
+      sil_df  <- as.data.frame(bluster::approxSilhouette(emb_sub, clusters = cl_sub))
+      pur_df  <- as.data.frame(bluster::neighborPurity(emb_sub, clusters = cl_sub))
+      q_tbl <- do.call(rbind, lapply(levels(cl_sub), function(cl_id) {
+        idx <- which(as.character(cl_sub) == cl_id)
+        data.frame(
+          cluster           = cl_id,
+          n_cells_sampled   = length(idx),
+          median_silhouette = round(stats::median(sil_df$width[idx], na.rm = TRUE), 4),
+          mean_silhouette   = round(mean(sil_df$width[idx], na.rm = TRUE), 4),
+          median_purity     = round(stats::median(pur_df$purity[idx], na.rm = TRUE), 4),
+          stringsAsFactors  = FALSE
+        )
+      }))
+      ord_q <- suppressWarnings(order(as.integer(q_tbl$cluster)))
+      if (!anyNA(ord_q)) q_tbl <- q_tbl[ord_q, , drop = FALSE]
+      save_csv(q_tbl, pid, "05_cluster_quality.csv")
+      bluster_used <- TRUE
+      median_sil <- round(stats::median(sil_df$width, na.rm = TRUE), 4)
+
+      q_tbl$cluster_f <- factor(q_tbl$cluster, levels = rev(q_tbl$cluster))
+      p_sil <- ggplot(q_tbl, aes(x = cluster_f, y = median_silhouette, fill = median_silhouette)) +
+        geom_col(width = 0.72) +
+        geom_hline(yintercept = 0.1, linetype = "dashed", color = "#dc2626") +
+        coord_flip() +
+        scale_fill_gradient2(low = "#dc2626", mid = "#f59e0b", high = "#0f766e", midpoint = 0.25,
+                             name = "Silhouette") +
+        labs(
+          x = "Cluster",
+          y = "Median approximate silhouette width",
+          title = sprintf("Cluster Separation Quality (median = %.2f)", median_sil)
+        ) +
+        theme_bw()
+      save_plot(p_sil, pid, "05_cluster_silhouette", width = 8, height = max(5, nrow(q_tbl) * 0.3 + 2))
+
+      low_sil_frac <- mean(q_tbl$median_silhouette < 0.1, na.rm = TRUE)
+      if (is.finite(low_sil_frac) && low_sil_frac > 0.3) {
+        cl_warnings[["low_cluster_silhouette"]] <- list(
+          severity = "info",
+          title    = "部分聚类簇分离度偏低（建议复核聚类分辨率）",
+          message  = sprintf(
+            "%.0f%% 的聚类簇中位轮廓系数（Silhouette）低于 0.1（全局中位数 %.2f）。若非预期细分，可考虑调低 Step 05 resolution 参数。",
+            low_sil_frac * 100, median_sil
+          )
+        )
+      }
+    }, error = function(e) message("bluster quality metrics skipped: ", conditionMessage(e)))
+  }
+
+  if (length(cl_warnings) > 0L) {
+    w_tmp <- file.path(tempdir(), "05_clustering_warnings.json")
+    writeLines(jsonlite::toJSON(cl_warnings, auto_unbox = TRUE, pretty = TRUE), w_tmp)
+    oss_upload(w_tmp, sprintf("projects/%s/results/05_clustering_warnings.json", pid))
+    file.remove(w_tmp)
   }
 
   save_csv(
@@ -195,10 +280,13 @@ tryCatch({
       cluster_algo = cluster_algo
     ),
     stats = list(
-      n_clusters      = nlevels(Idents(seurat)),
-      resolution_used = best_res
+      n_clusters        = nlevels(Idents(seurat)),
+      resolution_used   = best_res,
+      bluster_used      = bluster_used,
+      median_silhouette = if (is.na(median_sil)) NULL else median_sil
     ),
-    started_at = STEP_START
+    started_at = STEP_START,
+    extra_pkgs = c(if (bluster_used) "bluster")
   )
   log_done(STEP, STEP_NAME, sprintf("%d clusters identified (res=%.1f).", nlevels(Idents(seurat)), best_res))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

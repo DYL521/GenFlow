@@ -30,6 +30,37 @@ tryCatch({
   kegg_species <- if (org_species == "human") "hsa" else "mmu"
   reactome_org <- if (org_species == "human") "human" else "mouse"
   has_reactome <- requireNamespace("ReactomePA", quietly = TRUE)
+  has_decoupler <- requireNamespace("decoupleR", quietly = TRUE)
+  decoupler_enable <- isTRUE(params$decoupler_enable %||% TRUE) && has_decoupler
+  decoupler_top_tfs <- as.integer(params$decoupler_top_tfs %||% 20L)
+  progeny_net <- NULL
+  collectri_net <- NULL
+  decoupler_used <- FALSE
+  progeny_computed <- 0L
+  tf_computed <- 0L
+  if (decoupler_enable) {
+    ref_cache_root <- Sys.getenv("GENFLOW_REF_CACHE", unset = "/opt/genflow/ref_cache")
+    prog_rds <- file.path(ref_cache_root, "decoupler", sprintf("progeny_%s.rds", org_species))
+    coll_rds <- file.path(ref_cache_root, "decoupler", sprintf("collectri_%s.rds", org_species))
+    progeny_net <- tryCatch(
+      if (file.exists(prog_rds)) readRDS(prog_rds) else decoupleR::get_progeny(organism = org_species, top = 500),
+      error = function(e) {
+        message("PROGENy net unavailable: ", conditionMessage(e))
+        NULL
+      }
+    )
+    collectri_net <- tryCatch(
+      if (file.exists(coll_rds)) {
+        readRDS(coll_rds)
+      } else {
+        decoupleR::get_collectri(organism = org_species, split_complexes = FALSE)
+      },
+      error = function(e) {
+        message("CollecTRI net unavailable: ", conditionMessage(e))
+        NULL
+      }
+    )
+  }
   gsea_rank_metric <- params$gsea_rank_metric %||% "log2fc"
   pcut  <- params$pvalue_cutoff %||% 0.05
   qcut  <- params$qvalue_cutoff %||% 0.2
@@ -394,6 +425,89 @@ tryCatch({
         }
       }, error = function(e) message("GSEA skipped: ", conditionMessage(e)))
     }
+
+    # ── decoupleR: PROGENy pathway activity & CollecTRI TF activity ──────────
+    if (decoupler_enable && (!is.null(progeny_net) || !is.null(collectri_net)) && nrow(deg_all) >= 20L) {
+      tryCatch({
+        p_safe <- pmax(deg_all$p_val %||% deg_all$p_val_adj, 1e-300)
+        stat_vec <- sign(deg_all$avg_log2FC) * (-log10(p_safe))
+        names(stat_vec) <- rownames(deg_all)
+        stat_vec <- stat_vec[is.finite(stat_vec) & !is.na(names(stat_vec)) & nzchar(names(stat_vec))]
+        stat_vec <- stat_vec[!duplicated(names(stat_vec))]
+        if (length(stat_vec) >= 20L) {
+          stat_mat <- matrix(stat_vec, ncol = 1L, dimnames = list(names(stat_vec), "stat"))
+
+          if (!is.null(progeny_net)) {
+            prog_res <- decoupleR::run_mlm(
+              mat = stat_mat, net = progeny_net,
+              .source = "source", .target = "target", .mor = "weight", minsize = 5
+            )
+            if (!is.null(prog_res) && nrow(prog_res) > 0L) {
+              prog_df <- as.data.frame(prog_res)
+              prog_df <- prog_df[order(prog_df$score, decreasing = TRUE), , drop = FALSE]
+              save_csv(prog_df, pid, sprintf("08_progeny_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
+              if (legacy) save_csv(prog_df, pid, sprintf("08_progeny_%s.csv", safe_ct))
+              decoupler_used <<- TRUE
+              progeny_computed <<- progeny_computed + 1L
+
+              prog_df$source_f <- factor(prog_df$source, levels = rev(prog_df$source))
+              prog_df$dir <- ifelse(prog_df$score >= 0, "Activated", "Repressed")
+              p_prog <- ggplot(prog_df, aes(x = source_f, y = score, fill = dir)) +
+                geom_col(width = 0.72) +
+                geom_hline(yintercept = 0, color = "grey40") +
+                coord_flip() +
+                scale_fill_manual(values = c(Activated = "#d62728", Repressed = "#1f77b4"), name = NULL) +
+                labs(
+                  x = "PROGENy Pathway",
+                  y = "Activity score (MLM)",
+                  title = sprintf("%s: PROGENy Pathway Activity (%s vs %s)", cell_type_label, group2, group1)
+                ) +
+                theme_bw()
+              save_plot(p_prog, pid, sprintf("08_progeny_%s_%s_vs_%s", safe_ct, safe_g2, safe_g1),
+                        width = 8, height = 6)
+              if (legacy) save_plot(p_prog, pid, sprintf("08_progeny_%s", safe_ct), width = 8, height = 6)
+            }
+          }
+
+          if (!is.null(collectri_net)) {
+            tf_res <- decoupleR::run_ulm(
+              mat = stat_mat, net = collectri_net,
+              .source = "source", .target = "target", .mor = "mor", minsize = 5
+            )
+            if (!is.null(tf_res) && nrow(tf_res) > 0L) {
+              tf_df <- as.data.frame(tf_res)
+              tf_df <- tf_df[order(abs(tf_df$score), decreasing = TRUE), , drop = FALSE]
+              save_csv(tf_df, pid, sprintf("08_tf_activity_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
+              if (legacy) save_csv(tf_df, pid, sprintf("08_tf_activity_%s.csv", safe_ct))
+              decoupler_used <<- TRUE
+              tf_computed <<- tf_computed + 1L
+
+              tf_sig <- tf_df[tf_df$p_value < 0.05, , drop = FALSE]
+              if (nrow(tf_sig) == 0L) tf_sig <- tf_df
+              tf_top <- head(tf_sig, decoupler_top_tfs)
+              tf_top <- tf_top[order(tf_top$score, decreasing = TRUE), , drop = FALSE]
+              tf_top$source_f <- factor(tf_top$source, levels = rev(tf_top$source))
+              tf_top$dir <- ifelse(tf_top$score >= 0, "Activated", "Repressed")
+              p_tf <- ggplot(tf_top, aes(x = source_f, y = score, fill = dir)) +
+                geom_col(width = 0.72) +
+                geom_hline(yintercept = 0, color = "grey40") +
+                coord_flip() +
+                scale_fill_manual(values = c(Activated = "#d62728", Repressed = "#1f77b4"), name = NULL) +
+                labs(
+                  x = "Transcription Factor (CollecTRI)",
+                  y = "Activity score (ULM)",
+                  title = sprintf("%s: Top TF Activity (%s vs %s)", cell_type_label, group2, group1)
+                ) +
+                theme_bw()
+              tf_h <- max(6, nrow(tf_top) * 0.28 + 2.2)
+              save_plot(p_tf, pid, sprintf("08_tf_activity_%s_%s_vs_%s", safe_ct, safe_g2, safe_g1),
+                        width = 8, height = tf_h)
+              if (legacy) save_plot(p_tf, pid, sprintf("08_tf_activity_%s", safe_ct), width = 8, height = tf_h)
+            }
+          }
+        }
+      }, error = function(e) message("decoupleR skipped: ", conditionMessage(e)))
+    }
   }
 
   # Target cell types come from the project's tissue preset (params$deg_cell_types,
@@ -455,14 +569,19 @@ tryCatch({
       top_terms        = top_n,
       gsea_enable         = isTRUE(params$gsea_enable %||% TRUE),
       gsea_rank_metric    = gsea_rank_metric,
-      filter_housekeeping = filter_housekeeping
+      filter_housekeeping = filter_housekeeping,
+      decoupler_enable    = decoupler_enable,
+      decoupler_top_tfs   = decoupler_top_tfs
     ),
     stats = list(
       cell_types_analysed = as.list(deg_cell_types),
-      wilcoxon_fallback_comparisons = as.list(unique(wilcoxon_fallbacks))
+      wilcoxon_fallback_comparisons = as.list(unique(wilcoxon_fallbacks)),
+      decoupler_used      = decoupler_used,
+      progeny_computed    = progeny_computed,
+      tf_computed         = tf_computed
     ),
     started_at = STEP_START,
-    extra_pkgs = c("clusterProfiler", if (has_reactome) "ReactomePA")
+    extra_pkgs = c("clusterProfiler", if (has_reactome) "ReactomePA", if (decoupler_used) "decoupleR")
   )
   log_done(STEP, STEP_NAME, sprintf(
     "DEG & pathway enrichment completed for %d cell type(s): %s.",

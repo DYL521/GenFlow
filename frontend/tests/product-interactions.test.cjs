@@ -469,3 +469,27 @@ test('error diagnosis identifies OOM, too-few-cells, missing-package, and return
   assert.equal(diagnoseStepError('Error in library(MAST): there is no package called MAST')?.code, 'missing_package')
   assert.equal(diagnoseStepError('completely custom unknown error'), null)
 })
+
+test('v1.1 Materials & Methods and BibTeX include SingleR and decoupleR only when audited enabled', () => {
+  const load = loader()
+  const { generateMaterialsMethods, generateBibtexCitations } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const withV11 = {
+    cell_types: 8,
+    cellchat_skipped: false,
+    step_params: [
+      { step: 6, params: { singler_enable: true, singler_ref: 'hpca' } },
+      { step: 8, params: { pvalue_cutoff: 0.05, decoupler_enable: true } },
+    ],
+  }
+  const en = generateMaterialsMethods(withV11, 'en')
+  assert.ok(en.includes('SingleR (hpca)'))
+  assert.ok(en.includes('decoupleR'))
+  const bib = generateBibtexCitations(withV11)
+  assert.ok(bib.includes('@article{aran2019singler'))
+  assert.ok(bib.includes('@article{badiaimompel2022decoupler'))
+
+  const withoutV11 = { cell_types: 8, cellchat_skipped: true, step_params: [] }
+  const bibOff = generateBibtexCitations(withoutV11)
+  assert.ok(!bibOff.includes('aran2019singler'))
+  assert.ok(!bibOff.includes('badiaimompel2022decoupler'))
+})

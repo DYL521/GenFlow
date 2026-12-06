@@ -46,7 +46,9 @@
       "min_logfc": 0.25,
       "top_markers_per_cluster": 10,
       "confidence_min": 0.3,
-      "proportion_test": true
+      "proportion_test": true,
+      "singler_enable": true,
+      "singler_ref": "auto"
     },
     "7": {
       "min_cells": 10,
@@ -68,7 +70,9 @@
       "top_terms": 20,
       "gsea_enable": true,
       "gsea_rank_metric": "log2fc",
-      "filter_housekeeping": true
+      "filter_housekeeping": true,
+      "decoupler_enable": true,
+      "decoupler_top_tfs": 20
     },
     "9": {
       "subtype_resolution": 0.4,

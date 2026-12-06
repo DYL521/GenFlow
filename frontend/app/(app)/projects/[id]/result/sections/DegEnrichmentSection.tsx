@@ -18,6 +18,10 @@ export interface DegEnrichmentAssets {
   reactomeTables?: string[]
   gseaFigures: string[]
   gseaTables: string[]
+  progenyFigures?: string[]
+  progenyTables?: string[]
+  tfFigures?: string[]
+  tfTables?: string[]
 }
 
 export function extractComparisonKey(filename: string): string | null {
@@ -43,6 +47,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
     volcanoFigures, degTables, goFigures, goTables,
     keggFigures, keggTables, reactomeFigures = [], reactomeTables = [],
     gseaFigures, gseaTables,
+    progenyFigures = [], progenyTables = [],
+    tfFigures = [], tfTables = [],
   } = assets
   const [selectedComp, setSelectedComp] = useState<string>('all')
 
@@ -52,13 +58,14 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
       ...volcanoFigures, ...degTables, ...goFigures, ...goTables,
       ...keggFigures, ...keggTables, ...reactomeFigures, ...reactomeTables,
       ...gseaFigures, ...gseaTables,
+      ...progenyFigures, ...progenyTables, ...tfFigures, ...tfTables,
     ]
     for (const f of all) {
       const key = extractComparisonKey(f)
       if (key) seen.add(key)
     }
     return Array.from(seen)
-  }, [volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables])
+  }, [volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables, progenyFigures, progenyTables, tfFigures, tfTables])
 
   const activeComp = selectedComp === 'all' || comparisons.includes(selectedComp) ? selectedComp : 'all'
   const matchComp = (name: string) => activeComp === 'all' || extractComparisonKey(name) === activeComp
@@ -73,6 +80,10 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
   const fReactTab = reactomeTables.filter(matchComp)
   const fGseaFig = gseaFigures.filter(matchComp)
   const fGseaTab = gseaTables.filter(matchComp)
+  const fProgFig = progenyFigures.filter(matchComp)
+  const fProgTab = progenyTables.filter(matchComp)
+  const fTfFig = tfFigures.filter(matchComp)
+  const fTfTab = tfTables.filter(matchComp)
 
   return (
       <section id="step8" className={styles.section}>
@@ -280,6 +291,39 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
                   filename={name}
                   title={captionForTable(name, lang)}
                   description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
+                  limit={config.tablePageSize}
+                />
+              ))}
+            </div>
+          </SubSection>
+        )}
+
+        {(fProgFig.length > 0 || fTfFig.length > 0 || fProgTab.length > 0 || fTfTab.length > 0) && (
+          <SubSection stepId="step8" subId="decoupler" labelKey="res.sub.decoupler">
+            <div className={styles.prose}>
+              <p>{lang === 'zh'
+                ? '使用 decoupleR 基于完整差异统计量推断 PROGENy 核心信号通路活性（MLM）与 CollecTRI 上游转录因子活性（ULM），正值表示激活、负值表示抑制。'
+                : 'PROGENy signaling pathway activities (MLM) and CollecTRI upstream transcription factor activities (ULM) inferred via decoupleR from full DEG statistics; positive scores indicate activation and negative scores indicate repression.'}</p>
+            </div>
+            <div className={styles.figureGrid2}>
+              {[...fProgFig, ...fTfFig].map((name) => (
+                <ReportFigure
+                  key={name}
+                  src={fig(name)}
+                  alt={captionForFigure(name, lang)}
+                  caption={captionForFigure(name, lang)}
+                  height={360}
+                />
+              ))}
+            </div>
+            <div className={styles.tableGrid}>
+              {[...fProgTab, ...fTfTab].map((name) => (
+                <DataTable
+                  key={name}
+                  projectId={id}
+                  filename={name}
+                  title={captionForTable(name, lang)}
+                  description={lang === 'zh' ? 'decoupleR 活性推断结果表（含 score 与 p_value）。' : 'decoupleR activity inference table with activity score and p_value.'}
                   limit={config.tablePageSize}
                 />
               ))}

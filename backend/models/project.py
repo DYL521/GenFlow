@@ -217,7 +217,8 @@ STEP_DEFAULT_PARAMS: dict = {
     4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "orig.ident", "theta": 2, "max_iter": 20},
     5:  {"n_pcs": 30, "resolution": 0.6, "n_neighbors": 30, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
-        "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
+        "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True,
+        "singler_enable": True, "singler_ref": "auto"},
     # database (step 7) / organism (step 8) are injected per-run from the
     # project-level organism on step 1 — not stored here, to avoid showing a
     # stale species in the report.
@@ -227,7 +228,8 @@ STEP_DEFAULT_PARAMS: dict = {
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
-        "gsea_rank_metric": "log2fc", "filter_housekeeping": True},
+        "gsea_rank_metric": "log2fc", "filter_housekeeping": True,
+        "decoupler_enable": True, "decoupler_top_tfs": 20},
     9:  {"subtype_resolution": 0.4, "enabled": True},
     10: {"subtype_resolution": 0.4, "enabled": True},
     11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
@@ -288,13 +290,15 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "n_pcs",        "label": "PCA 主成分数", "label_en": "PCA dimensions",       "type": "int",    "desc": "建议 20-50",                               "desc_en": "Number of PCs for neighbor graph and UMAP (recommended 20–50)"},
         {"key": "resolution",   "label": "聚类分辨率",   "label_en": "Clustering resolution", "type": "float",  "desc": "越大聚类数越多 (0.1-2.0)",                 "desc_en": "Higher values produce more clusters (0.1–2.0)"},
         {"key": "n_neighbors",  "label": "近邻数",       "label_en": "k-nearest neighbors",  "type": "int",    "desc": "UMAP 近邻数 (10-30)",                      "desc_en": "Neighborhood size for kNN graph and UMAP (10–30)"},
-        {"key": "cluster_algo", "label": "聚类算法",     "label_en": "Clustering algorithm", "type": "select", "options": ["Louvain", "Leiden"], "desc": "Leiden 更稳定，需 leidenalg；缺失时回退 Louvain", "desc_en": "Leiden is more stable; falls back to Louvain if unavailable"},
+        {"key": "cluster_algo", "label": "聚类算法",     "label_en": "Clustering algorithm", "type": "select", "options": ["Louvain", "Leiden"], "desc": "Leiden 更稳定（支持原生 igraph 与 leidenalg）", "desc_en": "Leiden is more stable (supports native igraph and leidenalg)"},
     ],
     6: [
         {"key": "marker_source", "label": "标记基因库",     "label_en": "Marker library",     "type": "select", "options": ["builtin", "custom"], "desc": "builtin 使用所选组织预设的内置 Marker 库", "desc_en": "builtin uses the selected tissue preset marker library"},
         {"key": "min_pct",       "label": "最低表达比例",   "label_en": "Min expression pct", "type": "float",  "desc": "marker 基因最低表达细胞比例", "desc_en": "Minimum fraction of cells expressing a marker gene"},
         {"key": "min_logfc",     "label": "Marker log2FC 阈值", "label_en": "Marker log2FC cutoff", "type": "float", "desc": "FindAllMarkers logfc.threshold", "desc_en": "Minimum log2 fold-change threshold for FindAllMarkers"},
         {"key": "top_markers_per_cluster", "label": "每簇 top N marker", "label_en": "Top N markers per cluster", "type": "int", "desc": "dotplot 每簇展示的 marker 数", "desc_en": "Number of top markers displayed per cluster in DotPlot"},
+        {"key": "singler_enable", "label": "启用 SingleR 参考图谱交叉验证", "label_en": "Enable SingleR reference cross-check", "type": "bool", "desc": "使用 celldex 参考图谱与 Marker 打分并行验证", "desc_en": "Cross-check marker-based labels against celldex reference atlases"},
+        {"key": "singler_ref", "label": "SingleR 参考图谱", "label_en": "SingleR reference atlas", "type": "select", "options": ["auto", "hpca", "blueprint_encode", "mouse_rnaseq", "immgen"], "desc": "auto 按物种自动选择默认参考图谱", "desc_en": "auto selects the default reference atlas for the project organism"},
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "label_en": "CellChat database", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库", "desc_en": "Species-matched ligand-receptor database"},
@@ -312,6 +316,8 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "p_adj_method",   "label": "多重检验校正", "label_en": "Multiple-testing adjustment", "type": "select", "options": ["BH", "bonferroni", "holm", "BY", "none"], "desc": "富集 p 值校正方法", "desc_en": "P-value adjustment method for enrichment"},
         {"key": "top_terms",      "label": "展示 top N 富集项", "label_en": "Top N enriched terms", "type": "int", "desc": "dotplot 展示的富集条目数", "desc_en": "Number of top terms displayed in enrichment plots"},
         {"key": "gsea_rank_metric", "label": "GSEA 基因排序指标", "label_en": "GSEA ranking metric", "type": "select", "options": ["log2fc", "signed_stat"], "desc": "log2fc 为默认效应量排序；signed_stat 结合显著性 (-log10 p) 抑制低表达噪音", "desc_en": "log2fc ranks by effect size; signed_stat weights by significance (-log10 p)"},
+        {"key": "decoupler_enable", "label": "启用 decoupleR 通路与 TF 活性推断", "label_en": "Enable decoupleR pathway & TF activity", "type": "bool", "desc": "基于 pseudobulk 统计量推断 PROGENy 信号通路与 CollecTRI 转录因子活性", "desc_en": "Infer PROGENy pathway and CollecTRI transcription factor activities from DEG statistics"},
+        {"key": "decoupler_top_tfs", "label": "展示 top N 转录因子", "label_en": "Top N active/repressed TFs", "type": "int", "desc": "CollecTRI 转录因子活性图展示数量", "desc_en": "Number of top activated/repressed transcription factors plotted"},
     ],
     9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "EC 亚群聚类分辨率", "desc_en": "Clustering resolution for EC subtyping"},
         {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过 EC 亚群分析", "desc_en": "Disable to skip EC subtype analysis"}],

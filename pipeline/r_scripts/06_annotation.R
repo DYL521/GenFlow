@@ -149,6 +149,103 @@ tryCatch({
 
   seurat$cell_type <- unname(cell_type_map[as.character(Idents(seurat))])
 
+  # ── SingleR + celldex reference cross-check (cluster-level, fast & low-RAM) ──
+  singler_used <- FALSE
+  singler_ref_used <- NULL
+  singler_labels <- setNames(rep(NA_character_, length(cluster_ids)), cluster_ids)
+  singler_scores <- setNames(rep(NA_real_, length(cluster_ids)), cluster_ids)
+  consensus_map  <- setNames(rep("unmapped", length(cluster_ids)), cluster_ids)
+
+  normalize_lineage <- function(lbl) {
+    s <- tolower(trimws(as.character(lbl %||% "")))
+    if (!nzchar(s) || s %in% c("unknown", "na", "unassigned")) return("unknown")
+    if (grepl("endothel|lsec|\\bec\\b", s)) return("endothelial")
+    if (grepl("macrophage|monocyte|kupffer|myeloid", s)) return("macrophage_myeloid")
+    if (grepl("dendritic|\\bdc\\b|pdc", s)) return("dendritic")
+    if (grepl("t_cell|t cell|t_cells|cd4|cd8", s)) return("t_cell")
+    if (grepl("nk_cell|nk cell|natural killer", s)) return("nk_cell")
+    if (grepl("plasma", s)) return("plasma")
+    if (grepl("b_cell|b cell|b_cells", s)) return("b_cell")
+    if (grepl("hepatocyt", s)) return("hepatocyte")
+    if (grepl("cholangiocyt|epitheli", s)) return("epithelial")
+    if (grepl("fibroblast|stellate|smooth_muscle|smooth muscle|pericyte|mesenchym|chondrocyt", s)) return("stromal")
+    if (grepl("neutrophil|granulocyt", s)) return("neutrophil")
+    if (grepl("platelet|megakaryocyt|erythro", s)) return("platelet_erythroid")
+    s
+  }
+
+  singler_enable <- isTRUE(params$singler_enable %||% TRUE)
+  if (singler_enable && requireNamespace("SingleR", quietly = TRUE)) {
+    tryCatch({
+      log_step(STEP, STEP_NAME, 66, "Cross-checking clusters with SingleR reference atlas...")
+      org_use <- tolower(as.character(params$organism %||% "human"))
+      req_ref <- tolower(as.character(params$singler_ref %||% "auto"))
+      if (req_ref == "auto" || !nzchar(req_ref)) {
+        req_ref <- if (org_use == "mouse") "mouse_rnaseq" else "hpca"
+      }
+      ref_cache_root <- Sys.getenv("GENFLOW_REF_CACHE", unset = "/opt/genflow/ref_cache")
+      ref_rds <- file.path(ref_cache_root, "celldex", paste0(req_ref, ".rds"))
+      ref_se <- NULL
+      if (file.exists(ref_rds)) {
+        ref_se <- readRDS(ref_rds)
+      } else if (requireNamespace("celldex", quietly = TRUE)) {
+        ref_se <- switch(req_ref,
+          hpca             = celldex::HumanPrimaryCellAtlasData(),
+          blueprint_encode = celldex::BlueprintEncodeData(),
+          mouse_rnaseq     = celldex::MouseRNAseqData(),
+          immgen           = celldex::ImmGenData(),
+          celldex::HumanPrimaryCellAtlasData()
+        )
+      }
+      if (!is.null(ref_se)) {
+        expr_mat <- GetAssayData(score_obj, assay = DefaultAssay(score_obj), layer = "data")
+        cl_vec   <- as.character(Idents(score_obj))
+        cl_means <- vapply(cluster_ids, function(cl) {
+          idx <- which(cl_vec == cl)
+          if (length(idx) == 0L) return(numeric(nrow(expr_mat)))
+          if (length(idx) == 1L) as.numeric(expr_mat[, idx]) else Matrix::rowMeans(expr_mat[, idx, drop = FALSE])
+        }, numeric(nrow(expr_mat)))
+        rownames(cl_means) <- rownames(expr_mat)
+        colnames(cl_means) <- cluster_ids
+
+        sr_res <- SingleR::SingleR(test = cl_means, ref = ref_se, labels = ref_se$label.main)
+        singler_used <- TRUE
+        singler_ref_used <- req_ref
+        sr_rows <- list()
+        for (i in seq_along(cluster_ids)) {
+          cl <- cluster_ids[i]
+          lbl <- as.character(sr_res$labels[i])
+          sc  <- suppressWarnings(as.numeric(sr_res$scores[i, lbl]))
+          if (!is.finite(sc)) sc <- NA_real_
+          singler_labels[cl] <- lbl
+          singler_scores[cl] <- round(sc, 4)
+
+          mk_norm <- normalize_lineage(cell_type_map[cl])
+          sr_norm <- normalize_lineage(lbl)
+          cons <- if (mk_norm == "unknown" || sr_norm == "unknown") {
+            "unmapped"
+          } else if (mk_norm == sr_norm ||
+                     (mk_norm %in% c("t_cell", "nk_cell") && sr_norm %in% c("t_cell", "nk_cell")) ||
+                     (mk_norm %in% c("b_cell", "plasma") && sr_norm %in% c("b_cell", "plasma"))) {
+            "agree"
+          } else {
+            "conflict"
+          }
+          consensus_map[cl] <- cons
+          sr_rows[[i]] <- data.frame(
+            cluster          = cl,
+            marker_label     = unname(cell_type_map[cl]),
+            singler_label    = lbl,
+            singler_score    = round(sc, 4),
+            consensus_status = cons,
+            stringsAsFactors = FALSE
+          )
+        }
+        save_csv(do.call(rbind, sr_rows), pid, "06_singler_scores.csv")
+      }
+    }, error = function(e) message("SingleR reference cross-check skipped: ", conditionMessage(e)))
+  }
+
   # Render all cell_type-dependent figures + tables (shared with 06b so a
   # post-override re-render stays consistent with the final labels).
   render_annotation_outputs(seurat, all_markers, pid, params,
@@ -175,15 +272,20 @@ tryCatch({
       head(5) %>%
       pull(gene)
     conf <- unname(cluster_confidence[cl])
+    sr_lbl <- unname(singler_labels[cl])
+    sr_sc  <- unname(singler_scores[cl])
     list(
-      id              = paste0("c", cl),
-      cluster_id      = as.character(cl),
-      cell_count      = length(cells_in_cl),
-      suggested_type  = unname(cell_type_map[cl]),
-      confidence      = round(conf, 3),
-      confidence_band = conf_band(conf),
-      top_markers     = as.character(top5),
-      status          = "unreviewed"
+      id               = paste0("c", cl),
+      cluster_id       = as.character(cl),
+      cell_count       = length(cells_in_cl),
+      suggested_type   = unname(cell_type_map[cl]),
+      confidence       = round(conf, 3),
+      confidence_band  = conf_band(conf),
+      top_markers      = as.character(top5),
+      status           = "unreviewed",
+      singler_label    = if (is.na(sr_lbl)) NULL else sr_lbl,
+      singler_score    = if (is.na(sr_sc)) NULL else sr_sc,
+      consensus_status = if (singler_used) unname(consensus_map[cl]) else NULL
     )
   })
   cs_tmp <- file.path(tempdir(), "06_cluster_summary.json")
@@ -281,13 +383,23 @@ tryCatch({
       min_pct                 = marker_min_pct,
       min_logfc               = marker_min_lfc,
       top_markers_per_cluster = top_n_markers,
-      confidence_min          = confidence_min
+      confidence_min          = confidence_min,
+      singler_enable          = singler_enable,
+      singler_ref             = singler_ref_used %||% (params$singler_ref %||% "auto")
     ),
     stats = list(
-      n_cell_types = length(unique(seurat$cell_type)),
-      top_types    = names(head(sort(ct_counts, decreasing = TRUE), 5))
+      n_cell_types      = length(unique(seurat$cell_type)),
+      top_types         = names(head(sort(ct_counts, decreasing = TRUE), 5)),
+      singler_used      = singler_used,
+      singler_ref       = singler_ref_used,
+      singler_agree_pct = if (singler_used && any(consensus_map %in% c("agree", "conflict"))) {
+        round(100 * mean(consensus_map[consensus_map %in% c("agree", "conflict")] == "agree"), 1)
+      } else {
+        NULL
+      }
     ),
-    started_at = STEP_START
+    started_at = STEP_START,
+    extra_pkgs = c(if (singler_used) c("SingleR", "celldex"))
   )
   log_done(STEP, STEP_NAME, sprintf("%d cell types annotated: %s.",
            length(ct_counts), paste(names(ct_counts), collapse=", ")))

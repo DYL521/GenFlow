@@ -260,7 +260,11 @@ export default function ResultPage() {
   const reactomeTables = pickTables(/^08_reactome_[^.]+\.csv$/)
   const gseaFigures = pickFigures(/^08_gsea_go_[^.]+\.png$/)
   const gseaTables = pickTables(/^08_gsea_go_[^.]+\.csv$/)
-  const enrichmentTables = [...goTables, ...keggTables, ...reactomeTables, ...gseaTables]
+  const progenyFigures = pickFigures(/^08_progeny_[^.]+\.png$/)
+  const progenyTables = pickTables(/^08_progeny_[^.]+\.csv$/)
+  const tfFigures = pickFigures(/^08_tf_activity_[^.]+\.png$/)
+  const tfTables = pickTables(/^08_tf_activity_[^.]+\.csv$/)
+  const enrichmentTables = [...goTables, ...keggTables, ...reactomeTables, ...gseaTables, ...progenyTables, ...tfTables]
   const primaryCellchatComparison = project?.grouping?.disease_group && project?.grouping?.control_group
     ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`
     : comparisonLabel
@@ -273,8 +277,8 @@ export default function ResultPage() {
   }
   const renderedTables = new Set([
     '02_qc_summary.csv', '02_doublet_rate.csv', '03_variable_features.csv',
-    '04_pca_variance.csv', '04_batch_metrics.csv', '05_cluster_composition.csv',
-    '05_cell_cluster_assignment.csv', '06_cell_annotation.csv',
+    '04_pca_variance.csv', '04_batch_metrics.csv', '05_cluster_composition.csv', '05_cluster_quality.csv',
+    '05_cell_cluster_assignment.csv', '06_cell_annotation.csv', '06_singler_scores.csv',
     '06_celltype_proportion.csv',
     '06_proportion_test.csv',
     ...degTables,
@@ -672,6 +676,12 @@ export default function ResultPage() {
             </div>
             <div id="step5-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="05_cluster_composition.csv" title={lang === 'zh' ? '各聚类细胞组成' : 'Cluster composition'} description={lang === 'zh' ? '每个聚类的细胞总数，及按样本 / 分组的细胞数分布。' : 'Cell count per cluster, broken down by sample and group.'} limit={config.tablePageSize} />
+              {tableNames.includes('05_cluster_quality.csv') && (
+                <DataTable projectId={id} filename="05_cluster_quality.csv" title={lang === 'zh' ? '聚类分离度与纯度质量表 (bluster)' : 'Cluster silhouette & purity (bluster)'} description={lang === 'zh' ? '每簇中位近似轮廓系数与邻域纯度，用于评估聚类分辨率是否合理。' : 'Per-cluster median approximate silhouette width and neighbor purity for evaluating clustering resolution.'} limit={config.tablePageSize} />
+              )}
+              {figureNames.includes('05_cluster_silhouette.png') && (
+                <ReportFigure src={fig('05_cluster_silhouette.png')} alt="Cluster silhouette quality" caption={lang === 'zh' ? '各聚类簇中位近似轮廓系数（bluster）；虚线为 0.1 参考线。' : 'Per-cluster median approximate silhouette width (bluster); dashed line marks 0.1 reference.'} height={320} />
+              )}
               <DataTable projectId={id} filename="05_cell_cluster_assignment.csv" title={lang === 'zh' ? '细胞-聚类归属表' : 'Cell → cluster assignment'} description={lang === 'zh' ? '每个细胞属于哪个聚类（可搜索 barcode / 样本 / 聚类编号）。' : 'Which cluster each cell belongs to (search by barcode / sample / cluster).'} limit={config.tablePageSize} />
             </div>
           </section>
@@ -709,6 +719,9 @@ export default function ResultPage() {
               {tableNames.includes('06_proportion_pairwise.csv') && (
                 <DataTable projectId={id} filename="06_proportion_pairwise.csv" title={lang === 'zh' ? '多组两两细胞比例检验' : 'Pairwise cell proportion post-hoc test'} description={lang === 'zh' ? '3 组及以上队列的组间两两 Wilcoxon 检验与 BH FDR。' : 'Pairwise Wilcoxon tests with BH FDR for 3+ group cohorts.'} limit={config.tablePageSize} />
               )}
+              {tableNames.includes('06_singler_scores.csv') && (
+                <DataTable projectId={id} filename="06_singler_scores.csv" title={lang === 'zh' ? 'SingleR 参考图谱交叉验证表' : 'SingleR reference cross-check'} description={lang === 'zh' ? 'Marker 自动注释与 SingleR 参考图谱预测结果及一致性状态。' : 'Marker-based labels compared against SingleR reference atlas predictions and consensus status.'} limit={config.tablePageSize} />
+              )}
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
             <GeneExplorer
@@ -743,7 +756,7 @@ export default function ResultPage() {
             enrichmentConfig={enrichmentConfig}
             fig={fig}
             realSummary={realSummary}
-            assets={{ volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables }}
+            assets={{ volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables, progenyFigures, progenyTables, tfFigures, tfTables }}
           />
         )}
 

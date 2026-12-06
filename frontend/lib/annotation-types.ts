@@ -7,4 +7,7 @@ export interface Cluster {
   topMarkers: string[]
   status: 'unreviewed' | 'confirmed' | 'merged' | 'skipped'
   mergedInto?: string
+  singlerLabel?: string
+  singlerScore?: number
+  consensusStatus?: 'agree' | 'conflict' | 'unmapped'
 }

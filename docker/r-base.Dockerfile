@@ -87,7 +87,8 @@ RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
     'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
-    'celda','scDblFinder','edgeR','limma','speckle' \
+    'celda','scDblFinder','edgeR','limma','speckle', \
+    'bluster','SingleR','celldex','decoupleR','OmnipathR' \
   ), ask=FALSE, update=FALSE)"
 
 # celda        — decontX ambient-RNA decontamination (works on filtered matrices;
@@ -147,3 +148,32 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # `library(org.Hs.eg.db)` in step 8.
 RUN R -e "BiocManager::install(c('org.Hs.eg.db','org.Mm.eg.db'), ask=FALSE, update=FALSE)" && \
     R -e "stopifnot(requireNamespace('org.Hs.eg.db', quietly=TRUE), requireNamespace('org.Mm.eg.db', quietly=TRUE))"
+
+# ── Layer 10: Offline reference caches for SingleR (celldex) & decoupleR ──────
+# Prefetch lightweight reference atlases and regulatory networks into
+# /opt/genflow/ref_cache so air-gapped or restricted workers run Steps 06/08
+# without runtime network access. Soft-fails individually so transient mirror
+# issues never break the image build.
+ARG PREFETCH_REF_CACHE="1"
+ENV GENFLOW_REF_CACHE="/opt/genflow/ref_cache"
+RUN mkdir -p /opt/genflow/ref_cache/celldex /opt/genflow/ref_cache/decoupler && \
+    if [ "${PREFETCH_REF_CACHE}" = "1" ]; then \
+      R -e "options(timeout=300); \
+        cd_dir <- '/opt/genflow/ref_cache/celldex'; \
+        dc_dir <- '/opt/genflow/ref_cache/decoupler'; \
+        save_safe <- function(expr, path, label) { \
+          tryCatch({ obj <- eval(expr); saveRDS(obj, path); message('Cached: ', label) }, \
+                   error=function(e) message('Skip cache ', label, ': ', conditionMessage(e))) \
+        }; \
+        if (requireNamespace('celldex', quietly=TRUE)) { \
+          save_safe(quote(celldex::HumanPrimaryCellAtlasData()), file.path(cd_dir, 'hpca.rds'), 'celldex:hpca'); \
+          save_safe(quote(celldex::BlueprintEncodeData()), file.path(cd_dir, 'blueprint_encode.rds'), 'celldex:blueprint_encode'); \
+          save_safe(quote(celldex::MouseRNAseqData()), file.path(cd_dir, 'mouse_rnaseq.rds'), 'celldex:mouse_rnaseq'); \
+        }; \
+        if (requireNamespace('decoupleR', quietly=TRUE)) { \
+          save_safe(quote(decoupleR::get_progeny(organism='human', top=500)), file.path(dc_dir, 'progeny_human.rds'), 'decoupleR:progeny_human'); \
+          save_safe(quote(decoupleR::get_progeny(organism='mouse', top=500)), file.path(dc_dir, 'progeny_mouse.rds'), 'decoupleR:progeny_mouse'); \
+          save_safe(quote(decoupleR::get_collectri(organism='human', split_complexes=FALSE)), file.path(dc_dir, 'collectri_human.rds'), 'decoupleR:collectri_human'); \
+          save_safe(quote(decoupleR::get_collectri(organism='mouse', split_complexes=FALSE)), file.path(dc_dir, 'collectri_mouse.rds'), 'decoupleR:collectri_mouse'); \
+        }"; \
+    fi

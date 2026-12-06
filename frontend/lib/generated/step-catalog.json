@@ -110,12 +110,21 @@
         "min_logfc": 0.25,
         "top_markers_per_cluster": 10,
         "confidence_min": 0.3,
-        "proportion_test": true
+        "proportion_test": true,
+        "singler_enable": true,
+        "singler_ref": "auto"
       },
       "options": {
         "marker_source": [
           "builtin",
           "custom"
+        ],
+        "singler_ref": [
+          "auto",
+          "hpca",
+          "blueprint_encode",
+          "mouse_rnaseq",
+          "immgen"
         ]
       },
       "backend_only": {
@@ -166,7 +175,9 @@
         "top_terms": 20,
         "gsea_enable": true,
         "gsea_rank_metric": "log2fc",
-        "filter_housekeeping": true
+        "filter_housekeeping": true,
+        "decoupler_enable": true,
+        "decoupler_top_tfs": 20
       },
       "options": {
         "organism": [
