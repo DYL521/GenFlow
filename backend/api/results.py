@@ -491,6 +491,7 @@ async def get_project_summary(
     for step_num, fname in (
         (1, "01_parse_warnings.json"),
         (2, "02_qc_warnings.json"),
+        (5, "05_clustering_warnings.json"),
         (6, "06_annotation_warnings.json"),
         (8, "08_deg_warnings.json"),
     ):

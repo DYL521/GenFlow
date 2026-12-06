@@ -36,23 +36,15 @@ tryCatch({
   norm_method  <- params$method %||% params$norm_method %||% "LogNormalize"
   n_hvg        <- params$n_variable_features %||% params$n_hvg %||% 2000
   scale_factor <- params$scale_factor %||% 10000
-  regress_vars <- params$regress_vars %||% "percent.mt"
+  regress_vars <- unlist(params$regress_vars %||% "percent.mt", use.names = FALSE)
+  regress_vars <- as.character(regress_vars[nzchar(as.character(regress_vars))])
+  do_cellcycle <- isTRUE(params$cellcycle_score %||% TRUE)
 
   # Drop any log_umi-like columns that may have been carried over from upstream
   # with stale/invalid values; Seurat will recreate them cleanly during normalization.
   for (col in c("log_umi", "log_umi_orig")) {
     if (col %in% colnames(seurat@meta.data)) {
       seurat[[col]] <- NULL
-    }
-  }
-
-  # Defensive: regression variables must not contain NA/NaN/Inf.
-  for (v in regress_vars) {
-    if (v %in% colnames(seurat@meta.data)) {
-      vals <- seurat[[v]][, 1]
-      if (any(is.na(vals) | is.nan(vals) | is.infinite(vals))) {
-        stop(sprintf("Regression variable '%s' contains NA/NaN/Inf values; please re-run QC.", v))
-      }
     }
   }
 
@@ -66,32 +58,69 @@ tryCatch({
     obj
   }
 
+  seurat <- join_if_assay5(seurat)
+
+  # Cell-cycle scoring runs BEFORE ScaleData / SCTransform so that S.Score,
+  # G2M.Score, and CC.Difference are available if requested in regress_vars.
+  if (do_cellcycle) {
+    log_step(STEP, STEP_NAME, 22, "Scoring cell cycle (pre-scaling)...")
+    seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
+                            scale.factor = scale_factor, verbose = FALSE)
+    org <- params$organism %||% params$species %||% "human"
+    to_title <- function(x) paste0(toupper(substring(x, 1, 1)), tolower(substring(x, 2)))
+    s_genes   <- Seurat::cc.genes.updated.2019$s.genes
+    g2m_genes <- Seurat::cc.genes.updated.2019$g2m.genes
+    if (org == "mouse") {
+      s_genes <- to_title(s_genes)
+      g2m_genes <- to_title(g2m_genes)
+    }
+    tryCatch({
+      seurat <- CellCycleScoring(seurat,
+        s.features   = s_genes,
+        g2m.features = g2m_genes,
+        set.ident    = FALSE)
+      if (all(c("S.Score", "G2M.Score") %in% colnames(seurat@meta.data))) {
+        seurat$CC.Difference <- seurat$S.Score - seurat$G2M.Score
+      }
+    }, error = function(e) message("cell cycle scoring skipped: ", conditionMessage(e)))
+  }
+
+  # Defensive: keep only existing regression variables and validate finite values.
+  valid_regress <- intersect(regress_vars, colnames(seurat@meta.data))
+  for (v in valid_regress) {
+    vals <- seurat[[v]][, 1]
+    if (any(is.na(vals) | is.nan(vals) | is.infinite(vals))) {
+      stop(sprintf("Regression variable '%s' contains NA/NaN/Inf values; please re-run QC.", v))
+    }
+  }
+
+  hvg_method <- "sct"
+  regressed_vars <- character(0)
   if (norm_method == "SCTransform") {
-    log_step(STEP, STEP_NAME, 30, "Running SCTransform...")
-    seurat <- join_if_assay5(seurat)
-    # For large objects the SCT future_lapply closure captures the whole assay;
-    # keep only variable genes to reduce memory/serialization size.
-    seurat <- SCTransform(seurat, vars.to.regress = regress_vars,
+    log_step(STEP, STEP_NAME, 35, "Running SCTransform...")
+    regressed_vars <- valid_regress
+    seurat <- SCTransform(seurat,
+                          vars.to.regress = if (length(valid_regress) > 0) valid_regress else NULL,
                           variable.features.n = n_hvg,
                           return.only.var.genes = TRUE,
                           verbose = FALSE)
   } else {
-    log_step(STEP, STEP_NAME, 30, "Running LogNormalize...")
-    seurat <- join_if_assay5(seurat)
-    seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
-                            scale.factor = scale_factor, verbose = FALSE)
-    # vst on a 200k-cell × full-gene matrix can be slow/OOM; mean.var.plot ignores
-    # `nfeatures`. `dispersion` runs quickly on the normalized data layer while
-    # strictly honoring the user-configured `nfeatures = n_hvg`.
-    seurat <- FindVariableFeatures(seurat, selection.method = "dispersion",
+    log_step(STEP, STEP_NAME, 35, "Running LogNormalize...")
+    if (!do_cellcycle) {
+      seurat <- NormalizeData(seurat, normalization.method = "LogNormalize",
+                              scale.factor = scale_factor, verbose = FALSE)
+    }
+    # Use publication-standard `vst` for cohorts < 80k cells; fall back to
+    # memory-lean `dispersion` on very large cohorts (>= 80k cells).
+    hvg_method <- if (ncol(seurat) < 80000L) "vst" else "dispersion"
+    seurat <- FindVariableFeatures(seurat, selection.method = hvg_method,
                                    nfeatures = n_hvg, verbose = FALSE)
-    # Scaling all ~20k genes for 200k+ cells creates a dense matrix that exceeds
-    # available RAM. Only scale the selected HVGs — PCA downstream uses these
-    # features by default and downstream DE/CellChat reads the data layer.
-    # Regression during scaling balloons memory (it builds a dense residual
-    # matrix), and percent.mt is already handled by QC filtering; skip it to
-    # stay inside the 24 GB worker limit on large cohorts.
+    # Apply vars.to.regress on HVGs when cohort size <= 80k cells; skip on
+    # mega-cohorts to stay safely within the 24 GiB worker memory ceiling.
+    use_regress <- if (ncol(seurat) <= 80000L && length(valid_regress) > 0) valid_regress else NULL
+    regressed_vars <- use_regress %||% character(0)
     seurat <- ScaleData(seurat, features = VariableFeatures(seurat),
+                        vars.to.regress = use_regress,
                         verbose = FALSE)
   }
 
@@ -125,27 +154,6 @@ tryCatch({
     message(sprintf("Warning: variable feature plot skipped: %s", conditionMessage(e)))
   })
 
-  # Cell-cycle scoring — standard QC to flag proliferating populations and, if
-  # needed, regress cell-cycle effects. Adds S.Score/G2M.Score/Phase to metadata
-  # (used by the annotation section's phase UMAP). Needs a normalized data layer.
-  if (isTRUE(params$cellcycle_score %||% TRUE)) {
-    log_step(STEP, STEP_NAME, 88, "Scoring cell cycle...")
-    # Seurat ships human cell-cycle genes (upper-case). For mouse, convert to
-    # title-case orthologs (MCM5 -> Mcm5), which matches most mouse symbols;
-    # unmatched genes are ignored by CellCycleScoring.
-    org <- params$organism %||% params$species %||% "human"
-    to_title <- function(x) paste0(toupper(substring(x, 1, 1)), tolower(substring(x, 2)))
-    s_genes   <- Seurat::cc.genes.updated.2019$s.genes
-    g2m_genes <- Seurat::cc.genes.updated.2019$g2m.genes
-    if (org == "mouse") { s_genes <- to_title(s_genes); g2m_genes <- to_title(g2m_genes) }
-    tryCatch({
-      seurat <- CellCycleScoring(seurat,
-        s.features   = s_genes,
-        g2m.features = g2m_genes,
-        set.ident    = FALSE)
-    }, error = function(e) message("cell cycle scoring skipped: ", conditionMessage(e)))
-  }
-
   log_step(STEP, STEP_NAME, 92, "Saving normalized object...")
   save_seurat(seurat, pid, "03_normalized.rds")
 
@@ -155,11 +163,13 @@ tryCatch({
       n_hvg           = n_hvg,
       scale_factor    = scale_factor,
       regress_vars    = regress_vars,
-      cellcycle_score = isTRUE(params$cellcycle_score %||% TRUE)
+      cellcycle_score = do_cellcycle
     ),
     stats = list(
       n_hvg_selected = length(VariableFeatures(seurat)),
-      norm_method    = norm_method
+      norm_method    = norm_method,
+      hvg_method     = hvg_method,
+      regressed_vars = as.list(regressed_vars)
     ),
     started_at = STEP_START
   )

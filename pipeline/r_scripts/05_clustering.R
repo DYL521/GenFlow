@@ -18,9 +18,10 @@ tryCatch({
   seurat <- load_seurat(pid, "04_corrected.rds")
   reduction_use <- seurat@misc$reduction_use %||% "pca"
 
-  log_step(STEP, STEP_NAME, 25, "Finding neighbors...")
+  n_neighbors <- as.integer(params$n_neighbors %||% 30L)
+  log_step(STEP, STEP_NAME, 25, sprintf("Finding neighbors (k=%d)...", n_neighbors))
   seurat <- FindNeighbors(seurat, reduction = reduction_use,
-                          dims = 1:params$n_pcs, verbose = FALSE)
+                          dims = 1:params$n_pcs, k.param = n_neighbors, verbose = FALSE)
 
   # Clustering algorithm: 1 = Louvain (default), 4 = Leiden. Leiden needs the
   # python leidenalg module via reticulate; fall back to Louvain if unavailable.
@@ -69,8 +70,19 @@ tryCatch({
     log_step(STEP, STEP_NAME, 55, "clustree package not available — skipping resolution tree plot.")
   }
 
-  res_col   <- sprintf("%s%.1f", snn_prefix, best_res)
-  if (!res_col %in% colnames(seurat@meta.data)) res_col <- paste0(snn_prefix, "0.5")
+  # Match Seurat's exact clustering column even for 2-decimal resolutions (e.g. 0.25).
+  cand_cols <- unique(c(
+    paste0(snn_prefix, as.character(best_res)),
+    sprintf("%s%.1f", snn_prefix, best_res),
+    sprintf("%s%.2f", snn_prefix, best_res)
+  ))
+  matched_col <- cand_cols[cand_cols %in% colnames(seurat@meta.data)]
+  if (length(matched_col) > 0L) {
+    res_col <- matched_col[1L]
+  } else {
+    snn_cols <- grep(paste0("^", snn_prefix), colnames(seurat@meta.data), value = TRUE)
+    res_col  <- if (length(snn_cols) > 0L) tail(snn_cols, 1L) else "seurat_clusters"
+  }
   Idents(seurat) <- seurat@meta.data[[res_col]]
   seurat$seurat_clusters <- Idents(seurat)
 
@@ -87,13 +99,58 @@ tryCatch({
   md <- seurat@meta.data
   clusters_chr <- as.character(seurat$seurat_clusters)
 
-  comp <- as.data.frame.matrix(table(cluster = clusters_chr, sample = md$sample))
-  grp  <- as.data.frame.matrix(table(cluster = clusters_chr, group = md$group))
+  comp_mat <- as.data.frame.matrix(table(cluster = clusters_chr, sample = md$sample))
+  grp      <- as.data.frame.matrix(table(cluster = clusters_chr, group = md$group))
   colnames(grp) <- paste0("group_", colnames(grp))
-  comp <- cbind(cluster = rownames(comp), n_cells = rowSums(comp), comp, grp)
+  n_tot    <- rowSums(comp_mat)
+  n_samp   <- ncol(comp_mat)
+  # Normalized sample-mixing entropy (0..1) and dominant-sample share (%) per cluster.
+  sample_entropy <- apply(comp_mat, 1L, function(cnt) {
+    if (n_samp <= 1L || sum(cnt) == 0) return(NA_real_)
+    p <- cnt / sum(cnt)
+    p <- p[p > 0]
+    round(-sum(p * log(p)) / log(n_samp), 4)
+  })
+  dominant_sample_pct <- apply(comp_mat, 1L, function(cnt) {
+    if (sum(cnt) == 0) return(0)
+    round(100 * max(cnt) / sum(cnt), 1)
+  })
+  comp <- cbind(
+    cluster             = rownames(comp_mat),
+    n_cells             = n_tot,
+    sample_entropy      = unname(sample_entropy),
+    dominant_sample_pct = unname(dominant_sample_pct),
+    comp_mat,
+    grp
+  )
   ord  <- suppressWarnings(order(as.integer(comp$cluster)))
   if (!anyNA(ord)) comp <- comp[ord, , drop = FALSE]
   save_csv(comp, pid, "05_cluster_composition.csv")
+
+  # Warn when multi-sample cohorts contain clusters heavily dominated (>85%) by a single sample.
+  if (n_samp >= 2L) {
+    dom_cl <- comp[comp$n_cells >= 20L & comp$dominant_sample_pct > 85, , drop = FALSE]
+    if (nrow(dom_cl) > 0L) {
+      dom_labels <- sprintf("Cluster %s (%.1f%%, n=%d)", dom_cl$cluster, dom_cl$dominant_sample_pct, dom_cl$n_cells)
+      cl_warnings <- list(
+        single_sample_clusters = list(
+          severity = "medium",
+          title    = "检测到单样本高度主导的聚类簇",
+          message  = sprintf(
+            paste0(
+              "以下聚类簇中单一来源样本占比超过 85%%：%s。",
+              "请结合批次混合度与生物学背景核查是否为样本特异性状态或残余批次效应。"
+            ),
+            paste(dom_labels, collapse = "、")
+          )
+        )
+      )
+      w_tmp <- file.path(tempdir(), "05_clustering_warnings.json")
+      writeLines(jsonlite::toJSON(cl_warnings, auto_unbox = TRUE, pretty = TRUE), w_tmp)
+      oss_upload(w_tmp, sprintf("projects/%s/results/05_clustering_warnings.json", pid))
+      file.remove(w_tmp)
+    }
+  }
 
   save_csv(
     data.frame(
