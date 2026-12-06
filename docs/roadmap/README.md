@@ -8,6 +8,8 @@
 
 ## 路线图总览
 
+### 第一阶段：`v1.0.0` 基座建设（P0–P3 · 已完成）
+
 ```mermaid
 flowchart LR
   P0["P0 · 科研防呆与基因对齐\n(01-scientific-guardrails)"] --> P1["P1 · 统计深度与多组扩展\n(02-analytical-depth)"]
@@ -17,9 +19,23 @@ flowchart LR
 
 | 阶段 | 专项文档 | 核心要解决的痛点 | 当前状态 |
 |---|---|---|---|
-| **P0（最高优先）** | [01-scientific-guardrails-and-gene-harmonization.md](./01-scientific-guardrails-and-gene-harmonization.md) | 跨 Cell Ranger/GTF 版本基因名不统一导致假阳性 DEG（`FYB` vs `FYB1`）、snRNA vs scRNA 模态混杂、离群低质量样本（`C70_TST`）与同供体伪重复（`C41`×3） | **已合入 `main`**（PR #51） |
-| **P1（核心分析）** | [02-analytical-depth-and-statistics.md](./02-analytical-depth-and-statistics.md) | 三组及以上队列 DEG 比较组切换、供体级 `donor_id` UI + `propeller` 聚合、KEGG 基因符号可读化、`Platelet` 内置标记与 Marker 库 JSON/GMT 导入导出、自定义 DEG 目标细胞群 | **主干已合入 `main`**（PR #51 / #53） |
-| **P2–P3（体验与生产）** | [03-interactive-ux-and-production-scale.md](./03-interactive-ux-and-production-scale.md) | 交互式在线基因查询（`GeneExplorer` + Step 6 表达索引）、双语论文 *Materials & Methods* 自动生成、`result.zip` SHA-256 复现清单、统一 `StorageBackend`（Local + 阿里云 OSS 全链路去 501，预留 S3 接口）、单账号配额与并发治理 | **主干已合入 `main`**（PR #51 / #52 / #53） |
+| **P0（最高优先）** | [01-scientific-guardrails-and-gene-harmonization.md](./01-scientific-guardrails-and-gene-harmonization.md) | 跨 Cell Ranger/GTF 版本基因名不统一导致假阳性 DEG（`FYB` vs `FYB1`）、snRNA vs scRNA 模态混杂、离群低质量样本（`C70_TST`）与同供体伪重复（`C41`×3） | **已合入 `main`**（`v1.0.0`） |
+| **P1（核心分析）** | [02-analytical-depth-and-statistics.md](./02-analytical-depth-and-statistics.md) | 三组及以上队列 DEG 比较组切换、供体级 `donor_id` UI + `propeller` 聚合、KEGG 基因符号可读化、`Platelet` 内置标记与 Marker 库 JSON/GMT 导入导出、自定义 DEG 目标细胞群 | **已合入 `main`**（`v1.0.0`） |
+| **P2–P3（体验与生产）** | [03-interactive-ux-and-production-scale.md](./03-interactive-ux-and-production-scale.md) | 交互式在线基因查询（`GeneExplorer` + Step 6 表达索引）、双语论文 *Materials & Methods* 自动生成、`result.zip` SHA-256 复现清单、统一 `StorageBackend`（Local + 阿里云 OSS 全链路去 501，预留 S3 接口）、单账号配额与并发治理 | **已合入 `main`**（`v1.0.0`） |
+
+### 第二阶段：`v1.1 → v2.0` 开源演进与社区生态（规划中）
+
+```mermaid
+flowchart LR
+  V11["v1.1.0\nSingleR 双引擎注释\ndecoupleR 通路/TF 活性\n原生 Leiden + bluster"] --> V12["v1.2.0\nmiloR 邻域丰度\nslingshot + UCell\n通用动态亚群"]
+  V12 --> V13["v1.3.0\nDAG 并行提速\n.h5ad 导出 + S3/MinIO\n审稿分享 + Live Demo"]
+  V13 --> V20["v1.4 → v2.0\nWebGL 交互 UMAP\nBPCells 百万细胞\n插件 SDK + 可审计 AI/MCP"]
+```
+
+| 目标版本 | 专项文档 | 核心演进方向 | 当前状态 |
+|---|---|---|---|
+| **v1.1.0（下一版本）** | [04-v1.1-annotation-and-regulatory-depth.md](./04-v1.1-annotation-and-regulatory-depth.md) | Step 05 原生 Leiden + `bluster` 轮廓系数；Step 06 `SingleR + celldex` 双引擎参考图谱交叉验证；Step 08 `decoupleR`（PROGENy 通路活性 + CollecTRI 转录因子活性） | **已立项，待实施** |
+| **v1.2.0 – v2.0.0** | [05-v1.x-to-v2.0-open-source-evolution.md](./05-v1.x-to-v2.0-open-source-evolution.md) | `miloR` 邻域丰度、`slingshot`/`UCell` 轨迹与动态亚群泛化；DAG 并行提速、`.h5ad` 导出、S3/MinIO 与审稿只读分享；WebGL 交互 UMAP、`BPCells` 百万细胞、插件 SDK 与可审计 AI/MCP | **规划中** |
 
 ---
 
