@@ -38,6 +38,7 @@ function buildGrouping(samples: DraftSampleLite[]): Grouping {
       name: s.name,
       group: s.group as string,
       ...(s.donorId?.trim() ? { donor_id: s.donorId.trim() } : {}),
+      ...(s.batch?.trim() ? { batch: s.batch.trim() } : {}),
     })),
     control_group: 'control',
     disease_group: 'disease',
