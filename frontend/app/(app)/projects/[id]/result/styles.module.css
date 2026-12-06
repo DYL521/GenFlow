@@ -222,5 +222,7 @@
 .methodsTitle { font-size: var(--t-13); font-weight: var(--w-s); color: var(--ink); }
 .methodsSub { font-size: var(--t-12); color: var(--ink-dim); margin-top: 2px; }
 .methodsBody { padding: 16px; font-size: var(--t-13); line-height: 1.75; color: var(--ink-mid); white-space: pre-wrap; user-select: text; }
+.artifactSearch { height: 30px; min-width: 180px; flex: 0 1 240px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); font-family: var(--ff-mono); font-size: var(--t-12); }
+.artifactSearch:focus { outline: none; border-color: var(--primary); }
 
 @media print { .figurePreview { height: auto; display: block; overflow: visible; } .figurePreview > div { height: auto; display: block !important; overflow: visible; } .figurePreview img { width: 100% !important; height: auto !important; max-height: none; } .figureScroller { height: auto; } }
