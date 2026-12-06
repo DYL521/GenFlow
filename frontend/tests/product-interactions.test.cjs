@@ -375,26 +375,27 @@ test('chart views: enrichment bar↔bubble and proportion grouped↔stacked', ()
   assert.equal(s.series[0].stack, 'total')
 })
 
-test('draft auto-save tracks donorId edits without dropping server donor_id', () => {
+test('draft auto-save tracks donorId and batch edits without dropping server values', () => {
   const load = loader()
   const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
   const { buildDefaults } = load('lib/pipeline-steps.ts')
   const base = serverBaseline(
-    [{ sample_id: 'C41_CST', name: 'C41_CST', group: 'control', donor_id: 'C41' }],
+    [{ sample_id: 'C41_CST', name: 'C41_CST', group: 'control', donor_id: 'C41', batch: 'B1' }],
     []
   )
   const unchanged = planDraftSync(
-    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41' }],
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41', batch: 'B1' }],
     buildDefaults(),
     base
   )
   assert.equal(unchanged.grouping, undefined)
   const changed = planDraftSync(
-    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41_v2' }],
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41_v2', batch: 'B2' }],
     buildDefaults(),
     base
   )
   assert.equal(changed.grouping.samples[0].donor_id, 'C41_v2')
+  assert.equal(changed.grouping.samples[0].batch, 'B2')
 })
 
 test('Materials & Methods generator uses recorded audit params and omits missing fields', () => {

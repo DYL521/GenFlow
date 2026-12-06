@@ -185,7 +185,10 @@ def _run_r_streaming(
 
     cmd = ["stdbuf", "-oL", "-eL", "Rscript", str(script_path),
            "--project_id", project_id, "--params", json.dumps(params)]
+    default_threads = os.environ.get("GENFLOW_R_THREADS") or str(min(4, max(1, os.cpu_count() or 2)))
     env = {**os.environ, "R_SCRIPTS_DIR": str(R_SCRIPTS_DIR)}
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+        env.setdefault(var, default_threads)
 
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

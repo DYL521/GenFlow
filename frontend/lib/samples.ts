@@ -9,6 +9,8 @@ export interface DraftSample {
   group: GroupKind | null
   /** Optional biological donor ID for aggregating technical replicates. */
   donorId?: string
+  /** Optional batch/center ID for Step 08 pseudobulk covariate adjustment (~ batch + group). */
+  batch?: string
   /** Upload lifecycle for real (non-mock) samples. Absent ⇒ treated as ready. */
   status?: 'uploading' | 'done' | 'error'
 }

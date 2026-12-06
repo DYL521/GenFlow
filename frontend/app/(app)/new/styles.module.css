@@ -109,7 +109,7 @@
 /* Samples table */
 .sampleTable { display: flex; flex-direction: column; }
 .sampleHeadRow,
-.sampleRow { display: grid; grid-template-columns: minmax(120px, 1fr) 86px 96px 124px 104px; gap: var(--s-3); align-items: center; }
+.sampleRow { display: grid; grid-template-columns: minmax(110px, 1fr) 76px 88px 110px 92px 98px; gap: var(--s-2); align-items: center; }
 .donorInput {
   width: 100%;
   min-width: 0;

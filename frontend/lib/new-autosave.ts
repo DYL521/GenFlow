@@ -14,7 +14,7 @@ import { toBackendStepParams, fromBackendStepParams } from '@/lib/pipeline-param
 import type { Grouping } from '@/lib/api'
 
 export type DraftGroup = 'control' | 'disease' | 'exclude'
-export type DraftSampleLite = { id: string; name: string; group?: DraftGroup | null; donorId?: string }
+export type DraftSampleLite = { id: string; name: string; group?: DraftGroup | null; donorId?: string; batch?: string }
 
 const GROUPS = [
   { name: 'control', color: '#34a78a' },
@@ -29,18 +29,19 @@ export function draftGrouping(samples: DraftSampleLite[]): Grouping {
       name: s.name,
       group: s.group ?? 'control',
       ...(s.donorId?.trim() ? { donor_id: s.donorId.trim() } : {}),
+      ...(s.batch?.trim() ? { batch: s.batch.trim() } : {}),
     })),
     control_group: 'control',
     disease_group: 'disease',
   }
 }
 
-// Order-independent signature of the group + donor assignments — the grouping
+// Order-independent signature of the group + donor + batch assignments — the grouping
 // content the user edits here (names/colors/control-disease are fixed).
 function groupingSig(samples: DraftSampleLite[]): string {
   return JSON.stringify(
     samples
-      .map((s) => [s.id, s.group ?? 'control', s.donorId?.trim() ?? ''])
+      .map((s) => [s.id, s.group ?? 'control', s.donorId?.trim() ?? '', s.batch?.trim() ?? ''])
       .sort((a, b) => a[0].localeCompare(b[0]))
   )
 }
@@ -57,7 +58,7 @@ export type SyncBaseline = { grouping: string; steps: Record<string, string> }
 // `serverGroup` may be "" (upload registers samples ungrouped) — normalize to
 // control so it matches how the page restores group state.
 export function serverBaseline(
-  serverSamples: Array<{ sample_id: string; name?: string; group?: string; donor_id?: string | null }>,
+  serverSamples: Array<{ sample_id: string; name?: string; group?: string; donor_id?: string | null; batch?: string | null }>,
   stepCache: { step: number; params: Record<string, unknown> }[],
 ): SyncBaseline {
   const norm = (g?: string): DraftGroup => (g === 'disease' ? 'disease' : g === 'exclude' ? 'exclude' : 'control')
@@ -66,6 +67,7 @@ export function serverBaseline(
     name: s.name ?? s.sample_id,
     group: norm(s.group),
     donorId: s.donor_id ?? '',
+    batch: s.batch ?? '',
   }))
   return {
     grouping: groupingSig(samples),
