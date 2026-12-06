@@ -232,16 +232,29 @@ tryCatch({
 
     # netAnalysis_signalingChanges_scatter requires a specific cell type
     # for `idents.use`; NULL errors with "argument is of length zero".
-    # Pick the most abundant cell type in the merged object (typically the
-    # most biologically informative).
+    # Respect user-configured params$focus_cell_type when present; otherwise
+    # automatically select the cell type with the largest differential
+    # communication weight shift between the two compared conditions.
     tryCatch({
       cell_types <- levels(cc_merged@idents$joint)
-      if (length(cell_types) > 0) {
-        # Prefer Macrophage / EC / LSEC if present (biologically central to
-        # cirrhosis), otherwise the first available cell type.
-        preferred <- c("Macrophage", "EC", "LSEC", "T_cell")
-        pick <- preferred[preferred %in% cell_types][1]
-        if (is.na(pick)) pick <- cell_types[1]
+      if (length(cell_types) > 0L) {
+        focus_req <- as.character(params$focus_cell_type %||% "")
+        if (nzchar(focus_req) && focus_req %in% cell_types) {
+          pick <- focus_req
+        } else {
+          pick <- tryCatch({
+            w1 <- cc_merged@net[[1]]$weight
+            w2 <- cc_merged@net[[2]]$weight
+            shared <- intersect(intersect(rownames(w1), rownames(w2)), cell_types)
+            if (length(shared) > 0L) {
+              tot1 <- rowSums(w1[shared, shared, drop = FALSE]) + colSums(w1[shared, shared, drop = FALSE])
+              tot2 <- rowSums(w2[shared, shared, drop = FALSE]) + colSums(w2[shared, shared, drop = FALSE])
+              shared[which.max(abs(tot2 - tot1))]
+            } else {
+              cell_types[1L]
+            }
+          }, error = function(e) cell_types[1L])
+        }
         p_heat <- netAnalysis_signalingChanges_scatter(cc_merged, idents.use = pick)
         save_plot(p_heat, pid, sprintf("07_cellchat_pathway_scatter%s", suffix), width = 10, height = 8)
       }

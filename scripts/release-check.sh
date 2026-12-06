@@ -32,7 +32,8 @@ if [ -x "$BACKEND_PY" ]; then
     tests/test_result_access.py \
     tests/test_report_summary_schema.py \
     tests/test_report_snapshot.py \
-    tests/test_storage_backend.py)
+    tests/test_storage_backend.py \
+    tests/test_subtype_markers.py)
 else
   (cd "$ROOT/backend" && uv run ruff check . && uv run pytest -q)
 fi

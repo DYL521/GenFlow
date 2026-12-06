@@ -134,9 +134,19 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
     if step_num == 6:
         defaults["custom_markers"] = proj.get_celltype_markers()
         defaults["marker_source"] = "custom" if proj.has_custom_markers() else "builtin"
+    # Steps 9-11 (subtype analysis): inject authoritative subtype marker panels,
+    # target cell types, and (for step 11) polarization modules from backend SOT.
+    if step_num in (9, 10, 11):
+        sub_cfg = proj.get_subtype_config(step_num)
+        defaults["subtype_markers"] = sub_cfg["markers"]
+        defaults["target_cell_types"] = sub_cfg["target_cell_types"]
+        defaults["subtype_marker_source"] = "custom" if sub_cfg["is_custom"] else "builtin"
+        if step_num == 11 and "polarization_markers" in sub_cfg:
+            defaults["polarization_markers"] = sub_cfg["polarization_markers"]
     # The virtual override step (step_num == 0, 06b_apply_overrides.R) reads
     # the override list straight off the project doc — it's the only consumer.
     if step_num == 0:
+        defaults["custom_markers"] = proj.get_celltype_markers()
         defaults["annotation_overrides"] = list(proj.annotation_overrides or [])
     return defaults
 

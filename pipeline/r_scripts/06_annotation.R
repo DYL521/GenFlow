@@ -196,7 +196,10 @@ tryCatch({
   # FACS sort is likely impure or those clusters are mis-labeled. Surface as
   # a warning the report will render with a red callout.
   ct_counts <- table(seurat$cell_type)
-  non_immune <- c("EC", "LSEC", "Epithelia", "Mesenchyme")
+  non_immune <- c(
+    "EC", "LSEC", "Epithelia", "Epithelial", "Mesenchyme",
+    "Fibroblast", "Pericyte_SMC", "Hepatocyte", "Cholangiocyte"
+  )
   n_non_immune <- sum(ct_counts[names(ct_counts) %in% non_immune], na.rm = TRUE)
   pct_non_immune <- 100 * n_non_immune / sum(ct_counts)
   sample_names <- unique(seurat$sample)
@@ -233,8 +236,9 @@ tryCatch({
   }
 
   # Cross-group platform modality mismatch guard (snRNA-seq vs scRNA-seq).
+  # Only applicable when Hepatocyte is part of the active marker taxonomy.
   grp_vals <- unique(as.character(seurat$group))
-  if (length(grp_vals) >= 2) {
+  if (length(grp_vals) >= 2 && "Hepatocyte" %in% names(CELLTYPE_MARKERS)) {
     immune_types <- c("T_cell", "NK_cell", "B_cell", "Plasma_cell")
     grp_stats <- lapply(grp_vals, function(g) {
       idx <- which(as.character(seurat$group) == g)

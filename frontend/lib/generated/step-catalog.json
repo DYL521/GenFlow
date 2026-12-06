@@ -134,7 +134,8 @@
           "Secreted Signaling",
           "ECM-Receptor",
           "Cell-Cell Contact"
-        ]
+        ],
+        "focus_cell_type": ""
       },
       "options": {
         "database": [
@@ -147,7 +148,9 @@
           "Cell-Cell Contact"
         ]
       },
-      "backend_only": {}
+      "backend_only": {
+        "focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"
+      }
     },
     {
       "num": 8,
@@ -162,7 +165,8 @@
         "p_adj_method": "BH",
         "top_terms": 20,
         "gsea_enable": true,
-        "gsea_rank_metric": "log2fc"
+        "gsea_rank_metric": "log2fc",
+        "filter_housekeeping": true
       },
       "options": {
         "organism": [
@@ -204,7 +208,8 @@
       },
       "backend_only": {
         "deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
-        "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)"
+        "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)",
+        "filter_housekeeping": "filters MT/ribo/housekeeping genes before ORA/GSEA (default: true)"
       }
     },
     {

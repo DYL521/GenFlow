@@ -106,15 +106,16 @@ tryCatch({
   # become uninterpretable when these dominate the input. Filter them out
   # of the gene list passed to bitr/enrichGO/enrichKEGG (keep them in the
   # DEG CSV so users can still inspect them).
+  filter_housekeeping <- isTRUE(params$filter_housekeeping %||% TRUE)
   is_housekeeping <- function(g) {
-    # mt / ribo / lncRNA / heat shock / sex-linked + nuclear-encoded mito
-    # complex genes (NDUF*, ATP5*, COX*, UQCR*, SDH*) — the last family is
-    # what drives "Parkinson/Huntington/Alzheimer" KEGG hits on broad DE
-    # lists and obscures real signal.
-    grepl("^(MT-|MTRNR|MTATP|MTND|MTCO|MTCYB|RPS|RPL|MRPS|MRPL|RNA[0-9]|HSPA|HSPB|HSP90|MALAT1|NEAT1|XIST|TSIX)", g) |
-      grepl("^(LINC|MIR|SNOR|RPSAP|RPLP|EEF1)", g) |
-      grepl("^(IGH[ADEGM]|IGHV|IGK[CV]|IGL[CV]|IGLL|IGJ|JCHAIN|TR[ABGD][CV])", g) |
-      grepl("^(NDUF[ABCSV]|ATP5|ATP6V|COX[0-9]|UQCR|SDH[ABCD]|CYC1)", g)
+    if (!filter_housekeeping) return(rep(FALSE, length(g)))
+    # Case-insensitive matching covers both human (MT-/RPS/RPL/NDUF*) and
+    # mouse (mt-/Rps/Rpl/Nduf*) housekeeping, ribosomal, Ig/TCR, and mito genes.
+    grepl("^(MT-|MTRNR|MTATP|MTND|MTCO|MTCYB|RPS|RPL|MRPS|MRPL|RNA[0-9]|HSPA|HSPB|HSP90|MALAT1|NEAT1|XIST|TSIX)",
+          g, ignore.case = TRUE) |
+      grepl("^(LINC|MIR|SNOR|RPSAP|RPLP|EEF1)", g, ignore.case = TRUE) |
+      grepl("^(IGH[ADEGM]|IGHV|IGK[CV]|IGL[CV]|IGLL|IGJ|JCHAIN|TR[ABGD][CV])", g, ignore.case = TRUE) |
+      grepl("^(NDUF[ABCSV]|ATP5|ATP6V|COX[0-9]|UQCR|SDH[ABCD]|CYC1)", g, ignore.case = TRUE)
   }
 
   # DEG method: "pseudobulk" (default) aggregates counts per sample and tests
@@ -452,8 +453,9 @@ tryCatch({
       qvalue_cutoff    = params$qvalue_cutoff %||% 0.2,
       p_adj_method     = padj_method,
       top_terms        = top_n,
-      gsea_enable      = isTRUE(params$gsea_enable %||% TRUE),
-      gsea_rank_metric = gsea_rank_metric
+      gsea_enable         = isTRUE(params$gsea_enable %||% TRUE),
+      gsea_rank_metric    = gsea_rank_metric,
+      filter_housekeeping = filter_housekeeping
     ),
     stats = list(
       cell_types_analysed = as.list(deg_cell_types),
