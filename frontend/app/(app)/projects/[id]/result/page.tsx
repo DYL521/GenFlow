@@ -127,6 +127,8 @@ export default function ResultPage() {
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
   const [showBackTop, setShowBackTop] = useState(false)
+  const [artifactType, setArtifactType] = useState<string>('all')
+  const [artifactQuery, setArtifactQuery] = useState('')
   const [methodsLang, setMethodsLang] = useState<'zh' | 'en' | null>(null)
   const [methodsCopied, setMethodsCopied] = useState(false)
   const activeMethodsLang = methodsLang ?? lang
@@ -867,20 +869,71 @@ export default function ResultPage() {
                 ? '本次分析的中间产物与最终结果均可下载。建议保留 .rds 文件以便后续自定义分析。'
                 : 'All intermediate and final artifacts are downloadable. Keep the .rds files if you intend to do further custom analyses.'}</p>
             </div>
-            <div className={styles.fileList}>
-              {artifacts.length === 0 && (
+            {artifacts.length > 0 && (() => {
+              const types = Array.from(new Set(artifacts.map((a) => (a.file_type || '').toLowerCase()).filter(Boolean))).sort()
+              const needle = artifactQuery.trim().toLowerCase()
+              const filteredArtifacts = artifacts.filter((a) => {
+                if (artifactType !== 'all' && (a.file_type || '').toLowerCase() !== artifactType) return false
+                if (needle && !a.filename.toLowerCase().includes(needle) && !a.step_name.toLowerCase().includes(needle)) return false
+                return true
+              })
+              return (
+                <>
+                  <div className={styles.compSwitcher} style={{ justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`${styles.compTab} ${artifactType === 'all' ? styles.compTabActive : ''}`}
+                        aria-pressed={artifactType === 'all'}
+                        onClick={() => setArtifactType('all')}
+                      >
+                        {lang === 'zh' ? `全部 (${artifacts.length})` : `All (${artifacts.length})`}
+                      </button>
+                      {types.map((tp) => {
+                        const count = artifacts.filter((a) => (a.file_type || '').toLowerCase() === tp).length
+                        return (
+                          <button
+                            key={tp}
+                            type="button"
+                            className={`${styles.compTab} ${artifactType === tp ? styles.compTabActive : ''}`}
+                            aria-pressed={artifactType === tp}
+                            onClick={() => setArtifactType(tp)}
+                          >
+                            .{tp} ({count})
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <input
+                      type="search"
+                      value={artifactQuery}
+                      onChange={(e) => setArtifactQuery(e.target.value)}
+                      aria-label={lang === 'zh' ? '筛选产物文件名' : 'Filter artifact filenames'}
+                      placeholder={lang === 'zh' ? '搜索文件名或步骤…' : 'Search filename or step…'}
+                      className={styles.artifactSearch}
+                    />
+                  </div>
+                  <div className={styles.fileList}>
+                    {filteredArtifacts.length === 0 ? (
+                      <div className={styles.emptyTable}>{lang === 'zh' ? '没有匹配的产物文件' : 'No matching artifacts'}</div>
+                    ) : filteredArtifacts.map((f) => (
+                      <AssetDownload key={`${f.step}-${f.filename}`} className={styles.fileRow} src={assetUrl(`/api/projects/${id}/steps/${f.step}/files/${encodeURIComponent(f.key)}`)} filename={f.filename}>
+                        <FileText size={16} color="var(--ink-mid)" />
+                        <span className={styles.fileName}>{f.filename}</span>
+                        <span className={styles.fileStep}>{f.step_name}</span>
+                        <span className={styles.fileSize}>{formatBytes(f.size_bytes)}</span>
+                        <Download size={14} color="var(--ink-mid)" />
+                      </AssetDownload>
+                    ))}
+                  </div>
+                </>
+              )
+            })()}
+            {artifacts.length === 0 && (
+              <div className={styles.fileList}>
                 <div className={styles.emptyTable}>{lang === 'zh' ? '暂无可下载产物' : 'No downloadable artifacts yet'}</div>
-              )}
-              {artifacts.map((f) => (
-                <AssetDownload key={`${f.step}-${f.filename}`} className={styles.fileRow} src={assetUrl(`/api/projects/${id}/steps/${f.step}/files/${encodeURIComponent(f.key)}`)} filename={f.filename}>
-                  <FileText size={16} color="var(--ink-mid)" />
-                  <span className={styles.fileName}>{f.filename}</span>
-                  <span className={styles.fileStep}>{f.step_name}</span>
-                  <span className={styles.fileSize}>{formatBytes(f.size_bytes)}</span>
-                  <Download size={14} color="var(--ink-mid)" />
-                </AssetDownload>
-              ))}
-            </div>
+              </div>
+            )}
           </section>
         )}
       </article>

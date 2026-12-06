@@ -12,6 +12,10 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    ignore:
+      # motor 3.4.x imports pymongo.cursor._QUERY_OPTIONS, removed in pymongo 4.9+
+      - dependency-name: pymongo
+        versions: [">= 4.9.0"]
   - package-ecosystem: docker
     directory: /docker
     schedule:
