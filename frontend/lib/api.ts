@@ -258,6 +258,35 @@ export const resetMarkers = (id: string) =>
   api.delete<{ markers: MarkerLibrary; is_custom: boolean }>(
     `/api/projects/${id}/annotation/markers`).then(r => r.data)
 
+// ── Subtype marker libraries (steps 9, 10, 11) ───────────────────────────────
+export type SubtypeStepConfig = {
+  step: number
+  label: { zh: string; en: string }
+  markers: MarkerLibrary
+  default: MarkerLibrary
+  target_cell_types: string[]
+  default_target_cell_types: string[]
+  is_custom: boolean
+  polarization_markers?: MarkerLibrary
+  default_polarization_markers?: MarkerLibrary
+}
+export type SubtypeMarkersResponse = {
+  project_id: string
+  steps: Record<string, SubtypeStepConfig>
+}
+export const getSubtypeMarkers = (id: string) =>
+  api.get<SubtypeMarkersResponse>(`/api/projects/${id}/annotation/subtype-markers`).then(r => r.data)
+export const saveSubtypeMarkers = (
+  id: string,
+  step: number,
+  payload: { markers?: MarkerLibrary; target_cell_types?: string[]; polarization_markers?: MarkerLibrary },
+) =>
+  api.put<SubtypeStepConfig>(
+    `/api/projects/${id}/annotation/subtype-markers/${step}`, payload).then(r => r.data)
+export const resetSubtypeMarkers = (id: string, step: number) =>
+  api.delete<SubtypeStepConfig>(
+    `/api/projects/${id}/annotation/subtype-markers/${step}`).then(r => r.data)
+
 // ── Upload API ────────────────────────────────────────────────────────────────
 export const presignUpload = (project_id: string, sample_name: string, filename: string) =>
   api.post<{ upload_url: string; oss_key: string }>('/api/upload/presign', {

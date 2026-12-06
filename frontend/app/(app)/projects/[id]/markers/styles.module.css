@@ -25,6 +25,37 @@
 .title { font-family: var(--ff-display); font-weight: var(--w-b); font-size: clamp(24px, 3.2vw, 32px); line-height: 1.15; margin: 0; }
 .sub { color: var(--ink-mid); margin: 0; font-size: var(--t-14); max-width: 720px; line-height: 1.55; }
 
+/* ── Library scope tabs (Step 6 vs Subtypes Steps 9-11) ──────────────── */
+.scopeTabs {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 5px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--hairline);
+}
+.scopeTab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-mid); font-size: var(--t-13); font-weight: 500;
+  cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.scopeTab:hover { color: var(--ink); background: var(--ink-overlay); }
+.scopeTabActive {
+  color: var(--ink); font-weight: 600;
+  background: var(--stain-magenta-soft);
+  border-color: color-mix(in srgb, var(--stain-magenta) 35%, transparent);
+}
+.scopeDot {
+  width: 6px; height: 6px; border-radius: 999px; background: var(--stain-indigo);
+}
+.targetBar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: var(--t-12); color: var(--ink-mid);
+}
+.targetChip {
+  font-family: var(--ff-mono); font-size: 11.5px;
+  padding: 2px 8px; border-radius: 6px;
+  background: var(--ink-overlay); color: var(--ink); border: 1px solid var(--border);
+}
+
 /* ── Stat strip ──────────────────────────────────────────────────────── */
 .summary {
   display: grid; grid-template-columns: repeat(3, 1fr);

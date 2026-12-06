@@ -54,3 +54,22 @@ def test_project_get_subtype_config_defaults_and_overrides():
     assert cfg11["target_cell_types"] == ["Macrophage", "Monocyte"]
     assert list(cfg11["markers"].keys()) == ["SAMac", "Kupffer"]
     assert list(cfg11["polarization_markers"].keys()) == ["Phagocytosis"]
+
+
+def test_subtype_step_payload_and_validation():
+    from fastapi import HTTPException
+
+    from api.annotation import _subtype_step_payload, _validate_subtype_step
+
+    assert _validate_subtype_step(9) == "9"
+    assert _validate_subtype_step(11) == "11"
+    with pytest.raises(HTTPException) as exc:
+        _validate_subtype_step(6)
+    assert exc.value.status_code == 400
+
+    proj = _bare_project()
+    p11 = _subtype_step_payload(proj, 11)
+    assert p11["step"] == 11
+    assert p11["is_custom"] is False
+    assert "M1" in p11["polarization_markers"]
+    assert "M2" in p11["default_polarization_markers"]
