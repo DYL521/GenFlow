@@ -1,0 +1,61 @@
+[project]
+name = "genflow-backend"
+version = "1.0.0"
+description = "GenFlow scRNA-seq analysis platform backend"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.55.0",
+    "beanie==1.26.0",
+    "motor==3.4.0",
+    "pymongo>=4.0,<4.9",
+    "prefect>=3.3,<4",
+    "redis==8.2.0",
+    "python-jose[cryptography]==3.5.0",
+    "bcrypt>=4.0,<6.0",
+    "python-multipart==0.0.34",
+    "oss2==2.19.1",
+    "pydantic-settings==2.16.3",
+    "email-validator>=2.1,<3",
+    "httpx==0.29.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==8.2.2",
+    "pytest-asyncio==0.23.7",
+    "anyio==4.16.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+# Make `from models import ...` etc resolve when running `pytest` from this dir.
+pythonpath = ["."]
+
+[tool.uv]
+package = false
+
+# Project lint config — used by CI, pre-commit and editors, so results don't
+# depend on whatever global ruff config a contributor has.
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors, import sorting, bugbear.
+select = ["E4", "E7", "E9", "F", "I", "B"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Query()/Body() in defaults is the intended idiom
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Import after a compatibility shim / sys.path tweak, by design.
+"main.py" = ["E402"]
+"scripts/*.py" = ["E402"]
+"flows/deploy.py" = ["E402"]
+"tests/*" = ["B011"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["api", "config", "flows", "models", "schemas", "services"]

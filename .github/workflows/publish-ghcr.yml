@@ -1,0 +1,72 @@
+name: Publish images to GHCR
+
+# Publishes prebuilt images so users can skip the 20-40 min r-base build:
+#   ghcr.io/<owner>/genflow-r-base:<R version>
+#   ghcr.io/<owner>/genflow-worker:<tag>
+# Run manually, or automatically on version tags (v*). Make the packages public
+# in GitHub → Packages settings after the first publish.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_r_base:
+        description: "Also rebuild the r-base image (slow, only when docker/r-base.Dockerfile changed)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  R_BASE_TAG: "4.5.2"
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve names
+        id: n
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "prefix=ghcr.io/${owner}/genflow" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"; else echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+          if docker manifest inspect "ghcr.io/${owner}/genflow-r-base:${R_BASE_TAG}" >/dev/null 2>&1; then echo "rbase_exists=true" >> "$GITHUB_OUTPUT"; else echo "rbase_exists=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Free disk space (r-base is ~6 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Build & push r-base
+        if: inputs.build_r_base || steps.n.outputs.rbase_exists == 'false'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/r-base.Dockerfile
+          push: true
+          tags: ${{ steps.n.outputs.prefix }}-r-base:${{ env.R_BASE_TAG }}
+          cache-from: type=gha,scope=r-base
+          cache-to: type=gha,mode=max,scope=r-base
+
+      - name: Build & push worker
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/worker.Dockerfile
+          push: true
+          build-args: R_BASE_IMAGE=${{ steps.n.outputs.prefix }}-r-base:${{ env.R_BASE_TAG }}
+          tags: |
+            ${{ steps.n.outputs.prefix }}-worker:${{ steps.n.outputs.tag }}
+            ${{ steps.n.outputs.prefix }}-worker:latest

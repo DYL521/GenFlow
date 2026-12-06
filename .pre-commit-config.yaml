@@ -1,0 +1,127 @@
+# pre-commit hooks for GenFlow. One-time setup:
+#
+#   pip install pre-commit        # or: brew install pre-commit / uv tool install pre-commit
+#   pre-commit install            # run on every `git commit`
+#   (cd frontend && npm ci)       # frontend hooks use the project's own eslint / tsc
+#   Rscript -e 'install.packages("lintr")'   # R hook (skipped with a notice if missing)
+#
+# Run everything by hand:  pre-commit run --all-files
+# Skip one hook once:      SKIP=frontend-tsc git commit ...
+#
+# CI runs the same config (minus the frontend hooks, which the frontend job
+# covers with a full build, and the R hook, which the R job runs against the
+# PR's merge base).
+
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit, manual]
+
+exclude: |
+  (?x)^(
+    frontend/package-lock\.json|
+    backend/uv\.lock|
+    frontend/app/fonts/.*|
+    .*\.(png|ico|woff2?)
+  )$
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks
+        args: [--redact]
+
+  # ── Repo hygiene ────────────────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        exclude: ^(deploy/helm/genflow/templates/|docker-compose.*\.ya?ml$)   # Go templates / compose tags
+      - id: check-yaml
+        name: check yaml (compose, syntax only)
+        args: [--unsafe]          # compose uses custom tags such as !override
+        files: ^docker-compose.*\.ya?ml$
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: detect-private-key
+
+  # ── Secrets: env files, secrets values files, kubeconfigs, keys ─────────────
+  - repo: local
+    hooks:
+      - id: check-secrets
+        name: no secret files committed
+        entry: scripts/check-secrets.sh --staged
+        language: script
+        pass_filenames: false
+        always_run: true
+
+  # ── Backend (Python) — config in backend/pyproject.toml [tool.ruff] ─────────
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4   # keep in sync with ruff in backend/pyproject.toml
+    hooks:
+      - id: ruff
+        name: ruff (backend)
+        args: [--fix, --config=backend/pyproject.toml]
+        files: ^(backend|scripts|pipeline/quarto_report)/.*\.py$
+
+  # ── Frontend (Next.js / TypeScript) ─────────────────────────────────────────
+  - repo: local
+    hooks:
+      - id: frontend-eslint
+        name: eslint (frontend)
+        entry: scripts/pre-commit/frontend.sh eslint
+        language: script
+        files: ^frontend/.*\.(ts|tsx|js|jsx|mjs|cjs)$
+        exclude: ^frontend/(next\.config\.mjs|postcss\.config\.mjs|tests/)
+      - id: frontend-tsc
+        name: tsc --noEmit (frontend)
+        entry: scripts/pre-commit/frontend.sh tsc
+        language: script
+        files: ^frontend/.*\.(ts|tsx)$
+        pass_filenames: false
+
+  # ── R (pipeline/) — rules in .lintr.R ───────────────────────────────────────
+  # Every file must parse; lintr findings are enforced on staged lines only, so
+  # existing scripts are cleaned up as they are touched rather than in bulk.
+  - repo: local
+    hooks:
+      - id: r-lint
+        name: lintr (R, changed lines)
+        entry: scripts/pre-commit/r-lint.R
+        language: script
+        files: \.[Rr]$
+
+  # ── Shell / Helm / Docker ───────────────────────────────────────────────────
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+        files: \.sh$
+
+  - repo: local
+    hooks:
+      - id: helm-lint
+        name: helm lint + render (deploy/helm)
+        entry: scripts/pre-commit/helm-lint.sh
+        language: script
+        files: ^deploy/helm/
+        pass_filenames: false
+
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.12.0
+    hooks:
+      - id: hadolint-docker
+        name: hadolint (Dockerfiles)
+        files: (Dockerfile|\.Dockerfile)$
+        args: [--failure-threshold=error]

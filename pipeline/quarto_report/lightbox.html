@@ -1,0 +1,149 @@
+<!-- ─────────────────────────────────────────────────────────────────────────
+     GenFlow report lightbox
+     • click any figure inside .quarto-figure / .cell-output-display →
+       fullscreen modal with: zoom in/out, fit, reset, download PNG, ESC close
+     • scroll-wheel zooms toward cursor, drag pans
+     • two-finger pinch on touch trackpads also works (wheel + ctrlKey)
+     ───────────────────────────────────────────────────────────────────────── -->
+<script>
+(function () {
+  if (window.__gfLightboxLoaded) return;
+  window.__gfLightboxLoaded = true;
+
+  const lb = document.createElement('div');
+  lb.className = 'gf-lightbox';
+  lb.innerHTML = `
+    <div class="gf-lightbox-bar">
+      <button data-act="zoom-out" title="缩小">−</button>
+      <button data-act="zoom-in" title="放大">＋</button>
+      <button data-act="fit" title="适配">⤢ 适配</button>
+      <button data-act="reset" title="100%">100%</button>
+      <button data-act="download" title="下载 PNG">⬇ 下载</button>
+      <button data-act="close" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="gf-lightbox-stage">
+      <img class="gf-lightbox-img" alt="" />
+    </div>
+    <div class="gf-lightbox-caption"></div>
+  `;
+  document.body.appendChild(lb);
+
+  const stage = lb.querySelector('.gf-lightbox-stage');
+  const img   = lb.querySelector('.gf-lightbox-img');
+  const cap   = lb.querySelector('.gf-lightbox-caption');
+  let scale = 1, tx = 0, ty = 0;
+  let isDragging = false, lastX = 0, lastY = 0;
+  let currentSrc = '';
+  let currentAlt = '';
+
+  function apply() {
+    img.style.transform = `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(${scale})`;
+  }
+  function reset() { scale = 1; tx = 0; ty = 0; apply(); }
+  function fit() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return;
+    scale = Math.min(sw / iw, sh / ih) * 0.96;
+    tx = 0; ty = 0;
+    apply();
+  }
+  function open(src, alt) {
+    currentSrc = src; currentAlt = alt;
+    img.src = src; img.alt = alt;
+    cap.textContent = alt || '';
+    cap.style.display = alt ? 'block' : 'none';
+    lb.classList.add('open');
+    img.addEventListener('load', fit, { once: true });
+    // If already cached, "load" may not fire — fall back.
+    if (img.complete && img.naturalWidth) fit();
+  }
+  function close() { lb.classList.remove('open'); }
+
+  // Hook up every figure image. Run on load + observe future inserts.
+  function bind(root) {
+    root.querySelectorAll('.quarto-figure img, .cell-output-display img, figure img').forEach((el) => {
+      if (el.__gfBound) return;
+      el.__gfBound = true;
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        // Find caption text
+        let caption = el.alt || '';
+        const figcap = el.closest('figure')?.querySelector('figcaption');
+        if (figcap) caption = figcap.textContent.trim();
+        open(el.src, caption);
+      });
+    });
+  }
+  bind(document);
+  new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => {
+    if (n.nodeType === 1) bind(n);
+  }))).observe(document.body, { childList: true, subtree: true });
+
+  // Toolbar
+  lb.querySelector('.gf-lightbox-bar').addEventListener('click', (e) => {
+    const act = e.target.dataset.act;
+    if (!act) return;
+    if (act === 'close') close();
+    else if (act === 'reset') reset();
+    else if (act === 'fit') fit();
+    else if (act === 'zoom-in')  { scale = Math.min(8, scale * 1.25); apply(); }
+    else if (act === 'zoom-out') { scale = Math.max(0.1, scale / 1.25); apply(); }
+    else if (act === 'download') {
+      const a = document.createElement('a');
+      a.href = currentSrc;
+      // Use figcaption text as filename, fallback to img tail.
+      const safe = (currentAlt || 'figure').replace(/[^\w一-龥-]+/g, '_').slice(0, 80);
+      a.download = `${safe}.png`;
+      a.click();
+    }
+  });
+
+  // ESC + arrow + Z to zoom
+  document.addEventListener('keydown', (e) => {
+    if (!lb.classList.contains('open')) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === '+' || e.key === '=') { scale = Math.min(8, scale * 1.25); apply(); }
+    else if (e.key === '-' || e.key === '_') { scale = Math.max(0.1, scale / 1.25); apply(); }
+    else if (e.key === '0') reset();
+    else if (e.key === 'f') fit();
+  });
+
+  // Wheel zoom (toward cursor)
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const cx = e.clientX - rect.left - rect.width / 2;
+    const cy = e.clientY - rect.top - rect.height / 2;
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const newScale = Math.max(0.1, Math.min(8, scale * factor));
+    // Adjust translation so the cursor stays anchored.
+    tx = cx - (cx - tx) * (newScale / scale);
+    ty = cy - (cy - ty) * (newScale / scale);
+    scale = newScale;
+    apply();
+  }, { passive: false });
+
+  // Drag pan
+  stage.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.gf-lightbox-bar')) return;
+    isDragging = true; stage.classList.add('dragging');
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    tx += e.clientX - lastX;
+    ty += e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    apply();
+  });
+  window.addEventListener('mouseup', () => {
+    isDragging = false; stage.classList.remove('dragging');
+  });
+
+  // Click outside image closes
+  lb.addEventListener('click', (e) => {
+    if (e.target === lb) close();
+  });
+})();
+</script>

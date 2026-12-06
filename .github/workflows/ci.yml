@@ -1,0 +1,174 @@
+name: CI
+
+# Lint + test on every PR and every push. No deploy here.
+# Required to pass before deploy-test.yml runs.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-history:
+    name: Secret content and full Git history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Scan history (redacted output)
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --log-opts=--all --redact --no-banner
+
+  pre-commit:
+    name: pre-commit (hygiene, secrets, ruff, shell, helm, Dockerfiles)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check-secrets.sh
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - uses: azure/setup-helm@v5
+        with: { version: "v3.16.0" }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: pip install pre-commit==4.2.0
+      # Frontend hooks are covered by the frontend job; R by the r-lint job.
+      - run: pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: frontend-eslint,frontend-tsc,r-lint
+
+  r-lint:
+    name: R (parse + lintr on changed lines)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: r-lib/actions/setup-r@v2
+        with: { r-version: "4.5", use-public-rspm: true }
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::lintr
+          dependencies: '"hard"'
+          install-pandoc: false
+      - name: Lint R files changed in this PR / push
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || base="$(git rev-list --max-parents=0 HEAD | tail -1)"
+          base="$(git merge-base "$base" HEAD)"   # only lines this PR / push changed
+          files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.R' '*.r')
+          # Every R file must still parse, changed or not.
+          all=$(git ls-files '*.R' '*.r')
+          Rscript -e 'for (f in commandArgs(TRUE)) invisible(parse(f))' $all
+          if [ -n "$files" ]; then
+            Rscript scripts/pre-commit/r-lint.R --base "$base" $files
+          else
+            echo "no R files changed"
+          fi
+
+  backend:
+    name: Backend (lint + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: backend }
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_MONGO_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with: { version: "latest", enable-cache: true }
+
+      - run: uv sync --frozen
+
+      - name: Ruff lint
+        run: uv run ruff check .   # pinned in the dev group, config in pyproject.toml
+
+      - name: Generated parameter catalog is current
+        run: uv run python scripts/export_step_catalog.py --check
+
+      - name: Pytest
+        run: uv run pytest -q
+
+  frontend:
+    name: Frontend (lint + test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: frontend }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: ESLint
+        run: npm run lint -- --max-warnings=0
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm run test:interactions
+
+      - name: Build (compile check only, no deploy)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: ""
+          NEXT_PUBLIC_WS_URL: ""
+
+  helm:
+    name: Helm chart lint + render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with: { version: "v3.16.0" }
+
+      # The chart refuses to render without a strong jwtSecret (real installs
+      # pass an untracked secrets file); CI uses a throwaway value.
+      - name: Lint chart
+        run: helm lint deploy/helm/genflow --set secrets.jwtSecret="ci-$(openssl rand -hex 24)"
+
+      - name: Refuses to render without secrets
+        run: |
+          if helm template genflow deploy/helm/genflow >/dev/null 2>&1; then
+            echo "chart rendered without secrets.jwtSecret"; exit 1
+          fi
+
+      - name: Render all values files
+        run: |
+          for f in deploy/helm/genflow/values-*.yaml; do
+            echo "==> $f"
+            helm template genflow deploy/helm/genflow -f "$f" \
+              --set secrets.jwtSecret="ci-$(openssl rand -hex 24)" > /dev/null
+          done

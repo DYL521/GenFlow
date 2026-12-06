@@ -1,0 +1,170 @@
+# Default values — overlayed by values-local.yaml / values-test.yaml / values-prod.yaml.
+
+global:
+  # Image registry. Local dev uses empty string + imagePullPolicy: Never.
+  # Production: registry.cn-hangzhou.aliyuncs.com/<namespace>
+  imageRegistry: ""
+  imagePullSecrets: []   # e.g. [{ name: acr-pull-secret }]
+  # Fallback tag used by any component that doesn't set its own `imageTag`.
+  # CI/CD overrides per-component tags via `--set <component>.imageTag=<ver>`
+  # so backend / frontend / worker can be released independently.
+  imageTag: "latest"
+
+  # Storage class for PVCs. Docker Desktop: hostpath. ACK: alicloud-disk-essd.
+  storageClass: ""
+
+  # Domain the platform is served at (used by Ingress).
+  domain: genflow.local
+
+# ── Prefect Server + Postgres ─────────────────────────────────────────────────
+prefectServer:
+  image: prefecthq/prefect:3-python3.11
+  port: 4200
+  resources:
+    requests: { cpu: "200m", memory: "512Mi" }
+    limits:   { cpu: "1",    memory: "2Gi"   }
+
+prefectPostgres:
+  image: postgres:15-alpine
+  storageSize: 10Gi
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "500m", memory: "1Gi"   }
+  # Auth — overridden in values-{staging,prod}.yaml from external secret if available.
+  user: prefect
+  password: prefect
+  database: prefect
+
+# ── Prefect K8s Worker ────────────────────────────────────────────────────────
+# Polls the API and creates K8s Jobs per flow run. Image is the genflow-worker
+# image so Jobs spawned with the same image have R/Python/Quarto baked in.
+prefectWorker:
+  image: genflow-worker
+  imageTag: ""            # falls back to global.imageTag; CI sets per release
+  imagePullPolicy: IfNotPresent
+  pool: genflow-k8s
+  replicas: 1   # Prod: 2 for HA — poller doesn't scale linearly with load.
+  # Resource for the *worker* pod (poller, tiny). The actual flow Jobs get
+  # resources from per-deployment job_variables, not this section.
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "500m", memory: "512Mi" }
+
+# Job resource tiers — used by flows/deploy.py via job_variables.
+jobTiers:
+  standard:
+    cpu: "4"
+    memory: "16Gi"
+  heavy:
+    cpu: "8"
+    memory: "64Gi"
+    nodeSelector:
+      workload: memory-optimized
+
+# ── GenFlow Backend (FastAPI) ─────────────────────────────────────────────────
+backend:
+  image: genflow-backend
+  imageTag: ""            # falls back to global.imageTag; CI sets per release
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 8000
+  resources:
+    requests: { cpu: "200m", memory: "512Mi" }
+    limits:   { cpu: "2",    memory: "2Gi"   }
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+
+# ── GenFlow Frontend (Next.js) ────────────────────────────────────────────────
+frontend:
+  image: genflow-frontend
+  imageTag: ""            # falls back to global.imageTag; CI sets per release
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 3000
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "1",    memory: "1Gi"   }
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+# ── MongoDB ───────────────────────────────────────────────────────────────────
+# For production prefer a managed service (Aliyun MongoDB or Atlas) and set
+# `mongo.external: true` + connection URI in secrets.
+mongo:
+  external: false
+  image: mongo:7
+  storageSize: 20Gi
+  resources:
+    requests: { cpu: "200m", memory: "512Mi" }
+    limits:   { cpu: "1",    memory: "2Gi"   }
+  database: genflow
+  # If external=true, set this and the secret will provide it via genflow.MONGO_URI
+  uri: ""
+
+# ── Redis ─────────────────────────────────────────────────────────────────────
+redis:
+  external: false
+  image: redis:7-alpine
+  resources:
+    requests: { cpu: "50m",  memory: "64Mi"  }
+    limits:   { cpu: "200m", memory: "256Mi" }
+  uri: ""
+
+# ── OSS (Aliyun) ──────────────────────────────────────────────────────────────
+# Always set in values-test/prod. Leave blank in values-local for LocalStorage mode.
+oss:
+  endpoint: ""
+  bucket: ""
+  region: ""
+  accessKeyId: ""
+  accessKeySecret: ""
+
+# ── Secrets (non-OSS) ─────────────────────────────────────────────────────────
+# Required: random strings of >= 32 chars (the backend refuses to start
+# otherwise). Never commit them — put them in an untracked values file, e.g.
+# values-secrets.local.yaml (see values-secrets.example.yaml).
+secrets:
+  jwtSecret: ""
+  uploadSignatureKey: ""
+
+# ── Auth / self-hosting switches (see backend/config.py) ──────────────────────
+auth:
+  allowRegistration: true
+  smsMock: false   # dev only: accept SMS login without Aliyun SMS (code in backend log)
+
+# ── Gateway (nginx) — single entrypoint when there is no ingress controller ───
+gateway:
+  enabled: false
+  image: nginx:1.27-alpine
+  service:
+    type: LoadBalancer   # OrbStack / Docker Desktop expose it on localhost:<port>
+    port: 8090
+    nodePort: null       # set when type=NodePort
+  resources:
+    requests: { cpu: "20m",  memory: "32Mi"  }
+    limits:   { cpu: "500m", memory: "128Mi" }
+
+# ── Ingress ───────────────────────────────────────────────────────────────────
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    enabled: false
+    secretName: genflow-tls
+  annotations: {}
+
+# ── Storage backend wiring (LocalStorage vs OSSStorage) ───────────────────────
+storage:
+  # "local" | "oss" | "auto" (auto = oss if oss.accessKeyId set else local)
+  backend: auto
+  # When backend=local, this PVC is shared by backend/worker/Jobs.
+  pvc:
+    enabled: true
+    storageSize: 50Gi
+    accessMode: ReadWriteMany   # ACK: nas storageclass supports RWX; Docker Desktop: use RWO

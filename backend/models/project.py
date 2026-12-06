@@ -1,0 +1,477 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from beanie import Document, PydanticObjectId
+from pydantic import BaseModel, Field
+
+# ── Shared sub-models ────────────────────────────────────────────────────────
+
+class GroupDef(BaseModel):
+    name: str = Field(description="分组名称，前端展示用")
+    color: str = Field(description="分组颜色，十六进制色值，如 #3B82F6")
+
+class SampleMeta(BaseModel):
+    sample_id: str = Field(description="样本唯一标识，通常由前端生成")
+    name: str = Field(description="样本显示名称")
+    group: str = Field(description="样本所属分组名称，空字符串表示未分配")
+    donor_id: Optional[str] = Field(default=None, description="供体唯一标识（用于同供体技术重复聚合，留空则默认按 sample_id）")
+    batch: Optional[str] = Field(default=None, description="批次/中心标识（可选，用于 Step 08 pseudobulk 协变量校正 ~ batch + group）")
+    oss_prefix: Optional[str] = Field(default=None, description="该样本上传文件在存储中的前缀路径")
+
+class GroupingConfig(BaseModel):
+    groups: List[GroupDef] = Field(default=[], description="项目下的所有分组定义")
+    samples: List[SampleMeta] = Field(default=[], description="项目下的所有样本元数据")
+    control_group: Optional[str] = Field(default=None, description="对照组分组名称，差异分析时使用")
+    disease_group: Optional[str] = Field(default=None, description="疾病/处理组分组名称，差异分析时使用")
+
+class FileRef(BaseModel):
+    key: str = Field(description="文件在对象存储或本地存储中的 key")
+    filename: str = Field(description="原始文件名")
+    size_bytes: int = Field(default=0, description="文件大小，单位字节")
+    file_type: str = Field(description="文件类型：rds、png、pdf、csv、html、log")
+
+
+# ── Step cache (denormalised snapshot for fast UI reads) ─────────────────────
+
+class StepCache(BaseModel):
+    """Mirrors the last-known state of each step; updated after every step transition."""
+    step: int = Field(description="步骤编号 1-12")
+    name: str = Field(description="步骤中文名称")
+    status: str = Field(default="pending", description="步骤状态：pending|ready|running|done|failed|stale")
+    stale: bool = Field(default=False, description="是否为 stale 状态，表示下游结果可能需要重跑")
+    run_count: int = Field(default=0, description="该步骤累计运行次数")
+    outputs: List[FileRef] = Field(default=[], description="步骤生成的输出文件列表")
+    last_started_at: Optional[datetime] = Field(default=None, description="最近一次开始时间")
+    last_finished_at: Optional[datetime] = Field(default=None, description="最近一次结束时间")
+    last_run_id: Optional[str] = Field(default=None, description="最近一次运行记录 ID（ObjectId 字符串）")
+    error_message: str = Field(default="", description="失败时的错误信息")
+    log_key: str = Field(default="", description="日志文件在存储中的 key")
+
+    @property
+    def duration_seconds(self) -> Optional[float]:
+        if self.last_started_at and self.last_finished_at:
+            return (self.last_finished_at - self.last_started_at).total_seconds()
+        return None
+
+
+# ── Project (config + cache, no runtime state) ───────────────────────────────
+
+class Project(Document):
+    user_id: PydanticObjectId = Field(description="项目所属用户 ID")
+    name: str = Field(description="项目名称")
+    description: str = Field(default="", description="项目描述")
+    # Tissue preset (see TISSUE_PRESETS): picks the default marker library for
+    # step 6, which subtype steps (9-11) run by default, and step 8's DEG cell
+    # types. Existing projects predate presets and were all liver → default.
+    tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | generic")
+    # Which STEP_DEFAULT_PARAMS generation this project resolves defaults from.
+    # Missing on documents created before versioning -> 1 (legacy values).
+    param_defaults_version: int = Field(default=1, description="默认参数版本；旧项目为 1，保持其原有默认值")
+    grouping: Optional[GroupingConfig] = Field(default=None, description="样本分组与样本元数据配置")
+
+    # Per-step user-configured params: {"1": {...}, "2": {...}, ...}
+    step_params: dict = Field(default={}, description="每个步骤的用户自定义参数，键为步骤编号字符串")
+
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="项目创建时间")
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="项目最后更新时间")
+
+    # Denormalised step state for fast UI rendering
+    step_cache: List[StepCache] = Field(default=[], description="12 个步骤的缓存状态，用于前端快速渲染")
+
+    # Points to the most recent PipelineRun (any status)
+    current_run_id: Optional[PydanticObjectId] = Field(default=None, description="当前/最近一次运行 ID")
+
+    result_url: Optional[str] = Field(default=None, description="结果报告访问 URL")
+
+    # Annotation review gate: pipeline_flow pauses after step 6 until the user
+    # confirms (or overrides) the auto-annotation via AnnotationReview. Reset
+    # to False whenever step 6 reruns so a re-annotated project re-enters the
+    # review queue. Skipping the gate is opt-in via require_annotation_review.
+    annotation_confirmed: bool = Field(default=False, description="用户是否已确认自动注释结果")
+    require_annotation_review: bool = Field(default=True, description="是否必须在步骤 6 后进入人工注释审核")
+
+    # User edits captured at AnnotationReview time. Applied by
+    # `06b_apply_overrides.R` before step 7 runs, so downstream subtype/DEG
+    # analyses see the human-curated cell types, not the auto-annotated ones.
+    # Shape: [{ "cluster_id": str, "action": "rename"|"merge"|"drop",
+    #           "new_label": str?, "merge_into": str? }]
+    annotation_overrides: List[dict] = Field(default=[], description="注释审核阶段用户提交的覆盖操作列表")
+
+    # Per-page in-progress UI drafts (annotation review edits, marker editor
+    # state), keyed by page name. Lets unsaved work continue on another device;
+    # cleared when the work is committed. Opaque JSON blobs owned by the client.
+    drafts: dict = Field(default={}, description="前端各页面的未提交草稿，按页面名存储，用于跨设备续编")
+
+    def init_step_cache(self):
+        """Populate step_cache with all 12 steps in pending/ready state."""
+        self.step_cache = [
+            StepCache(step=num, name=name,
+                      status="ready" if num == 1 else "pending")
+            for num, name, _ in STEP_DEFINITIONS
+        ]
+
+    def get_preset(self) -> dict:
+        return TISSUE_PRESETS.get(self.tissue_preset) or TISSUE_PRESETS["liver"]
+
+    def get_default_step_params(self, step_num: int) -> dict:
+        """Defaults for this project before any user override: the catalog,
+        pinned to legacy values for pre-version-2 projects, then the tissue preset."""
+        defaults = dict(STEP_DEFAULT_PARAMS.get(step_num, {}))
+        if self.param_defaults_version < 2:
+            defaults.update(LEGACY_DEFAULT_OVERRIDES.get(step_num, {}))
+        preset = self.get_preset()
+        if step_num in SUBTYPE_STEPS:
+            defaults["enabled"] = step_num in preset["subtype_steps"]
+        if step_num == 8:
+            defaults["deg_cell_types"] = list(preset["deg_cell_types"])
+        return defaults
+
+    def get_step_params(self, step_num: int) -> dict:
+        params = self.get_default_step_params(step_num)
+        params.update(self.step_params.get(str(step_num), {}))
+        return params
+
+    # ── Cell-type marker library (step 6) ────────────────────────────────────
+    # The marker gene sets that drive auto-annotation live only in
+    # pipeline/r_scripts/06_annotation.R. We surface them here so the frontend can edit
+    # them per-project; the resolved library is injected into step-6 params by
+    # flows.pipeline._get_merged_params and consumed by 06_annotation.R.
+    def has_custom_markers(self) -> bool:
+        custom = (self.step_params.get("6") or {}).get("custom_markers")
+        return bool(isinstance(custom, dict) and len(custom) > 0)
+
+    def get_celltype_markers(self) -> dict:
+        """Effective marker library: the user's edited set if present, else the
+        tissue preset's builtin library."""
+        custom = (self.step_params.get("6") or {}).get("custom_markers")
+        if isinstance(custom, dict) and len(custom) > 0:
+            return custom
+        return {k: list(v) for k, v in self.get_preset()["markers"].items()}
+
+    def has_custom_subtype_markers(self, step_num: int) -> bool:
+        stored = self.step_params.get(str(step_num)) or {}
+        custom = stored.get("subtype_markers")
+        custom_pol = stored.get("polarization_markers") if step_num == 11 else None
+        return bool(
+            (isinstance(custom, dict) and len(custom) > 0)
+            or (isinstance(custom_pol, dict) and len(custom_pol) > 0)
+        )
+
+    def get_subtype_config(self, step_num: int) -> dict:
+        """Effective subtype panel for steps 9/10/11: user override if present,
+        else the builtin default from DEFAULT_SUBTYPE_CONFIGS."""
+        base = DEFAULT_SUBTYPE_CONFIGS.get(str(step_num)) or {}
+        stored = self.step_params.get(str(step_num)) or {}
+        custom = stored.get("subtype_markers")
+        markers = (
+            {k: list(v) for k, v in custom.items()}
+            if isinstance(custom, dict) and len(custom) > 0
+            else {k: list(v) for k, v in (base.get("markers") or {}).items()}
+        )
+        custom_targets = stored.get("target_cell_types")
+        targets = (
+            list(custom_targets)
+            if isinstance(custom_targets, list) and len(custom_targets) > 0
+            else list(base.get("target_cell_types") or [])
+        )
+        out = {
+            "target_cell_types": targets,
+            "markers": markers,
+            "is_custom": self.has_custom_subtype_markers(step_num),
+        }
+        if step_num == 11:
+            custom_pol = stored.get("polarization_markers")
+            out["polarization_markers"] = (
+                {k: list(v) for k, v in custom_pol.items()}
+                if isinstance(custom_pol, dict) and len(custom_pol) > 0
+                else {k: list(v) for k, v in (base.get("polarization_markers") or {}).items()}
+            )
+        return out
+
+    class Settings:
+        name = "projects"
+
+
+# ── Pipeline step catalogue ──────────────────────────────────────────────────
+
+# ── Step parameter catalog ──────────────────────────────────────────────────
+# The single source of truth for step defaults and allowed options. The
+# frontend (frontend/lib/generated/step-catalog.json) and the report
+# (pipeline/quarto_report/step-defaults.json) are generated from this module by
+# backend/scripts/export_step_catalog.py; CI fails when they are stale.
+#
+# Defaults version 2 adopted the values the web UI had been sending (they had
+# drifted apart from this table). Projects created before that keep resolving
+# the version-1 values for the keys that changed — see LEGACY_DEFAULT_OVERRIDES.
+PARAM_DEFAULTS_VERSION = 2
+
+STEP_DEFAULT_PARAMS: dict = {
+    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True},
+    2:  {"min_genes": 200, "max_genes": 5000, "max_mt_pct": 20, "max_percent_hb": 5,
+        "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3},
+    3:  {"method": "LogNormalize", "n_variable_features": 2000,
+        "scale_factor": 10000, "regress_vars": ["percent.mt"],
+        "cellcycle_score": True},  # LogNormalize is more memory-efficient for large cohorts
+    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "orig.ident", "theta": 2, "max_iter": 20},
+    5:  {"n_pcs": 30, "resolution": 0.6, "n_neighbors": 30, "cluster_algo": "Louvain"},
+    6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
+        "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True},
+    # database (step 7) / organism (step 8) are injected per-run from the
+    # project-level organism on step 1 — not stored here, to avoid showing a
+    # stale species in the report.
+    7:  {"min_cells": 10, "compute_centrality": True,
+        "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"],
+        "focus_cell_type": ""},
+    8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
+        "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
+        "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
+        "gsea_rank_metric": "log2fc", "filter_housekeeping": True},
+    9:  {"subtype_resolution": 0.4, "enabled": True},
+    10: {"subtype_resolution": 0.4, "enabled": True},
+    11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
+    12: {"title": ""},
+}
+
+# Version-1 values of the defaults that changed in version 2. Applied to projects
+# with param_defaults_version < 2 so an existing project never silently changes
+# the parameters it was analysed with (projects created via the API stored no
+# explicit params and relied on these).
+LEGACY_DEFAULT_OVERRIDES: dict = {
+    2:  {"min_genes": 500, "max_genes": 6000, "max_percent_hb": 100},
+    4:  {"batch_key": "sample"},
+    5:  {"resolution": 0.5, "n_neighbors": 20},
+    9:  {"subtype_resolution": 0.3},
+    10: {"subtype_resolution": 0.3},
+    11: {"subtype_resolution": 0.3},
+}
+
+# Backend parameters without a control in the web UI, and why.
+BACKEND_ONLY_PARAMS: dict = {
+    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"},
+    4:  {"enable_harmony": "legacy switch; integration_method decides"},
+    6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
+         "proportion_test": "always on; no UI control yet"},
+    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"},
+    8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
+         "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)",
+         "filter_housekeeping": "filters MT/ribo/housekeeping genes before ORA/GSEA (default: true)"},
+    12: {"title": "defaults to the project name"},
+}
+
+STEP_PARAM_SCHEMA: dict = {
+    1: [
+        {"key": "min_cells",    "label": "最少细胞数",      "type": "int",    "desc": "基因至少在几个细胞中表达"},
+        {"key": "min_features", "label": "最少基因数",      "type": "int",    "desc": "细胞至少检测到几个基因"},
+        {"key": "genome",       "label": "参考基因组",      "type": "select", "options": ["GRCh38", "GRCm38"], "desc": "物种参考基因组版本"},
+    ],
+    2: [
+        {"key": "min_genes",      "label": "最少基因数",           "type": "int",   "desc": "过滤低质量细胞"},
+        {"key": "max_genes",      "label": "最多基因数",           "type": "int",   "desc": "过滤双联体"},
+        {"key": "max_mt_pct",     "label": "线粒体比例上限 (%)",   "type": "float", "desc": "过滤死亡细胞"},
+        {"key": "max_percent_hb", "label": "血红蛋白比例上限 (%)", "type": "float", "desc": "100=关闭；血液污染时下调"},
+    ],
+    3: [
+        {"key": "method",               "label": "标准化方法", "type": "select", "options": ["LogNormalize", "SCTransform"], "desc": "SCTransform 适合多样本"},
+        {"key": "n_variable_features",  "label": "高变基因数", "type": "int",    "desc": "用于降维的特征基因数"},
+        {"key": "scale_factor",         "label": "缩放因子",   "type": "int",    "desc": "仅 LogNormalize 使用"},
+        {"key": "regress_vars",         "label": "回归变量",   "type": "multi",  "options": ["percent.mt", "nCount_RNA", "S.Score", "G2M.Score"], "desc": "ScaleData/SCTransform 回归掉的变量"},
+    ],
+    4: [
+        {"key": "enable_harmony", "label": "启用 Harmony", "type": "bool",  "desc": "多样本时建议开启"},
+        {"key": "batch_key",      "label": "批次字段",     "type": "str",   "desc": "样本元数据中表示批次的列名"},
+        {"key": "theta",          "label": "Theta 系数",   "type": "float", "desc": "越大批次矫正越激进"},
+        {"key": "max_iter",       "label": "最大迭代次数", "type": "int",   "desc": "Harmony 最大迭代数"},
+    ],
+    5: [
+        {"key": "n_pcs",        "label": "PCA 主成分数", "type": "int",    "desc": "建议 20-50"},
+        {"key": "resolution",   "label": "聚类分辨率",   "type": "float",  "desc": "越大聚类数越多 (0.1-2.0)"},
+        {"key": "n_neighbors",  "label": "近邻数",       "type": "int",    "desc": "UMAP 近邻数 (10-30)"},
+        {"key": "cluster_algo", "label": "聚类算法",     "type": "select", "options": ["Louvain", "Leiden"], "desc": "Leiden 更稳定，需 leidenalg；缺失时回退 Louvain"},
+    ],
+    6: [
+        {"key": "marker_source", "label": "标记基因库",     "type": "select", "options": ["builtin", "custom"], "desc": "builtin 为内置肝脏细胞库"},
+        {"key": "min_pct",       "label": "最低表达比例",   "type": "float",  "desc": "marker 基因最低表达细胞比例"},
+        {"key": "min_logfc",     "label": "Marker log2FC 阈值", "type": "float", "desc": "FindAllMarkers logfc.threshold"},
+        {"key": "top_markers_per_cluster", "label": "每簇 top N marker", "type": "int", "desc": "dotplot 每簇展示的 marker 数"},
+    ],
+    7: [
+        {"key": "database",  "label": "CellChat 数据库", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库"},
+        {"key": "db_subset", "label": "LR 数据库子集",   "type": "multi",  "options": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"], "desc": "纤维化研究建议包含 ECM-Receptor"},
+        {"key": "min_cells", "label": "最少细胞数",      "type": "int",    "desc": "细胞类型至少需要的细胞数"},
+        {"key": "compute_centrality", "label": "计算信号中心度", "type": "bool", "desc": "netAnalysis_computeCentrality"},
+        {"key": "focus_cell_type", "label": "信号变化焦点细胞群", "type": "str", "desc": "留空则自动选择组间通讯变化最大的细胞类型"},
+    ],
+    8: [
+        {"key": "organism",       "label": "物种",       "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
+        {"key": "deg_cell_types", "label": "差异分析目标细胞类型", "type": "multi", "options": ["EC", "LSEC", "Macrophage", "Hepatocyte", "Cholangiocyte", "T_cell", "B_cell", "NK_cell", "Fibroblast", "Neutrophil", "Plasma_cell", "pDC", "Platelet"], "desc": "留空则按组织预设自动选择主要细胞类型"},
+        {"key": "deg_test",       "label": "差异检验方法", "type": "select", "options": ["wilcox", "MAST", "DESeq2", "t"], "desc": "MAST/DESeq2 需对应包；缺失时回退 wilcox"},
+        {"key": "pvalue_cutoff",  "label": "P 值阈值",   "type": "float",  "desc": "富集显著性阈值"},
+        {"key": "qvalue_cutoff",  "label": "Q 值阈值",   "type": "float",  "desc": "FDR 校正后阈值"},
+        {"key": "p_adj_method",   "label": "多重检验校正", "type": "select", "options": ["BH", "bonferroni", "holm", "BY", "none"], "desc": "富集 p 值校正方法"},
+        {"key": "top_terms",      "label": "展示 top N 富集项", "type": "int", "desc": "dotplot 展示的富集条目数"},
+        {"key": "gsea_rank_metric", "label": "GSEA 基因排序指标", "type": "select", "options": ["log2fc", "signed_stat"], "desc": "log2fc 为默认效应量排序；signed_stat 结合显著性 (-log10 p) 抑制低表达噪音"},
+    ],
+    9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "EC 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 EC 亚群分析"}],
+    10: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "LSEC 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 LSEC 亚群分析"}],
+    11: [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "Mac 亚群聚类分辨率"},
+        {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 Mac 亚群分析"},
+        {"key": "polarization_score", "label": "M1/M2 极化评分", "type": "bool", "desc": "计算巨噬细胞 M1/M2 模块评分"}],
+    12: [{"key": "title", "label": "报告标题", "type": "str", "desc": "留空则使用项目名称"}],
+}
+
+# ── Default cell-type marker library ─────────────────────────────────────────
+# Consumed by pipeline/r_scripts/06_annotation.R for marker-based auto-annotation.
+# This is the project's canonical default classification; users may override it
+# per-project via PUT /api/projects/{id}/annotation/markers. Keep gene symbols
+# as HGNC where possible — 06_annotation.R intersects them against the object's
+# rownames, so unmatched symbols are simply ignored (no error).
+# Step-6 auto-annotation library: MAJOR cell lineages only. The keys are the
+# `cell_type` values written onto the Seurat object, and downstream steps key off
+# them by exact string — 08_enrichment_comp.R / 09_ec_subtype.R / 10_lsec_subtype.R
+# / 11_mac_subtype.R / 07_cellchat.R expect "EC", "LSEC", "Macrophage", "T_cell".
+# So the names here MUST match that contract (this is why the old plural
+# "Endothelial_cells"/"Macrophages"/"T_cells" keys — and the missing "LSEC" —
+# silently zeroed out every downstream analysis).
+#
+# Subtypes are intentionally NOT here: mixing sub-lineages (PV/CV/Ly EC, LSEC
+# zones, Kupffer, mono-derived Mac) into the same which.max competition splits
+# the endothelial/macrophage signal across many overlapping sets, collapsing
+# real EC clusters to "Unknown". Subtyping is done later by steps 9/10/11, which
+# carry their own marker panels (see DEFAULT_SUBTYPE_MARKERS below for reference).
+DEFAULT_CELLTYPE_MARKERS: dict = {
+    "Hepatocyte":    ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
+    "Cholangiocyte": ["KRT19", "KRT7", "EPCAM", "SOX9", "CFTR", "DCDC2", "KCNJ16", "ANXA4"],
+    "EC":            ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
+    "LSEC":          ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
+    "Macrophage":    ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
+    "Neutrophil":    ["FCGR3B", "CSF3R", "CXCR2", "S100A8", "S100A9", "CXCL8", "PROK2"],
+    "pDC":           ["LILRA4", "CLEC4C", "IL3RA", "IRF7", "TCF4", "LRRC26"],
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "SDC1", "TNFRSF17", "XBP1", "IGHG1", "IGHG3"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
+    "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
+                      "RGS5", "TAGLN", "MYL9"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1", "ITGA2B"],
+}
+
+# ── Tissue presets ───────────────────────────────────────────────────────────
+# Steps 9-11 (EC / LSEC / macrophage subtyping) are liver-specific, and step 8
+# runs DEG + enrichment on a fixed set of cell types. A preset bundles sensible
+# defaults for a tissue; every value stays user-editable per project.
+#   markers         step-6 annotation library (cell_type names written to Seurat)
+#   subtype_steps   which of steps 9-11 run by default
+#   deg_cell_types  step-8 targets; [] = the most abundant annotated types
+SUBTYPE_STEPS = (9, 10, 11)
+
+PBMC_CELLTYPE_MARKERS: dict = {
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD2"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "KLRF1", "PRF1", "NCAM1"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "TNFRSF17", "XBP1"],
+    "CD14_Monocyte": ["CD14", "LYZ", "S100A8", "S100A9", "VCAN", "FCN1"],
+    "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
+    "DC":            ["FCER1A", "CD1C", "CLEC10A"],
+    "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1"],
+}
+
+GENERIC_CELLTYPE_MARKERS: dict = {
+    "Epithelial":   ["EPCAM", "KRT8", "KRT18", "KRT19", "CDH1"],
+    "EC":           ["PECAM1", "VWF", "CDH5", "CLDN5", "KDR"],
+    "Fibroblast":   ["COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"],
+    "Pericyte_SMC": ["RGS5", "ACTA2", "TAGLN", "MYH11", "PDGFRB"],
+    "Macrophage":   ["CD68", "CD163", "C1QA", "C1QB", "AIF1"],
+    "Monocyte":     ["CD14", "LYZ", "S100A8", "S100A9", "FCN1"],
+    "T_cell":       ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R"],
+    "NK_cell":      ["GNLY", "NKG7", "KLRD1", "PRF1"],
+    "B_cell":       ["MS4A1", "CD79A", "CD79B", "CD19"],
+    "Plasma_cell":  ["JCHAIN", "MZB1", "TNFRSF17"],
+    "Mast_cell":    ["TPSAB1", "CPA3", "KIT", "MS4A2"],
+}
+
+TISSUE_PRESETS: dict = {
+    "liver": {
+        "label": {"zh": "肝脏", "en": "Liver"},
+        "markers": DEFAULT_CELLTYPE_MARKERS,
+        "subtype_steps": [9, 10, 11],
+        "deg_cell_types": ["EC", "Macrophage"],
+    },
+    "pbmc": {
+        "label": {"zh": "外周血 (PBMC)", "en": "Blood (PBMC)"},
+        "markers": PBMC_CELLTYPE_MARKERS,
+        "subtype_steps": [],
+        "deg_cell_types": ["T_cell", "CD14_Monocyte", "B_cell"],
+    },
+    "generic": {
+        "label": {"zh": "通用组织", "en": "Other tissue"},
+        "markers": GENERIC_CELLTYPE_MARKERS,
+        "subtype_steps": [],
+        "deg_cell_types": [],
+    },
+}
+
+
+# ── Default subtype marker configurations (Steps 9, 10, 11) ──────────────────
+# Single source of truth for subtype re-clustering panels, injected by
+# flows.pipeline._get_merged_params() and editable per project via
+# /api/projects/{id}/annotation/subtype-markers/{step}.
+DEFAULT_SUBTYPE_CONFIGS: dict = {
+    "9": {
+        "label": {"zh": "EC 内皮亚群 (Step 9)", "en": "EC Subtypes (Step 9)"},
+        "target_cell_types": ["EC", "LSEC"],
+        "markers": {
+            "Artery EC":    ["GJA5", "LTBP4", "FBLN2", "CXCL12", "EFNB2"],
+            "Capillary EC": ["CA4", "RGCC", "HPGD", "BTNL9", "PRX"],
+            "Vein EC":      ["ACKR1", "PLVAP", "IL6ST", "ADGRG6"],
+            "Tip EC":       ["ESM1", "APLN", "PGF", "ANGPT2"],
+            "Lymph EC":     ["PROX1", "LYVE1", "PDPN", "CCL21"],
+            "LSEC":         ["STAB1", "STAB2", "CLEC4G", "FCN2", "FCN3"],
+        },
+    },
+    "10": {
+        "label": {"zh": "LSEC 肝窦内皮亚群 (Step 10)", "en": "LSEC Subtypes (Step 10)"},
+        "target_cell_types": ["LSEC"],
+        "markers": {
+            "Zone 1 LSEC":    ["FCN2", "FCN3", "C1QB", "C1QC", "CLEC1B"],
+            "Zone 2 LSEC":    ["CLEC4G", "CLEC4M", "LYVE1", "STAB1"],
+            "Zone 3 LSEC":    ["STAB2", "CD14", "ICAM1", "VCAM1"],
+            "Activated LSEC": ["PECAM1", "CDH5", "VWF", "KDR", "NOS3"],
+        },
+    },
+    "11": {
+        "label": {"zh": "Macrophage 巨噬细胞亚群 (Step 11)", "en": "Macrophage Subtypes (Step 11)"},
+        "target_cell_types": ["Macrophage"],
+        "markers": {
+            "Kupffer Cell":      ["VSIG4", "TIMD4", "MARCO", "CD163", "CLEC4F"],
+            "Monocyte-derived":  ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+            "Inflammatory Mac":  ["IL1B", "TNF", "CXCL8", "CCL3", "CCL4"],
+            "Anti-inflam Mac":   ["MRC1", "CD163", "IL10", "TGFB1", "FOLR2"],
+            "Proliferating Mac": ["MKI67", "TOP2A", "PCNA", "STMN1"],
+        },
+        "polarization_markers": {
+            "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+            "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"],
+        },
+    },
+}
+
+
+STEP_DEFINITIONS = [
+    (1,  "数据解析",           "01_parse_data.R"),
+    (2,  "质量控制",           "02_qc_filter.R"),
+    (3,  "标准化",             "03_normalize.R"),
+    (4,  "批次矫正 (Harmony)", "04_batch_correct.R"),
+    (5,  "降维 & 聚类",        "05_clustering.R"),
+    (6,  "细胞类型注释",       "06_annotation.R"),
+    (7,  "细胞通讯分析",       "07_cellchat.R"),
+    (8,  "差异表达与富集分析", "08_enrichment_comp.R"),
+    (9,  "EC 亚群分析",        "09_ec_subtype.R"),
+    (10, "LSEC 亚群分析",      "10_lsec_subtype.R"),
+    (11, "Mac 亚群分析",       "11_mac_subtype.R"),
+    (12, "报告生成",           "12_generate_report.R"),
+]

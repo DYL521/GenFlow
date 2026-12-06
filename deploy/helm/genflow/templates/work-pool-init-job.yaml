@@ -1,0 +1,76 @@
+---
+# Runs once on install/upgrade to:
+#   1. Create the Kubernetes work pool (idempotent via --overwrite).
+#   2. Register deployments with the right image + resources for K8s Jobs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-work-pool-init
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "genflow.labels" . | nindent 8 }}
+        app.kubernetes.io/component: work-pool-init
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: init
+          image: {{ include "genflow.image" (dict "Values" .Values "image" .Values.prefectWorker.image "tag" .Values.prefectWorker.imageTag) }}
+          imagePullPolicy: {{ .Values.prefectWorker.imagePullPolicy }}
+          # Pull full app env so deploy.py can forward it into K8s Job job_variables
+          envFrom:
+            - configMapRef: { name: {{ .Release.Name }}-config }
+            - secretRef:    { name: {{ .Release.Name }}-secrets }
+          env:
+            - name: PREFECT_API_URL
+              value: {{ include "genflow.prefectApiUrl" . | quote }}
+            - name: PREFECT_WORK_POOL
+              value: {{ .Values.prefectWorker.pool | quote }}
+            - name: PREFECT_JOB_IMAGE
+              value: {{ include "genflow.image" (dict "Values" .Values "image" .Values.prefectWorker.image "tag" .Values.prefectWorker.imageTag) | quote }}
+            - name: PREFECT_JOB_IMAGE_PULL_POLICY
+              value: {{ .Values.prefectWorker.imagePullPolicy | quote }}
+            - name: PREFECT_JOB_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: PREFECT_JOB_CPU
+              value: {{ .Values.jobTiers.standard.cpu | quote }}
+            - name: PREFECT_JOB_MEMORY
+              value: {{ .Values.jobTiers.standard.memory | quote }}
+            - name: PREFECT_JOB_CPU_HEAVY
+              value: {{ .Values.jobTiers.heavy.cpu | quote }}
+            - name: PREFECT_JOB_MEMORY_HEAVY
+              value: {{ .Values.jobTiers.heavy.memory | quote }}
+            - name: REGISTER_HEAVY_TIER
+              value: "1"
+            - name: PREFECT_WORK_POOL_TYPE
+              value: "kubernetes"
+            {{- if and (eq (include "genflow.storageBackend" .) "local") .Values.storage.pvc.enabled }}
+            - name: ANALYSIS_PVC
+              value: "{{ .Release.Name }}-analysis-data"
+            {{- end }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              echo "Waiting for Prefect API at $PREFECT_API_URL ..."
+              until python -c "import urllib.request,sys;urllib.request.urlopen('$PREFECT_API_URL/health',timeout=3)" >/dev/null 2>&1; do
+                sleep 3
+              done
+              echo "API ready."
+              python flows/init_pool.py
+              echo "Registering deployments ..."
+              python flows/deploy.py
+              echo "Done."

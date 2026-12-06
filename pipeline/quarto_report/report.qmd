@@ -1,0 +1,114 @@
+---
+title: "`r params$project_name`"
+subtitle: "`r paste0(paste(trimws(strsplit(params$groups, ',')[[1]]), collapse=' · '), ' · scRNA-seq 分析报告')`"
+date: today
+date-format: "YYYY年MM月DD日"
+params:
+  project_id:    ""
+  project_name:  "GenFlow 分析报告"
+  figures_dir:   ""
+  tables_dir:    ""
+  results_dir:   ""
+  disease_group: "Disease"
+  control_group: "Control"
+  groups:        "Control,Disease"
+  organism:      "human"
+format:
+  html:
+    embed-resources: true
+    theme: [cosmo, genflow.scss]
+    toc: true
+    toc-location: left
+    toc-title: "目录"
+    toc-depth: 3
+    toc-expand: true
+    # H2 section numbering — pairs with the 一/二/三/四/五 prefixes in
+    # section titles for visual grouping in the TOC sidebar.
+    number-sections: false
+    fig-width: 8
+    fig-height: 6
+    lang: zh
+    # Click-to-zoom lightbox JS for every figure.
+    include-after-body: lightbox.html
+    # Nature CSL is html-only: pandoc fetches the URL, but typst's
+    # #set bibliography(style:) rejects a URL ("unknown style") and aborts the
+    # whole PDF render. Typst falls back to its built-in default style instead.
+    csl: https://www.zotero.org/styles/nature
+  typst:
+    mainfont: "Noto Sans CJK SC"
+    sansfont: "Noto Sans CJK SC"
+    fontsize: 10.5pt
+    papersize: a4
+    margin:
+      x: 2cm
+      y: 2.5cm
+    toc: true
+    toc-depth: 2
+    section-numbering: "1.1.a"
+crossref:
+  fig-title: "图"
+  tbl-title: "表"
+  fig-prefix: "图"
+  tbl-prefix: "表"
+  title-delim: " ·"
+bibliography: genflow-refs.bib  # no underscore: Quarto escapes "_" in the typst #bibliography() path, breaking PDF render
+link-citations: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup, include=FALSE}
+library(jsonlite)
+# Use png device — avoids X11/Cairo dependency on headless macOS/Linux
+options(bitmapType = "cairo")
+if (.Platform$OS.type == "unix" && Sys.info()["sysname"] == "Darwin") {
+  options(bitmapType = "quartz")
+}
+source(file.path(dirname(knitr::current_input(dir = TRUE)), "R/utils.R"))
+stats <- load_stats()
+```
+
+<div class="genflow-brand">Gen<span>Flow</span> Report</div>
+<div class="meta-badges">
+  <span class="meta-badge">🧬 `r paste(get_groups(), collapse=' / ')`</span>
+  <span class="meta-badge">🔬 scRNA-seq</span>
+  <span class="meta-badge">📅 `r format(Sys.Date(), '%Y-%m-%d')`</span>
+</div>
+
+```{r}
+#| echo: false
+#| output: asis
+render_run_summary()
+```
+
+---
+
+{{< include sections/01_overview.qmd >}}
+
+{{< include sections/02_qc.qmd >}}
+
+{{< include sections/03_annotation.qmd >}}
+
+{{< include sections/04_deg.qmd >}}
+
+{{< include sections/05_enrichment.qmd >}}
+
+{{< include sections/06_cellchat.qmd >}}
+
+{{< include sections/07_ec_subtype.qmd >}}
+
+{{< include sections/08_lsec_subtype.qmd >}}
+
+{{< include sections/09_mac_subtype.qmd >}}
+
+{{< include sections/99_glossary.qmd >}}
+
+```{r}
+#| echo: false
+#| output: asis
+# Render the parameter appendix last — by this point every section has
+# called method_box() and cached its params via .GENFLOW_PARAMS_CACHE.
+render_params_appendix()
+```

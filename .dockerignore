@@ -1,0 +1,40 @@
+# Build context for docker/worker.Dockerfile and docker/r-base.Dockerfile (repo root).
+# Keep secrets, analysis data and dev clutter out of images.
+
+# Secrets / local config — never bake into an image
+**/.env
+**/.env.*
+!**/.env.example
+**/*-secrets.yaml
+**/values-secrets*.yaml
+**/kubeconfig*
+**/*.pem
+**/*.key
+
+# Data (mounted or uploaded at runtime)
+data/
+demo-data/
+
+# VCS / IDE / tooling
+.git/
+.github/
+.idea/
+.vscode/
+.claude/
+.ccb/
+.superpowers/
+.playwright-mcp/
+.jbeval/
+desgin/
+**/.DS_Store
+
+# Not needed by the worker image
+frontend/
+docs/
+deploy/
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+backend/.venv/
+backend/tests/

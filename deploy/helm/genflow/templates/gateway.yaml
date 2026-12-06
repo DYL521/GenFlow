@@ -1,0 +1,115 @@
+{{- /*
+Optional single entrypoint for clusters without an ingress controller
+(OrbStack / Docker Desktop / kind / minikube). Same routing as the Ingress and
+docker/nginx.conf: /api, /ws, /health -> backend, everything else -> frontend.
+*/ -}}
+{{- if .Values.gateway.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels:
+    {{- include "genflow.componentLabels" (dict "Values" .Values "Chart" .Chart "Release" .Release "Service" .Release.Service "component" "gateway") | nindent 4 }}
+data:
+  nginx.conf: |
+    events { worker_connections 1024; }
+    http {
+      include       /etc/nginx/mime.types;
+      default_type  application/octet-stream;
+      sendfile      on;
+      keepalive_timeout 65;
+      client_max_body_size 0;
+
+      upstream backend  { server {{ .Release.Name }}-backend:{{ .Values.backend.port }}; }
+      upstream frontend { server {{ .Release.Name }}-frontend:{{ .Values.frontend.port }}; }
+
+      map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+      server {
+        listen 8080;
+        location /api/ {
+          proxy_pass http://backend;
+          proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_request_buffering off;
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+        }
+        location /ws/ {
+          proxy_pass http://backend;
+          proxy_http_version 1.1;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_set_header Host $host;
+          proxy_read_timeout 86400s;
+        }
+        location /health { proxy_pass http://backend; }
+        location / {
+          proxy_pass http://frontend;
+          proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_read_timeout 60s;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels:
+    {{- include "genflow.componentLabels" (dict "Values" .Values "Chart" .Chart "Release" .Release "Service" .Release.Service "component" "gateway") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        {{- include "genflow.componentLabels" (dict "Values" .Values "Chart" .Chart "Release" .Release "Service" .Release.Service "component" "gateway") | nindent 8 }}
+      annotations:
+        checksum/config: {{ .Values.gateway | toJson | sha256sum | trunc 12 }}
+    spec:
+      containers:
+        - name: nginx
+          image: {{ .Values.gateway.image }}
+          ports:
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-gateway
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels:
+    {{- include "genflow.componentLabels" (dict "Values" .Values "Chart" .Chart "Release" .Release "Service" .Release.Service "component" "gateway") | nindent 4 }}
+spec:
+  type: {{ .Values.gateway.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: gateway
+  ports:
+    - name: http
+      port: {{ .Values.gateway.service.port }}
+      targetPort: http
+      {{- if and (eq .Values.gateway.service.type "NodePort") .Values.gateway.service.nodePort }}
+      nodePort: {{ .Values.gateway.service.nodePort }}
+      {{- end }}
+{{- end }}

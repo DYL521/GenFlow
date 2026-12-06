@@ -1,0 +1,41 @@
+.bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.55;
+  mix-blend-mode: multiply;
+}
+:global([data-theme="dark"]) .blob {
+  mix-blend-mode: screen;
+  opacity: 0.35;
+}
+.b1 {
+  width: 520px;
+  height: 520px;
+  top: -160px;
+  right: -120px;
+  background: radial-gradient(circle, var(--stain-jade) 0%, transparent 65%);
+}
+.b2 {
+  width: 380px;
+  height: 380px;
+  bottom: -120px;
+  left: -100px;
+  background: radial-gradient(circle, var(--stain-magenta) 0%, transparent 65%);
+}
+.b3 {
+  width: 280px;
+  height: 280px;
+  top: 35%;
+  right: 18%;
+  background: radial-gradient(circle, var(--stain-amber) 0%, transparent 65%);
+  opacity: 0.3;
+  animation: drift 16s ease-in-out infinite;
+}

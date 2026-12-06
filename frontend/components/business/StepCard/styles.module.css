@@ -1,0 +1,71 @@
+.step {
+  border: 1px solid var(--hairline);
+  border-radius: 11px;
+  background: var(--surface);
+  transition: border-color var(--d-fast) var(--ease);
+  overflow: hidden;
+}
+.step.open { border-color: var(--hairline); background: var(--surface-2); }
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: 12px 14px;
+  cursor: pointer;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.num {
+  width: 34px;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-mid);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--ff-mono);
+  font-size: var(--t-12);
+  font-weight: var(--w-s);
+  flex-shrink: 0;
+}
+.titleWrap { flex: 1; min-width: 0; }
+.title {
+  margin: 0;
+  font-family: var(--ff-sans);
+  font-weight: var(--w-s);
+  font-size: var(--t-14);
+  color: var(--ink);
+  letter-spacing: -0.005em;
+}
+.desc { margin: 2px 0 0; font-family: var(--ff-mono); font-size: var(--t-11); color: var(--ink-dim); }
+.meta { display: inline-flex; align-items: center; gap: var(--s-2); flex-shrink: 0; }
+.chev { color: var(--ink-dim); transition: transform var(--d-fast) var(--ease); }
+.step.open .chev { transform: rotate(180deg); }
+
+.body { padding: 4px 16px 16px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: var(--s-4); }
+.teach {
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-left: 3px solid var(--primary);
+  padding: 12px 14px;
+  background: var(--surface);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.teach h4 {
+  margin: 0 0 4px;
+  font-size: var(--t-12);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-family: var(--ff-mono);
+  color: var(--primary);
+}
+.teach p { margin: 0; font-size: var(--t-13); line-height: 1.6; color: var(--ink); white-space: pre-line; }
+
+.disclosure { background: transparent; border: 0; padding: var(--s-2) 0; color: var(--ink-mid); cursor: pointer; font-size: var(--t-12); font-family: var(--ff-mono); text-transform: uppercase; letter-spacing: 0.08em; display: inline-flex; align-items: center; gap: 4px; }
+.disclosure:hover { color: var(--ink); }

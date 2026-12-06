@@ -1,0 +1,30 @@
+{
+  "name": "frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:interactions": "node --test tests/product-interactions.test.cjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "axios": "^1.22.0",
+    "dayjs": "^1.11.23",
+    "echarts": "^6.1.0",
+    "lucide-react": "^1.87.0",
+    "next": "16.5.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "swr": "^2.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "typescript": "^6.0.3"
+  }
+}

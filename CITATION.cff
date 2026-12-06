@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: GenFlow
+message: >-
+  If you use GenFlow in your research, please cite this software using the
+  metadata from this file.
+type: software
+authors:
+  - alias: DYL521
+    name-particle: ""
+repository-code: https://github.com/DYL521/genflow
+license: MIT
+abstract: >-
+  GenFlow is an open-source web platform for single-cell RNA sequencing
+  (scRNA-seq) analysis covering 12 reproducible steps from data parsing, QC,
+  normalization, batch correction, clustering, interactive cell-type annotation
+  review, differential expression, pathway enrichment, CellChat cell-cell
+  communication, and subtype analysis to Quarto HTML/PDF report generation.
+keywords:
+  - scRNA-seq
+  - single-cell
+  - bioinformatics
+  - Seurat
+  - CellChat
+  - Quarto
+  - Prefect

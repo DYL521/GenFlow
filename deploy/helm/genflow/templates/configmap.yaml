@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+data:
+  MONGO_DB: {{ .Values.mongo.database | quote }}
+  PREFECT_API_URL: {{ include "genflow.prefectApiUrl" . | quote }}
+  PREFECT_WORK_POOL: {{ .Values.prefectWorker.pool | quote }}
+  STORAGE_BACKEND: {{ include "genflow.storageBackend" . | quote }}
+  STORAGE_WORK_DIR: "/data/analysis"
+  LOCAL_STORAGE_ROOT: "/data/analysis"
+  OSS_BUCKET: {{ .Values.oss.bucket | quote }}
+  OSS_ENDPOINT: {{ .Values.oss.endpoint | quote }}
+  OSS_REGION: {{ .Values.oss.region | quote }}
+  CORS_ORIGINS: "{{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.global.domain }}"
+  ALLOW_REGISTRATION: {{ .Values.auth.allowRegistration | quote }}
+  SMS_MOCK: {{ .Values.auth.smsMock | quote }}

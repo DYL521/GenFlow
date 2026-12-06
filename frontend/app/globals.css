@@ -1,0 +1,275 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   GenFlow — Foundation
+   A redesign rooted in the visual language of wet-lab science:
+     · warm specimen-paper backgrounds, jade-stain primary
+     · type as instrument labels (mono micro-caps) + journal display (Syne)
+     · light is the default — like looking at a microscope slide on paper
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Newsreader:ital,wght@0,500;0,600;0,700;1,500;1,600;1,700&family=Instrument+Serif:ital@0;1&display=swap');
+
+/* ── LIGHT (default) ─────────────────────────────────────────────────────── */
+:root, [data-theme="light"] {
+  /* Surfaces — warm off-white "lab paper" hierarchy */
+  --bg:           #f4f1e8;       /* page — bone / specimen card */
+  --bg-warm:      #efebde;       /* recessed wells, alt rows */
+  --surface:      #ffffff;       /* cards, sheets */
+  --surface-2:    #faf8f1;       /* nested cards */
+  --surface-3:    #efece3;       /* code wells, hover */
+  --ink-overlay:  rgba(26, 22, 14, 0.04);
+
+  /* Borders — warm taupe, never pure grey */
+  --border:        rgba(58, 48, 30, 0.10);
+  --border-strong: rgba(58, 48, 30, 0.18);
+  --hairline:      rgba(58, 48, 30, 0.06);
+
+  /* Ink scale */
+  --ink:       #1c1a14;          /* primary type — warm near-black */
+  --ink-mid:   #5a564a;          /* secondary */
+  --ink-dim:   #8a8678;          /* tertiary, placeholder, mono meta */
+  --ink-faint: #b8b2a0;
+
+  /* Stain palette — inspired by IHC / IF microscopy stains
+     primary jade = live, healthy cells; DAPI magenta = nuclei;
+     coral = inflammation; amber = warning; indigo = T cells */
+  --stain-jade:    #1f8b6e;       /* PRIMARY — CTAs, success */
+  --stain-jade-2:  #16735a;
+  --stain-jade-soft: rgba(31, 139, 110, 0.10);
+  --stain-jade-ink:  #0d3a2e;     /* for text-on-jade */
+
+  --stain-magenta: #c44a86;       /* DAPI / nuclei feel */
+  --stain-magenta-soft: rgba(196, 74, 134, 0.12);
+
+  --stain-coral:   #e26a4f;       /* running / processing */
+  --stain-coral-soft: rgba(226, 106, 79, 0.12);
+
+  --stain-amber:   #d49a2e;       /* warning, comparison */
+  --stain-amber-soft: rgba(212, 154, 46, 0.13);
+
+  --stain-indigo:  #3d4eb0;       /* info, T cells */
+  --stain-indigo-soft: rgba(61, 78, 176, 0.10);
+
+  --stain-rose:    #cc3a4e;       /* error */
+  --stain-rose-soft: rgba(204, 58, 78, 0.10);
+
+  /* Semantic */
+  --primary:        var(--stain-jade);
+  --primary-soft:   var(--stain-jade-soft);
+  --primary-ink:    #ffffff;
+  --running:        var(--stain-coral);
+  --running-soft:   var(--stain-coral-soft);
+  --success:        var(--stain-jade);
+  --warning:        var(--stain-amber);
+  --error:          var(--stain-rose);
+
+  /* Gradient (only used sparingly — petri dish hero, logo lockup) */
+  --grad-specimen:  radial-gradient(circle at 30% 30%,
+                      rgba(31,139,110,0.4) 0%,
+                      rgba(196,74,134,0.25) 35%,
+                      rgba(212,154,46,0.18) 60%,
+                      transparent 80%);
+  --grad-text:      linear-gradient(95deg, #1f8b6e 0%, #3d4eb0 100%);
+
+  /* Shadows — warm, soft, never grey */
+  --shadow-1:  0 1px 0 rgba(58,48,30,0.04), 0 1px 2px rgba(58,48,30,0.04);
+  --shadow-2:  0 1px 0 rgba(58,48,30,0.04), 0 6px 20px -8px rgba(58,48,30,0.10);
+  --shadow-3:  0 12px 40px -12px rgba(58,48,30,0.18);
+  --ring:      0 0 0 3px rgba(31,139,110,0.18);
+}
+
+/* ── DARK ────────────────────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --bg:           #0c0e13;        /* deep ink, like a slide on a black stage */
+  --bg-warm:      #14171e;
+  --surface:      #181c25;
+  --surface-2:    #1f242f;
+  --surface-3:    #262c3a;
+  --ink-overlay:  rgba(255, 248, 230, 0.04);
+
+  --border:        rgba(255, 240, 210, 0.08);
+  --border-strong: rgba(255, 240, 210, 0.16);
+  --hairline:      rgba(255, 240, 210, 0.05);
+
+  --ink:       #ece8da;
+  --ink-mid:   #9e9b8e;
+  --ink-dim:   #6a6a62;
+  --ink-faint: #4a4a44;
+
+  --stain-jade:    #2fb591;
+  --stain-jade-2:  #3fc8a3;
+  --stain-jade-soft: rgba(47, 181, 145, 0.15);
+  --stain-jade-ink:  #0a1a14;
+
+  --stain-magenta: #df74af;
+  --stain-magenta-soft: rgba(223, 116, 175, 0.18);
+
+  --stain-coral:   #ff8568;
+  --stain-coral-soft: rgba(255, 133, 104, 0.18);
+
+  --stain-amber:   #f1bc5d;
+  --stain-amber-soft: rgba(241, 188, 93, 0.16);
+
+  --stain-indigo:  #7383e6;
+  --stain-indigo-soft: rgba(115, 131, 230, 0.16);
+
+  --stain-rose:    #ff5e72;
+  --stain-rose-soft: rgba(255, 94, 114, 0.14);
+
+  --primary:        var(--stain-jade);
+  --primary-soft:   var(--stain-jade-soft);
+  --primary-ink:    #06120d;
+  --running:        var(--stain-coral);
+  --running-soft:   var(--stain-coral-soft);
+  --success:        var(--stain-jade);
+  --warning:        var(--stain-amber);
+  --error:          var(--stain-rose);
+
+  --grad-specimen:  radial-gradient(circle at 30% 30%,
+                      rgba(47,181,145,0.45) 0%,
+                      rgba(223,116,175,0.30) 35%,
+                      rgba(241,188,93,0.20) 60%,
+                      transparent 80%);
+  --grad-text:      linear-gradient(95deg, #3fc8a3 0%, #7383e6 100%);
+
+  --shadow-1: 0 1px 0 rgba(0,0,0,0.4),  0 1px 2px rgba(0,0,0,0.4);
+  --shadow-2: 0 1px 0 rgba(0,0,0,0.4),  0 6px 20px -6px rgba(0,0,0,0.6);
+  --shadow-3: 0 12px 40px -8px rgba(0,0,0,0.7);
+  --ring:     0 0 0 3px rgba(47,181,145,0.25);
+}
+
+/* ── Typography & motion tokens (theme-agnostic) ─────────────────────────── */
+:root {
+  --ff-display: 'Newsreader', 'Iowan Old Style', 'Source Serif Pro', Georgia, serif;
+  --ff-accent:  'Instrument Serif', 'Newsreader', Georgia, serif;   /* hero italic accent only */
+  --ff-sans:    'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ff-mono:    'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --ff-editorial: 'Newsreader', Georgia, serif;
+
+  /* Type scale */
+  --t-9:   9px;   --t-10: 10px;  --t-11: 11px;  --t-12: 12px;
+  --t-13: 13px;  --t-14: 14px;  --t-15: 15px;  --t-16: 16px;
+  --t-18: 18px;  --t-20: 20px;  --t-24: 24px;  --t-28: 28px;
+  --t-32: 32px;  --t-40: 40px;  --t-48: 48px;  --t-64: 64px;  --t-96: 96px;
+
+  /* Weight */
+  --w-r: 400; --w-m: 500; --w-s: 600; --w-b: 700; --w-x: 800;
+
+  /* Radii */
+  --r-1: 6px;   --r-2: 10px;  --r-3: 14px;  --r-4: 20px;  --r-5: 28px;
+  --r-pill: 999px;
+
+  /* Spacing scale (4px) */
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-7: 32px; --s-8: 40px;
+  --s-9: 48px; --s-10: 64px; --s-11: 80px; --s-12: 96px;
+
+  /* Motion */
+  --ease:     cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --d-fast: 140ms; --d: 240ms; --d-slow: 400ms;
+}
+
+/* ─── Base ─────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { font-size: 16px; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--ff-sans);
+  font-size: var(--t-14);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'ss01', 'cv01';
+  transition: background var(--d) var(--ease), color var(--d) var(--ease);
+  min-height: 100vh;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; cursor: pointer; }
+::selection { background: var(--stain-jade-soft); color: var(--ink); }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+/* ─── Utility text classes ─────────────────────────────────────────────── */
+.t-display    { font-family: var(--ff-display); font-weight: 700; letter-spacing: -0.02em; line-height: 1.02; }
+.t-display-md { font-family: var(--ff-display); font-weight: 600; letter-spacing: -0.015em; line-height: 1.1; }
+.t-accent     { font-family: var(--ff-accent); font-weight: 400; letter-spacing: -0.01em; }
+:lang(en) .t-accent { font-style: italic; }
+.t-mono       { font-family: var(--ff-mono); font-feature-settings: 'tnum'; }
+.t-eyebrow    { font-family: var(--ff-mono); font-size: var(--t-11); font-weight: var(--w-m);
+                letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.t-label      { font-size: var(--t-13); font-weight: var(--w-m); color: var(--ink-mid); }
+.t-meta       { font-family: var(--ff-mono); font-size: var(--t-12); color: var(--ink-dim); }
+
+/* ─── Keyframes ────────────────────────────────────────────────────────── */
+@keyframes spin    { to   { transform: rotate(360deg); } }
+@keyframes pulse   { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.7)} }
+@keyframes float   { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+@keyframes drift   { 0%,100%{transform:translate(0,0) rotate(0)} 50%{transform:translate(10px,-6px) rotate(8deg)} }
+@keyframes fadeUp  { from {opacity:0;transform:translateY(12px)} to {opacity:1;transform:none} }
+@keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+@keyframes orbit   { to { transform: rotate(360deg); } }
+@keyframes breathe { 0%,100%{opacity:.6;transform:scale(1)} 50%{opacity:1;transform:scale(1.06)} }
+
+.fade-up { animation: fadeUp 0.5s var(--ease-out) both; }
+
+/* ─── App scaffold ─────────────────────────────────────────────────────── */
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* Petri-dish blobs live in components/brand/SpecimenBg/styles.module.css */
+
+/* Research workspace: neutral surfaces keep scientific figures legible. */
+.workspace {
+  --workspace-sidebar: 228px;
+  --ff-display: var(--ff-sans);
+  --ff-accent: var(--ff-sans);
+  padding-left: var(--workspace-sidebar);
+  background: var(--bg);
+}
+:root:not([data-theme="dark"]), [data-theme="light"] {
+  --bg: #f5f7fa;
+  --bg-warm: #eef2f5;
+  --surface-2: #f8fafb;
+  --surface-3: #eef2f5;
+  --ink: #182b3c;
+  --ink-mid: #526575;
+  --ink-dim: #6d7e8b;
+  --ink-faint: #a5b1bd;
+  --border: #e2e8ed;
+  --border-strong: #cbd5df;
+  --hairline: #eaf0f4;
+  --stain-jade: #127d80;
+  --stain-jade-2: #096569;
+  --stain-jade-soft: #127d8010;
+  --shadow-1: 0 1px 2px #182b3c06;
+  --shadow-2: 0 3px 14px #182b3c08;
+}
+.workspace-main { padding: 32px clamp(16px, 2.6vw, 40px) 60px; width: 100%; max-width: 1640px; margin: 0 auto; min-width: 0; }
+.workspace .t-display { font-weight: 650; letter-spacing: -.03em; line-height: 1.2; }
+.workspace :is(input, select, textarea) { font-family: var(--ff-sans); }
+:where(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+@media(max-width: 900px) { .workspace { padding-left: 0; } .workspace-main { padding-top: 24px; } }
+@media(prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+@media print { .workspace { padding-left: 0; } .workspace-main { max-width: none; padding: 0; } }
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101720; --bg-warm: #161f2b;
+  --surface: #18222f; --surface-2: #1d2937; --surface-3: #253343;
+  --ink: #e7eef5; --ink-mid: #b0c0ce; --ink-dim: #91a3b5; --ink-faint: #64798e;
+  --border: #304052; --border-strong: #485d73; --hairline: #293849;
+}
+[data-theme="light"] { color-scheme: light; }
+/* Clip horizontal overflow without making a non-scrolling sticky ancestor. */
+.app { overflow-x: clip; }

@@ -1,0 +1,438 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const { createRequire } = require('node:module')
+const root = path.resolve(__dirname, '..')
+const nativeRequire = createRequire(path.join(root, 'package.json'))
+const ts = nativeRequire('typescript')
+const React = nativeRequire('react')
+const { renderToStaticMarkup } = nativeRequire('react-dom/server')
+
+// Execute actual TS modules without adding a test runner or browser dependency.
+function loader(globals = {}, overrides = {}) {
+  const cache = new Map()
+  function load(filename) {
+    const base = path.resolve(root, filename)
+    const resolved = [base, base + '.ts', base + '.tsx', path.join(base, 'index.tsx')].find(p => fs.existsSync(p) && fs.statSync(p).isFile())
+    if (!resolved) throw new Error('Missing module: ' + base)
+    if (cache.has(resolved)) return cache.get(resolved).exports
+    const module = { exports: {} }; cache.set(resolved, module)
+    if (resolved.endsWith('.json')) {
+      module.exports = JSON.parse(fs.readFileSync(resolved, 'utf8'))
+      return module.exports
+    }
+    const source = ts.transpileModule(fs.readFileSync(resolved, 'utf8'), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true, target: ts.ScriptTarget.ES2020,
+    } }).outputText
+    const requireModule = spec => {
+      if (Object.hasOwn(overrides, spec)) return overrides[spec]
+      if (spec.endsWith('.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : String(key) })
+      if (spec.startsWith('@/')) return load(spec.slice(2))
+      if (spec.startsWith('.')) return load(path.resolve(path.dirname(resolved), spec))
+      return nativeRequire(spec)
+    }
+    vm.runInNewContext(source, { exports: module.exports, module, require: requireModule, console, atob, process: { env: {} }, ...globals }, { filename: resolved })
+    return module.exports
+  }
+  return load
+}
+const files = names => names.map(name => ({ name, size: 1 }))
+const upload = loader({}, { './api': {} })('lib/upload.ts')
+test('standard 10x triplet is a single complete sample', () => {
+  const grouped = upload.groupFiles(files(['barcodes.tsv.gz', 'features.tsv.gz', 'matrix.mtx.gz']))
+  assert.equal(grouped.length, 1)
+  assert.equal(upload.isCompleteSample(grouped[0].files), true)
+})
+test('prefixed and folder samples stay separate', () => {
+  const names = ['barcodes.tsv', 'genes.tsv', 'matrix.mtx']
+  const grouped = upload.groupFiles(['control', 'disease'].flatMap(prefix => files(names.map(n => prefix + '_' + n))))
+  assert.equal(grouped.length, 2)
+  assert.ok(grouped.every(g => upload.isCompleteSample(g.files)))
+  const folders = upload.groupFiles(['A', 'B'].flatMap(dir => files(names).map(f => ({ ...f, webkitRelativePath: dir + '/' + f.name }))))
+  assert.equal(folders.length, 2)
+})
+test('missing, duplicated, mixed and misleading files fail preflight', () => {
+  for (const names of [[], ['matrix.mtx'], ['barcodes.tsv', 'features.tsv', 'matrix.mtx', 'genes.tsv'], ['A.h5', 'matrix.mtx'], ['barcodes.tsv.exe', 'features.tsv', 'matrix.mtx']]) {
+    assert.equal(upload.isCompleteSample(files(names)), false, names.join(','))
+  }
+  for (const name of ['A.h5', 'A.h5ad', 'A.rds']) assert.equal(upload.isCompleteSample(files([name])), true)
+})
+test('retry cannot start while other files of a failed sample are still in flight', async () => {
+  let finishOther
+  let calls = 0
+  const mod = loader({ fetch: async () => { if (++calls === 1) throw Error('interrupted'); await new Promise(resolve => { finishOther = resolve }); return { ok: true } } }, {
+    './api': { assetUrl: p => p, presignUpload: async () => ({ upload_url: '/upload', oss_key: 'key' }), uploadComplete: async () => {} },
+  })('lib/upload.ts')
+  let settled = false
+  const operation = mod.uploadSample('p', 's', 's', files(['A.h5', 'B.h5'])).catch(() => { settled = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false)
+  finishOther(); await operation; assert.equal(settled, true)
+})
+test('drafts survive reload, isolate accounts and recover interrupted uploads', () => {
+  const storage = new Map()
+  const localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) }
+  const signIn = id => localStorage.setItem('token', 'header.' + Buffer.from(JSON.stringify({ sub: id })).toString('base64url') + '.signature')
+  signIn('alice')
+  const first = loader({ localStorage })('lib/project-draft.ts')
+  first.saveDraft({ name: 'Research', description: '', projectId: 'p1', samples: [{ id: 's', status: 'uploading' }], params: { step2: { max_features: 4500 } }, learnMode: true })
+  const reload = loader({ localStorage })('lib/project-draft.ts')
+  assert.equal(reload.loadDraft('p1').params.step2.max_features, 4500)
+  assert.equal(reload.loadDraft('p1').samples[0].status, 'error')
+  assert.equal(reload.loadDraft('p2'), null)
+  signIn('bob'); assert.equal(reload.loadDraft(), null)
+  signIn('alice'); reload.clearDraft('p1'); assert.equal(reload.loadDraft(), null)
+})
+test('storage failure is reported instead of claiming a saved draft', () => {
+  const mod = loader({ localStorage: { getItem: () => 'x.' + Buffer.from('{"sub":"a"}').toString('base64url') + '.x', setItem: () => { throw Error('quota') } } })('lib/project-draft.ts')
+  assert.throws(() => mod.saveDraft({ projectId: 'p' }), /quota/)
+})
+test('existing backend parameters restore to editable values', () => {
+  const mod = loader()('lib/pipeline-param-map.ts')
+  const params = mod.fromBackendStepParams([{ step: 2, params: { min_genes: 300, max_genes: 4500, max_mt_pct: 15 } }])
+  assert.equal(params.step2.min_features, 300)
+  assert.equal(params.step2.max_features, 4500)
+  assert.equal(mod.toBackendStepParams(params)['2'].max_mt_pct, 15)
+})
+test('loading disables the submit button even with disabled=false', () => {
+  const { Button } = loader()('components/primitives/Button/index.tsx')
+  const html = renderToStaticMarkup(React.createElement(Button, { loading: true, disabled: false }, 'Launch'))
+  assert.match(html, /disabled=""/)
+  assert.match(html, /aria-busy="true"/)
+})
+test('login return paths reject external destinations and login loops', () => {
+  const { safeReturnPath } = loader()('lib/auth-navigation.ts')
+  for (const value of ['https://evil.invalid', '//evil.invalid', '/\\evil.invalid', '/login?next=/new', '/register', null]) assert.equal(safeReturnPath(value), '/bench')
+  assert.equal(safeReturnPath('/projects/p/result?view=all'), '/projects/p/result?view=all')
+})
+test('a report with missing summary shows unavailable values, never demo statistics', () => {
+  const project = { id: 'p', name: 'Actual research', updated_at: '2026-09-12', display_status: 'completed', step_cache: [] }
+  const load = loader({}, {
+    'next/navigation': { useParams: () => ({ id: 'p' }) },
+    swr: key => ({ data: !key ? undefined : key[0] === '/project' ? project : key[0] === '/project-assets' ? { figures: [], tables: [] } : {}, mutate: () => {} }),
+  })
+  const Report = load('app/(app)/projects/[id]/result/page.tsx').default
+  const html = renderToStaticMarkup(React.createElement(Report))
+  assert.match(html, /Actual research/)
+  assert.match(html, /—/)
+  for (const value of ['8,485', '79.2%', '2h 41min', '示例分析报告']) assert.ok(!html.includes(value), value)
+})
+
+test('launch validates numeric bounds and QC ordering while ignoring unsupported controls', () => {
+  const load = loader()
+  const { validatePipelineParams } = load('lib/pipeline-param-map.ts')
+  const params = load('lib/pipeline-steps.ts').buildDefaults()
+  assert.equal(validatePipelineParams(params).length, 0)
+  params.step2.min_features = 1500
+  params.step2.max_features = 1000
+  assert.ok(validatePipelineParams(params).some(e => e.includes('下限')))
+  params.step2.max_features = 5000
+  params.step5.n_pcs = NaN
+  assert.ok(validatePipelineParams(params).some(e => e.includes('5 ·')))
+  params.step5.n_pcs = 30
+  params.step5.umap_min_dist = -999
+  assert.equal(validatePipelineParams(params).length, 0)
+})
+
+test('report parameters show audit evidence without filling missing editor defaults', () => {
+  const { StepParams } = loader()('app/(app)/projects/[id]/result/report-blocks.tsx')
+  const render = (entry, lang = 'zh') => renderToStaticMarkup(React.createElement(StepParams, {
+    step: 2, lang, summary: { step_params: entry ? [entry] : [] },
+  }))
+  const html = render({ step: 2, source: 'audit', params: { min_genes: 321, doublet_enable: false, custom_threshold: 0 } })
+  assert.match(html, /321/)
+  assert.match(html, /关闭/)
+  assert.match(html, /custom_threshold/)
+  assert.match(html, /运行审计记录/)
+  assert.ok(!html.includes('5000'), 'missing max genes must not become the editor default')
+  assert.match(render(null), /未记录运行参数/)
+  assert.match(render({ step: 2, params: { min_genes: 999 } }), /未记录运行参数/)
+  assert.match(render(null, 'en'), /cannot be verified/)
+})
+
+test('pipeline defaults and options stay aligned with generated backend step catalog', () => {
+  const load = loader()
+  const { PIPELINE } = load('lib/pipeline-steps.ts')
+  const { PARAM_MAP, backendDefault, backendOptions } = load('lib/step-catalog.ts')
+  for (const step of PIPELINE) {
+    const num = Number(step.id.replace('step', ''))
+    const map = PARAM_MAP[step.id] ?? {}
+    for (const param of step.params) {
+      const backendKey = map[param.id]
+      if (!backendKey) continue
+      const expectedDefault = backendDefault(num, backendKey)
+      assert.deepEqual(param.default, expectedDefault, `${step.id}.${param.id} default drifted from catalog`)
+      const allowed = backendOptions(num, backendKey)
+      if (allowed && Array.isArray(param.options)) {
+        for (const opt of param.options) {
+          const val = typeof opt === 'string' ? opt : opt.value
+          assert.ok(allowed.includes(val), `${step.id}.${param.id} option ${val} not in backend catalog`)
+        }
+      }
+    }
+  }
+})
+
+test('protected asset URL guard rejects external origins and non-project paths', () => {
+  const load = loader({ URL, window: { location: { origin: 'http://localhost' } } })
+  const { projectAssetPath } = load('lib/protected-assets.ts')
+  assert.equal(projectAssetPath('/api/projects/abc/figures/06_umap.png?v=1'), '/api/projects/abc/figures/06_umap.png?v=1')
+  assert.equal(projectAssetPath('http://localhost/api/projects/abc/report.pdf'), '/api/projects/abc/report.pdf')
+  assert.throws(() => projectAssetPath('https://evil.example/api/projects/abc/report.pdf'), /Invalid project asset URL/)
+  assert.throws(() => projectAssetPath('/api/auth/me'), /Invalid project asset URL/)
+})
+
+test('protected asset fetch caches blobs per token and supports bypassCache refresh', async () => {
+  let calls = 0
+  let token = 'tok-a'
+  const store = { getItem: (k) => (k === 'token' ? token : null) }
+  const load = loader(
+    { URL, window: { location: { origin: 'http://localhost' } }, localStorage: store },
+    {
+      '@/lib/api': {
+        assetUrl: (p) => p,
+        api: { get: async () => ({ data: `blob-${++calls}` }) },
+      },
+      './api': {
+        assetUrl: (p) => p,
+        api: { get: async () => ({ data: `blob-${++calls}` }) },
+      },
+    },
+  )
+  const { fetchProjectAsset } = load('lib/protected-assets.ts')
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-1')
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-1')
+  assert.equal(calls, 1)
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png', undefined, { bypassCache: true }), 'blob-2')
+  assert.equal(calls, 2)
+  token = 'tok-b'
+  assert.equal(await fetchProjectAsset('/api/projects/abc/figures/01.png'), 'blob-3')
+  assert.equal(calls, 3)
+})
+
+test('completion notice fires only on a real running to terminal transition', () => {
+  const load = loader()
+  const { terminalNotice } = load('lib/run-notify.ts')
+  // Landing on an already-finished run (no prior running state) never pings.
+  assert.equal(terminalNotice(null, 'completed', 'en'), null)
+  assert.equal(terminalNotice('idle', 'completed', 'zh'), null)
+  // Genuine transitions produce a localized title.
+  assert.match(terminalNotice('running', 'completed', 'en'), /complete/i)
+  assert.match(terminalNotice('running', 'failed', 'zh'), /失败/)
+  assert.match(terminalNotice('running', 'awaiting_review', 'en'), /review/i)
+  // Non-terminal next states stay silent.
+  assert.equal(terminalNotice('running', 'running', 'en'), null)
+  assert.equal(terminalNotice('running', 'stale', 'en'), null)
+})
+
+test('draft auto-save only writes real changes and preserves excluded samples', () => {
+  const load = loader()
+  const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
+  const { buildDefaults } = load('lib/pipeline-steps.ts')
+
+  // Reopening an unchanged project writes nothing.
+  const base0 = serverBaseline([], [])
+  const noop = planDraftSync([], buildDefaults(), base0)
+  assert.equal(noop.grouping, undefined)
+  assert.equal(noop.steps.length, 0)
+
+  // Local group assignments differ from the server's ungrouped ("") samples →
+  // grouping is pushed, keeping ALL samples including the excluded one.
+  const baseUngrouped = serverBaseline(
+    [{ sample_id: 'A', group: '' }, { sample_id: 'B', group: '' }], [])
+  const plan = planDraftSync(
+    [{ id: 'A', name: 'A', group: 'disease' }, { id: 'B', name: 'B', group: 'exclude' }],
+    buildDefaults(), baseUngrouped)
+  assert.ok(plan.grouping, 'grouping change should be written')
+  assert.equal(plan.grouping.samples.length, 2)
+  assert.equal(plan.grouping.samples.find(s => s.sample_id === 'B').group, 'exclude')
+  assert.equal(plan.steps.length, 0, 'params unchanged → no step writes')
+
+  // A single param edit writes only that step.
+  const params = buildDefaults()
+  params.step2 = { ...params.step2, min_features: 999 }
+  const pPlan = planDraftSync([], params, serverBaseline([], []))
+  assert.equal(pPlan.steps.length, 1)
+  assert.equal(pPlan.steps[0].num, 2)
+})
+
+test('workspace routes every project state to its actionable destination', () => {
+  const { projectDestination, projectStatus } = loader()('lib/project-workspace.ts')
+  const base = { id: 'study', display_status: 'idle' }
+  assert.equal(projectDestination(base), '/new?project=study')
+  assert.equal(projectDestination({ ...base, display_status: 'completed' }), '/projects/study/result')
+  for (const display_status of ['failed', 'running', 'partial', 'stale']) {
+    assert.equal(projectDestination({ ...base, display_status }), '/projects/study/progress')
+  }
+  assert.equal(projectDestination({ ...base, display_status: 'partial', awaiting_annotation_review: true }), '/projects/study/annotation')
+  assert.equal(projectStatus({ ...base, display_status: 'running', awaiting_annotation_review: true }), 'running')
+})
+
+test('workspace filters all states, trims search, sorts without changing server order', () => {
+  const { selectProjects, PROJECT_FILTERS } = loader()('lib/project-workspace.ts')
+  const projects = [
+    { id: 'a', name: 'Alpha', description: 'Liver', display_status: 'partial', updated_at: '2026-09-10' },
+    { id: 'b', name: 'Beta', description: '', display_status: 'stale', updated_at: '2026-09-12' },
+    { id: 'c', name: 'Gamma', description: '', display_status: 'partial', awaiting_annotation_review: true, updated_at: '2026-09-11' },
+  ]
+  assert.ok(PROJECT_FILTERS.includes('partial') && PROJECT_FILTERS.includes('stale'))
+  assert.equal(selectProjects(projects, 'partial', '', 'updated').length, 1)
+  assert.equal(selectProjects(projects, 'awaiting_review', '', 'updated')[0].id, 'c')
+  assert.equal(selectProjects(projects, 'all', '  LIVER  ', 'updated')[0].id, 'a')
+  assert.equal(selectProjects(projects, 'all', '', 'updated')[0].id, 'b')
+  assert.equal(selectProjects(projects, 'all', '', 'name')[0].id, 'a')
+  assert.equal(projects[0].id, 'a')
+})
+
+test('chart spec: volcano buckets by threshold and labels flow to axes', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { volcanoSpec } = load('lib/report-charts.ts')
+  const rows = [
+    { avg_log2FC: 2, p_val_adj: 0.001 },    // Up (sig + |fc|>=1)
+    { avg_log2FC: -2, p_val_adj: 0.001 },   // Down
+    { avg_log2FC: 0.1, p_val_adj: 0.001 },  // NS (fc too small)
+    { avg_log2FC: 3, p_val_adj: 0.5 },      // NS (not significant)
+  ]
+  const spec = volcanoSpec({ options: { lfc: 1, p: 0.05 }, labels: { xTitle: 'X!', yTitle: 'Y!' } })
+  const opt = specToEChartsOption(spec, rows)
+  const byName = Object.fromEntries(opt.series.map(s => [s.name, s.data.length]))
+  assert.equal(byName.Up, 1)
+  assert.equal(byName.Down, 1)
+  assert.equal(byName.NS, 2)
+  // relabeling flows through to the rendered axes
+  assert.equal(opt.xAxis.name, 'X!')
+  assert.equal(opt.yAxis.name, 'Y!')
+  // raising the cutoff reclassifies the |fc|=2 points as NS
+  const strict = specToEChartsOption(volcanoSpec({ options: { lfc: 2.5, p: 0.05 } }), rows)
+  assert.equal(Object.fromEntries(strict.series.map(s => [s.name, s.data.length])).NS, 4)
+})
+
+test('chart registry: enrichment/proportion/scree specs build sane ECharts options', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { enrichBarSpec, proportionSpec, screeSpec } = load('lib/report-charts.ts')
+
+  // Enrichment: top-N horizontal bar, -log10(p.adjust), most significant on top.
+  const go = [
+    { Description: 'termA', 'p.adjust': 0.0001, Count: 8 },
+    { Description: 'termB', 'p.adjust': 0.01, Count: 3 },
+    { Description: 'termC', 'p.adjust': 0.2, Count: 2 },
+  ]
+  const eOpt = specToEChartsOption(enrichBarSpec({ options: { topN: 2 } }), go)
+  assert.equal(eOpt.yAxis.type, 'category')
+  assert.equal(eOpt.yAxis.data.length, 2)          // top-2 kept
+  assert.equal(eOpt.yAxis.data[eOpt.yAxis.data.length - 1], 'termA') // most significant on top (reversed)
+  assert.ok(eOpt.series[0].data[eOpt.series[0].data.length - 1] > 3) // -log10(1e-4) ≈ 4
+
+  // Proportion: grouped bar, one series per group, categories = cell types.
+  const prop = [
+    { group: 'control', cell_type: 'EC', pct: 2 },
+    { group: 'disease', cell_type: 'EC', pct: 5 },
+    { group: 'control', cell_type: 'T_cell', pct: 1 },
+  ]
+  const pOpt = specToEChartsOption(proportionSpec(), prop)
+  assert.equal(pOpt.series.map(s => s.name).join(','), 'control,disease')
+  assert.equal(pOpt.xAxis.data.join(','), 'EC,T_cell')
+
+  // Scree: line ordered by PC.
+  const sOpt = specToEChartsOption(screeSpec(), [{ PC: 2, pct_variance: 5 }, { PC: 1, pct_variance: 20 }])
+  assert.equal(sOpt.series[0].type, 'line')
+  assert.equal(sOpt.series[0].data.join(','), '20,5')
+})
+
+test('chart palette drives grouped colors and per-chart color overrides win', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { proportionSpec, volcanoSpec } = load('lib/report-charts.ts')
+  const pal = ['#111111', '#222222', '#333333']
+  // Grouped bar: the top-level ECharts color cycle = the global palette.
+  const p = specToEChartsOption({ ...proportionSpec(), options: { palette: pal } },
+    [{ group: 'a', cell_type: 'X', pct: 1 }, { group: 'b', cell_type: 'X', pct: 2 }])
+  assert.equal(p.color.join(','), pal.join(','))
+  // Volcano: up/down fall back to the palette, but a per-chart override wins.
+  const v = specToEChartsOption({ ...volcanoSpec(), options: { lfc: 1, p: 0.05, palette: pal, upColor: '#ff0000' } },
+    [{ avg_log2FC: 2, p_val_adj: 0.001 }, { avg_log2FC: -2, p_val_adj: 0.001 }])
+  assert.equal(v.series.find(s => s.name === 'Up').itemStyle.color, '#ff0000')
+  assert.equal(v.series.find(s => s.name === 'Down').itemStyle.color, pal[1])
+})
+
+test('chart views: enrichment bar↔bubble and proportion grouped↔stacked', () => {
+  const load = loader()
+  const { specToEChartsOption } = load('lib/chart-spec.ts')
+  const { enrichBarSpec, proportionSpec, CHART_VIEWS } = load('lib/report-charts.ts')
+  // Bubble view = scatter with per-point symbolSize from Count.
+  const go = [{ Description: 'a', 'p.adjust': 0.001, FoldEnrichment: 5, Count: 8 }]
+  const bv = CHART_VIEWS.enrich.find(v => v.id === 'bubble')
+  const spec = { ...enrichBarSpec(), type: bv.type, x: bv.x, options: { ...enrichBarSpec().options, ...bv.options } }
+  const opt = specToEChartsOption(spec, go)
+  assert.equal(opt.series[0].type, 'scatter')
+  assert.ok(opt.series[0].data[0].symbolSize > 0)
+  // Stacked proportion: series carry an ECharts stack.
+  const s = specToEChartsOption({ ...proportionSpec(), options: { stack: true } }, [{ group: 'a', cell_type: 'X', pct: 1 }])
+  assert.equal(s.series[0].stack, 'total')
+})
+
+test('draft auto-save tracks donorId and batch edits without dropping server values', () => {
+  const load = loader()
+  const { serverBaseline, planDraftSync } = load('lib/new-autosave.ts')
+  const { buildDefaults } = load('lib/pipeline-steps.ts')
+  const base = serverBaseline(
+    [{ sample_id: 'C41_CST', name: 'C41_CST', group: 'control', donor_id: 'C41', batch: 'B1' }],
+    []
+  )
+  const unchanged = planDraftSync(
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41', batch: 'B1' }],
+    buildDefaults(),
+    base
+  )
+  assert.equal(unchanged.grouping, undefined)
+  const changed = planDraftSync(
+    [{ id: 'C41_CST', name: 'C41_CST', group: 'control', donorId: 'C41_v2', batch: 'B2' }],
+    buildDefaults(),
+    base
+  )
+  assert.equal(changed.grouping.samples[0].donor_id, 'C41_v2')
+  assert.equal(changed.grouping.samples[0].batch, 'B2')
+})
+
+test('Materials & Methods generator uses recorded audit params and omits missing fields', () => {
+  const load = loader()
+  const { generateMaterialsMethods } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const summary = {
+    samples: 10,
+    total_cells: 86251,
+    retained_pct: 77.6,
+    clusters: 22,
+    cell_types: 9,
+    cellchat_skipped: false,
+    gene_harmonization: { harmonized: true, n_genes_common: 26390 },
+    step_params: [
+      { step: 2, params: { min_genes: 200, max_genes: 6000, max_mt_pct: 15, doublet_removal: true } },
+      { step: 4, params: { enable_harmony: true, theta: 2 } },
+      { step: 8, params: { pvalue_cutoff: 0.05, qvalue_cutoff: 0.2, p_adj_method: 'BH' } },
+    ],
+  }
+  const zh = generateMaterialsMethods(summary, 'zh')
+  assert.ok(zh.includes('86,251'))
+  assert.ok(zh.includes('scDblFinder'))
+  assert.ok(zh.includes('Ensembl ID'))
+  assert.ok(!zh.includes('decontX'))
+  const en = generateMaterialsMethods(summary, 'en')
+  assert.ok(en.includes('Harmony (theta = 2)'))
+  assert.ok(en.includes('clusterProfiler'))
+  assert.ok(!en.includes('decontX'))
+})
+
+test('BibTeX citation generator omits CellChat only when skipped', () => {
+  const load = loader()
+  const { generateBibtexCitations } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const full = generateBibtexCitations({ cellchat_skipped: false })
+  assert.ok(full.includes('@article{hao2024seurat'))
+  assert.ok(full.includes('@article{jin2021cellchat'))
+  const noCc = generateBibtexCitations({ cellchat_skipped: true })
+  assert.ok(noCc.includes('@article{robinson2010edger'))
+  assert.ok(!noCc.includes('@article{jin2021cellchat'))
+})

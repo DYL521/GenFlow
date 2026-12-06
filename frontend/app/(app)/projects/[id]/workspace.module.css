@@ -1,0 +1,9 @@
+.nav { display: flex; align-items: center; gap: 22px; border-bottom: 1px solid var(--border); margin: -8px 0 28px; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { display: flex; align-items: center; gap: 7px; white-space: nowrap; flex-shrink: 0; padding: 12px 2px; font-size: 12px; color: var(--ink-mid); border-bottom: 2px solid transparent; }
+.nav a[aria-current=page] { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+@media (max-width: 640px) {
+  .nav { gap: 14px; margin: -6px 0 20px; }
+  .nav a { gap: 5px; padding: 10px 0; font-size: 12px; }
+}
+@media print { .nav { display: none; } }

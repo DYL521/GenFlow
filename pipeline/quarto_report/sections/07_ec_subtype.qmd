@@ -1,0 +1,30 @@
+## 七、内皮细胞 (EC) 亚群分析 {#sec-ec-subtype}
+
+```{r}
+#| echo: false
+#| output: asis
+method_box(9,
+  description = "对内皮细胞（EC）进行亚群分析，共识别 {st$n_subtypes} 个亚群：{paste(st$subtype_names, collapse='、')}。",
+  param_labels = c(subtype_resolution = "聚类分辨率")
+)
+```
+
+对注释为内皮细胞（EC）的子集进行再聚类，识别功能亚群（动脉 EC、静脉 EC、毛细血管 EC、淋巴管 EC 等）。
+
+::: {layout-ncol=2}
+```{r}
+#| fig-cap: "EC 亚群 UMAP"
+fig("09_ec_subtype_umap")
+```
+
+```{r}
+#| fig-cap: "EC 亚群在各组的比例"
+fig("09_ec_proportion")
+```
+:::
+
+### EC 亚群标志基因
+
+```{r}
+tbl("09_ec_subtype_markers", caption = "EC 各亚群 Top Marker 基因")
+```
