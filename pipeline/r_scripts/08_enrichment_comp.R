@@ -28,6 +28,9 @@ tryCatch({
   org_species <- params$organism %||% params$species %||% "human"
   orgdb <- if (org_species == "human") org.Hs.eg.db else org.Mm.eg.db
   kegg_species <- if (org_species == "human") "hsa" else "mmu"
+  reactome_org <- if (org_species == "human") "human" else "mouse"
+  has_reactome <- requireNamespace("ReactomePA", quietly = TRUE)
+  gsea_rank_metric <- params$gsea_rank_metric %||% "log2fc"
   pcut  <- params$pvalue_cutoff %||% 0.05
   qcut  <- params$qvalue_cutoff %||% 0.2
   lfc   <- params$log2fc_cutoff %||% 0.585   # |log2FC| cutoff for the significant-DEG set
@@ -318,16 +321,49 @@ tryCatch({
       }
     }
 
+    # Reactome pathway enrichment — curated mechanistic pathways complementing KEGG.
+    if (has_reactome && length(gene_ids) >= 5) {
+      tryCatch({
+        ereact <- ReactomePA::enrichPathway(
+          gene          = gene_ids,
+          organism      = reactome_org,
+          pAdjustMethod = padj_method,
+          pvalueCutoff  = pcut,
+          qvalueCutoff  = qcut,
+          readable      = TRUE
+        )
+        if (!is.null(ereact) && nrow(ereact) > 0) {
+          p_react <- dotplot(ereact, showCategory = top_n) +
+            ggtitle(sprintf("%s: Reactome (%s vs %s)", cell_type_label, group2, group1))
+          p_react <- readable_enrich_plot(p_react)
+          react_h <- max(8, min(top_n, nrow(as.data.frame(ereact))) * 0.38 + 2)
+          save_plot(p_react, pid, sprintf("08_reactome_%s_%s_vs_%s", safe_ct, safe_g2, safe_g1),
+                    width = 12, height = react_h)
+          save_csv(as.data.frame(ereact), pid,
+                   sprintf("08_reactome_%s_%s_vs_%s.csv", safe_ct, safe_g2, safe_g1))
+          if (legacy) {
+            save_plot(p_react, pid, sprintf("08_reactome_%s", safe_ct), width = 12, height = react_h)
+            save_csv(as.data.frame(ereact), pid, sprintf("08_reactome_%s.csv", safe_ct))
+          }
+        }
+      }, error = function(e) message("Reactome skipped: ", conditionMessage(e)))
+    }
+
     # GSEA — ranked (whole-transcriptome) enrichment, complements the ORA above.
-    # Uses ALL tested genes ranked by log2FC, so it catches coordinated shifts
-    # that don't pass the per-gene DEG cutoff. (fgsea backend already installed.)
+    # Uses ALL tested genes ranked by log2FC (or signed -log10(p) when selected),
+    # so it catches coordinated shifts that don't pass the per-gene DEG cutoff.
     if (isTRUE(params$gsea_enable %||% TRUE)) {
       tryCatch({
         rank_df <- deg_all[!is_housekeeping(rownames(deg_all)), , drop = FALSE]
         map <- bitr(rownames(rank_df), fromType = "SYMBOL", toType = "ENTREZID",
                     OrgDb = orgdb, drop = TRUE)
         map <- map[!duplicated(map$SYMBOL), ]
-        gl <- rank_df[map$SYMBOL, "avg_log2FC"]
+        if (identical(gsea_rank_metric, "signed_stat") && "p_val" %in% colnames(rank_df)) {
+          p_safe <- pmax(rank_df[map$SYMBOL, "p_val"], 1e-300)
+          gl <- sign(rank_df[map$SYMBOL, "avg_log2FC"]) * (-log10(p_safe))
+        } else {
+          gl <- rank_df[map$SYMBOL, "avg_log2FC"]
+        }
         names(gl) <- map$ENTREZID
         gl <- sort(gl[is.finite(gl)], decreasing = TRUE)
         if (length(gl) >= 50) {
@@ -336,6 +372,10 @@ tryCatch({
                        pvalueCutoff = pcut, pAdjustMethod = padj_method,
                        eps = 0, verbose = FALSE)
           if (!is.null(gse) && nrow(gse) > 0) {
+            gse <- tryCatch(
+              clusterProfiler::setReadable(gse, OrgDb = orgdb, keyType = "ENTREZID"),
+              error = function(e) gse
+            )
             gsea_top <- min(top_n, 12)
             p_gse <- dotplot(gse, showCategory = gsea_top, split = ".sign") +
               ggplot2::facet_grid(. ~ .sign) +
@@ -404,22 +444,23 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      organism      = org_species,
-      deg_method    = deg_method,
-      deg_test      = deg_test,
-      pvalue_cutoff = pcut,
-      log2fc_cutoff = lfc,
-      qvalue_cutoff = params$qvalue_cutoff %||% 0.2,
-      p_adj_method  = padj_method,
-      top_terms     = top_n,
-      gsea_enable   = isTRUE(params$gsea_enable %||% TRUE)
+      organism         = org_species,
+      deg_method       = deg_method,
+      deg_test         = deg_test,
+      pvalue_cutoff    = pcut,
+      log2fc_cutoff    = lfc,
+      qvalue_cutoff    = params$qvalue_cutoff %||% 0.2,
+      p_adj_method     = padj_method,
+      top_terms        = top_n,
+      gsea_enable      = isTRUE(params$gsea_enable %||% TRUE),
+      gsea_rank_metric = gsea_rank_metric
     ),
     stats = list(
       cell_types_analysed = as.list(deg_cell_types),
       wilcoxon_fallback_comparisons = as.list(unique(wilcoxon_fallbacks))
     ),
     started_at = STEP_START,
-    extra_pkgs = c("clusterProfiler")
+    extra_pkgs = c("clusterProfiler", if (has_reactome) "ReactomePA")
   )
   log_done(STEP, STEP_NAME, "EC and Macrophage GO/KEGG enrichment completed.")
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

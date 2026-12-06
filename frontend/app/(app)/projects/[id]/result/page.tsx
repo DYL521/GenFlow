@@ -256,9 +256,11 @@ export default function ResultPage() {
   const goTables = pickTables(/^08_go_[^.]+\.csv$/)
   const keggFigures = pickFigures(/^08_kegg_[^.]+\.png$/)
   const keggTables = pickTables(/^08_kegg_[^.]+\.csv$/)
+  const reactomeFigures = pickFigures(/^08_reactome_[^.]+\.png$/)
+  const reactomeTables = pickTables(/^08_reactome_[^.]+\.csv$/)
   const gseaFigures = pickFigures(/^08_gsea_go_[^.]+\.png$/)
   const gseaTables = pickTables(/^08_gsea_go_[^.]+\.csv$/)
-  const enrichmentTables = [...goTables, ...keggTables, ...gseaTables]
+  const enrichmentTables = [...goTables, ...keggTables, ...reactomeTables, ...gseaTables]
   const primaryCellchatComparison = project?.grouping?.disease_group && project?.grouping?.control_group
     ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`
     : comparisonLabel
@@ -730,7 +732,7 @@ export default function ResultPage() {
             enrichmentConfig={enrichmentConfig}
             fig={fig}
             realSummary={realSummary}
-            assets={{ volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, gseaFigures, gseaTables }}
+            assets={{ volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables }}
           />
         )}
 

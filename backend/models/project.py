@@ -185,7 +185,8 @@ STEP_DEFAULT_PARAMS: dict = {
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
-        "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True},
+        "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
+        "gsea_rank_metric": "log2fc"},
     9:  {"subtype_resolution": 0.4, "enabled": True},
     10: {"subtype_resolution": 0.4, "enabled": True},
     11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
@@ -211,7 +212,8 @@ BACKEND_ONLY_PARAMS: dict = {
     4:  {"enable_harmony": "legacy switch; integration_method decides"},
     6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
          "proportion_test": "always on; no UI control yet"},
-    8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable"},
+    8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
+         "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)"},
     12: {"title": "defaults to the project name"},
 }
 
@@ -265,6 +267,7 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "qvalue_cutoff",  "label": "Q 值阈值",   "type": "float",  "desc": "FDR 校正后阈值"},
         {"key": "p_adj_method",   "label": "多重检验校正", "type": "select", "options": ["BH", "bonferroni", "holm", "BY", "none"], "desc": "富集 p 值校正方法"},
         {"key": "top_terms",      "label": "展示 top N 富集项", "type": "int", "desc": "dotplot 展示的富集条目数"},
+        {"key": "gsea_rank_metric", "label": "GSEA 基因排序指标", "type": "select", "options": ["log2fc", "signed_stat"], "desc": "log2fc 为默认效应量排序；signed_stat 结合显著性 (-log10 p) 抑制低表达噪音"},
     ],
     9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "type": "float", "desc": "EC 亚群聚类分辨率"},
         {"key": "enabled", "label": "运行此步骤", "type": "bool", "desc": "关闭则跳过 EC 亚群分析"}],
