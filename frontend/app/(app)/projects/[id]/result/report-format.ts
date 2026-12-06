@@ -278,3 +278,59 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
   }
   return parts.join('\n\n')
 }
+
+export function generateBibtexCitations(summary?: MethodsSummaryInput): string {
+  const entries: string[] = [
+    `@article{hao2024seurat,
+  title   = {Dictionary learning for integrative, multimodal and scalable single-cell analysis},
+  author  = {Hao, Yuhan and Stuart, Tim and Kowalski, Madeline H. and Choudhary, Saket and Hoffman, Paul and Hartman, Austin and Srivastava, Avi and Molla, Gesmira and Madad, Shaista and Fernandez-Granda, Carlos and Satija, Rahul},
+  journal = {Nature Biotechnology},
+  year    = {2024},
+  volume  = {42},
+  pages   = {293--304}
+}`,
+    `@article{korsunsky2019harmony,
+  title   = {Fast, sensitive and accurate integration of single-cell data with Harmony},
+  author  = {Korsunsky, Ilya and Millard, Nghia and Fan, Jean and Slowikowski, Kamil and Zhang, Fan and Wei, Kevin and Baglaenko, Yuriy and Brenner, Michael and Loh, Po-ru and Raychaudhuri, Soumya},
+  journal = {Nature Methods},
+  year    = {2019},
+  volume  = {16},
+  pages   = {1289--1296}
+}`,
+    `@article{phipson2022propeller,
+  title   = {propeller: testing for differences in cell type proportions in single cell data},
+  author  = {Phipson, Belinda and Sim, Choon Boon and Porrello, Enzo R. and Hewitt, Alex W. and Powell, Joseph and Oshlack, Alicia},
+  journal = {Bioinformatics},
+  year    = {2022},
+  volume  = {38},
+  pages   = {4720--4726}
+}`,
+    `@article{robinson2010edger,
+  title   = {edgeR: a Bioconductor package for differential expression analysis of digital gene expression data},
+  author  = {Robinson, Mark D. and McCarthy, Davis J. and Smyth, Gordon K.},
+  journal = {Bioinformatics},
+  year    = {2010},
+  volume  = {26},
+  pages   = {139--140}
+}`,
+    `@article{yu2012clusterprofiler,
+  title   = {clusterProfiler: an R package for comparing biological themes among gene clusters},
+  author  = {Yu, Guangchuang and Wang, Li-Gen and Han, Yanyan and He, Qing-Yu},
+  journal = {OMICS},
+  year    = {2012},
+  volume  = {16},
+  pages   = {284--287}
+}`,
+  ]
+  if (!summary?.cellchat_skipped) {
+    entries.push(`@article{jin2021cellchat,
+  title   = {Inference and analysis of cell-cell communication using CellChat},
+  author  = {Jin, Suoqin and Guerrero-Juarez, Christian F. and Zhang, Lihua and Chang, Ivan and Ramos, Raul and Kuan, Chen-Hsiang and Myung, Peggy and Plikus, Maksim V. and Nie, Qing},
+  journal = {Nature Communications},
+  year    = {2021},
+  volume  = {12},
+  pages   = {1088}
+}`)
+  }
+  return entries.join('\n\n') + '\n'
+}

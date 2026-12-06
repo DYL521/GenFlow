@@ -14,7 +14,7 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/report-sections'
 import { DEFAULT_PALETTE } from '@/lib/report-charts'
 import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataTable, ProjectIdContext, ChartCfgContext, RealSummary, ReportNavContext, SubSection } from './report-blocks'
-import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods } from './report-format'
+import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, generateBibtexCitations } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import { GeneExplorer } from '@/components/business/GeneExplorer'
@@ -131,6 +131,7 @@ export default function ResultPage() {
   const [artifactQuery, setArtifactQuery] = useState('')
   const [methodsLang, setMethodsLang] = useState<'zh' | 'en' | null>(null)
   const [methodsCopied, setMethodsCopied] = useState(false)
+  const [bibtexCopied, setBibtexCopied] = useState(false)
   const activeMethodsLang = methodsLang ?? lang
   const methodsProse = useMemo(
     () => generateMaterialsMethods(realSummary, activeMethodsLang),
@@ -145,6 +146,16 @@ export default function ResultPage() {
       toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制论文 Methods 段落' : 'Materials & Methods copied to clipboard' })
     } catch {
       toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败，请手动选中文本复制' : 'Copy failed — please select and copy the text manually' })
+    }
+  }
+  const copyBibtex = async () => {
+    try {
+      await navigator.clipboard.writeText(generateBibtexCitations(realSummary))
+      setBibtexCopied(true)
+      window.setTimeout(() => setBibtexCopied(false), 1800)
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制核心算法 BibTeX 引用' : 'BibTeX citations copied to clipboard' })
+    } catch {
+      toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败' : 'Copy failed' })
     }
   }
 
@@ -845,6 +856,14 @@ export default function ResultPage() {
                       onClick={copyMethods}
                     >
                       {methodsCopied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制方法段落' : 'Copy Methods')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      leading={bibtexCopied ? <Check size={13} /> : <Copy size={13} />}
+                      onClick={copyBibtex}
+                    >
+                      {bibtexCopied ? (lang === 'zh' ? '已复制 BibTeX' : 'BibTeX copied') : (lang === 'zh' ? '复制 BibTeX' : 'Copy BibTeX')}
                     </Button>
                   </div>
                 </div>
