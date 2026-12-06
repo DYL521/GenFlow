@@ -17,6 +17,7 @@ class SampleMeta(BaseModel):
     name: str = Field(description="样本显示名称")
     group: str = Field(description="样本所属分组名称，空字符串表示未分配")
     donor_id: Optional[str] = Field(default=None, description="供体唯一标识（用于同供体技术重复聚合，留空则默认按 sample_id）")
+    batch: Optional[str] = Field(default=None, description="批次/中心标识（可选，用于 Step 08 pseudobulk 协变量校正 ~ batch + group）")
     oss_prefix: Optional[str] = Field(default=None, description="该样本上传文件在存储中的前缀路径")
 
 class GroupingConfig(BaseModel):

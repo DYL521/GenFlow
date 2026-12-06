@@ -351,10 +351,17 @@ export default function ResultPage() {
   const downloadResultBundle = async () => {
     setDownloadingBundle(true)
     try {
+      const zhMethods = generateMaterialsMethods(realSummary, 'zh')
+      const enMethods = generateMaterialsMethods(realSummary, 'en')
+      const combinedMethods = [
+        zhMethods ? `# Materials & Methods (中文)\n\n${zhMethods}` : '',
+        enMethods ? `# Materials & Methods (English)\n\n${enMethods}` : '',
+      ].filter(Boolean).join('\n\n---\n\n')
       const res = await api.post(`/api/projects/${id}/result.zip`, {
         report_title: reportName,
         report_config: config,
         report_html: await buildReportHtml(),
+        materials_methods: combinedMethods || undefined,
       }, { responseType: 'blob' })
       const blobUrl = URL.createObjectURL(res.data)
       const a = document.createElement('a')

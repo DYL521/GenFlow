@@ -144,9 +144,23 @@ tryCatch({
     y <- y[keep, , keep.lib.sizes = FALSE]
     y <- edgeR::calcNormFactors(y)
     design <- model.matrix(~ grp)
+    test_coef <- 2L
+    if ("batch" %in% colnames(meta)) {
+      bmap <- unique(meta[meta$group %in% c(group1, group2), c(donor_col, "batch")])
+      b_vec <- as.character(bmap$batch[match(smap$donor_unit, bmap[[donor_col]])])
+      if (all(nzchar(b_vec)) && length(unique(b_vec)) >= 2) {
+        bfac <- factor(b_vec)
+        cand <- model.matrix(~ bfac + grp)
+        if (qr(cand)$rank == ncol(cand) && nrow(cand) > ncol(cand)) {
+          design <- cand
+          test_coef <- ncol(design)
+          message("pseudobulk_de: adjusting for batch covariate (~ batch + group)")
+        }
+      }
+    }
     y <- edgeR::estimateDisp(y, design)
     fit <- edgeR::glmQLFit(y, design)
-    qlf <- edgeR::glmQLFTest(fit, coef = 2)          # group2 vs group1
+    qlf <- edgeR::glmQLFTest(fit, coef = test_coef)          # group2 vs group1
     tt <- edgeR::topTags(qlf, n = Inf)$table
     data.frame(row.names = rownames(tt),
                avg_log2FC = tt$logFC, p_val = tt$PValue, p_val_adj = tt$FDR,

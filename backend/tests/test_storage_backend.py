@@ -164,9 +164,13 @@ def test_result_zip_manifest_includes_sha256_checksums(tmp_path):
     (base / "tables" / "08_deg.csv").write_bytes(csv_bytes)
     (base / "results" / "step_06_audit.json").write_bytes(json_bytes)
 
-    buf = _package_result_zip(base, "p1", "2026-01-01T00:00:00Z", [], None)
+    buf = _package_result_zip(
+        base, "p1", "2026-01-01T00:00:00Z", [], {"materials_methods": "# Methods\nTest prose"}
+    )
     with zipfile.ZipFile(buf, "r") as zf:
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert zf.read("materials-and-methods.md").decode("utf-8") == "# Methods\nTest prose"
     assert manifest["manifest_version"] == 2
     assert manifest["checksums_sha256"]["tables/08_deg.csv"] == hashlib.sha256(csv_bytes).hexdigest()
     assert manifest["checksums_sha256"]["results/step_06_audit.json"] == hashlib.sha256(json_bytes).hexdigest()
+    assert "materials-and-methods.md" in manifest["checksums_sha256"]

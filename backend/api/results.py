@@ -230,6 +230,11 @@ def _package_result_zip(
                 zf.writestr(rel, data)
         manifest_extra = dict(extra_manifest or {})
         html = manifest_extra.pop("report_html", None)
+        methods_md = manifest_extra.pop("materials_methods", None)
+        if isinstance(methods_md, str) and methods_md.strip():
+            m_bytes = methods_md.encode("utf-8")
+            checksums["materials-and-methods.md"] = hashlib.sha256(m_bytes).hexdigest()
+            zf.writestr("materials-and-methods.md", m_bytes)
         zf.writestr("manifest.json", json.dumps({
             "manifest_version": 2,
             "project_id": project_id,
@@ -258,6 +263,7 @@ def _package_remote_result_zip(
     prefix = f"projects/{project_id}/"
     manifest_extra = dict(extra_manifest or {})
     html = manifest_extra.pop("report_html", None)
+    methods_md = manifest_extra.pop("materials_methods", None)
     checksums: dict[str, str] = {}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for folder in ("figures", "tables"):
@@ -272,6 +278,10 @@ def _package_remote_result_zip(
                 data = storage.read_bytes(obj.key)
                 checksums[rel] = hashlib.sha256(data).hexdigest()
                 zf.writestr(rel, data)
+        if isinstance(methods_md, str) and methods_md.strip():
+            m_bytes = methods_md.encode("utf-8")
+            checksums["materials-and-methods.md"] = hashlib.sha256(m_bytes).hexdigest()
+            zf.writestr("materials-and-methods.md", m_bytes)
         zf.writestr("manifest.json", json.dumps({
             "manifest_version": 2,
             "project_id": project_id,
@@ -357,6 +367,7 @@ async def post_result_zip(
         "report_title": body.report_title,
         "report_config": body.report_config,
         "report_html": body.report_html,
+        "materials_methods": body.materials_methods,
     })
 
 
