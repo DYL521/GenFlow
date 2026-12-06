@@ -1,5 +1,5 @@
-# Build context for docker/worker.Dockerfile and docker/r-base.Dockerfile (repo root).
-# Keep secrets, analysis data and dev clutter out of images.
+# Unified build context ignore rules for all docker/*.Dockerfile (repo root).
+# Keep secrets, analysis data, build outputs and dev clutter out of images.
 
 # Secrets / local config — never bake into an image
 **/.env
@@ -28,10 +28,12 @@ demo-data/
 desgin/
 **/.DS_Store
 
-# Not needed by the worker image
-frontend/
+# Not needed by container images
 docs/
 deploy/
+artifacts/
+frontend/.next/
+frontend/out/
 **/node_modules/
 **/__pycache__/
 **/.pytest_cache/

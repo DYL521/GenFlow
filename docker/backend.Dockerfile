@@ -1,3 +1,5 @@
+# Build context: repository root (.)
+#   docker build -f docker/backend.Dockerfile -t genflow-backend:latest .
 FROM python:3.11-slim
 
 ARG APT_MIRROR=""
@@ -20,7 +22,7 @@ ENV UV_HTTP_TIMEOUT=120
 ENV PATH="/venv/bin:$PATH"
 
 # Copy dependency files first for layer caching
-COPY pyproject.toml uv.lock* ./
+COPY backend/pyproject.toml backend/uv.lock* ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     if [ -n "$UV_INDEX_URL" ]; then \
@@ -32,5 +34,5 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       uv sync --frozen --no-dev --no-install-project; \
     fi
 
-# Copy source
-COPY . .
+# Copy backend source
+COPY backend/ .

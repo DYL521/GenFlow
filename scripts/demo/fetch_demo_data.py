@@ -17,9 +17,9 @@ triplets named <sample>_{barcodes,genes,matrix}.*.gz that the GenFlow upload
 page groups into samples and assigns to Control / Disease automatically.
 
 Usage:
-    python3 scripts/fetch_demo_data.py                  # -> demo-data/GSE136103-mini
-    python3 scripts/fetch_demo_data.py --cells 1500     # more cells per sample
-    python3 scripts/fetch_demo_data.py --source-dir data/geo   # reuse local GEO files
+    python3 scripts/demo/fetch_demo_data.py                  # -> demo-data/GSE136103-mini
+    python3 scripts/demo/fetch_demo_data.py --cells 1500     # more cells per sample
+    python3 scripts/demo/fetch_demo_data.py --source-dir data/geo   # reuse local GEO files
 """
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def downsample(src: dict[str, Path], out_prefix: Path, n_cells: int, rng: random
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=root / "demo-data" / "GSE136103-mini")
     ap.add_argument("--cells", type=int, default=1000, help="cells per sample (default 1000)")

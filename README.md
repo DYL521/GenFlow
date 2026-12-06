@@ -141,10 +141,10 @@ docker build -f docker/r-base.Dockerfile \
 
 ```bash
 # 下载并生成示例数据 → demo-data/GSE136103-mini/
-python3 scripts/fetch_demo_data.py
+python3 scripts/demo/fetch_demo_data.py
 
 # 一键创建项目并启动分析（加 --auto-confirm 可跳过 Step 06 人工注释暂停）
-python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-strong-password' --register
+python3 scripts/demo/create_demo_project.py --email demo@example.com --password 'choose-a-strong-password' --register
 ```
 
 > 仅用于科研探索与数据分析，不用于临床诊断。所有结果页、图件与表格接口均强制 JWT 鉴权与项目归属校验。
@@ -182,10 +182,11 @@ deploy/scripts/k8s-local.sh down                # 卸载（加 --purge 连同持
 │   ├── components/          # primitives / business（GeneExplorer、ReportChart、PipelineTrack）
 │   └── tests/               # 前端产品交互测试（node --test）
 ├── pipeline/                # R 4.x 生信脚本（01–12）与 Quarto 报告模板
-├── docker/                  # r-base / worker / nginx 容器定义
+├── docker/                  # 全栈容器集中管理（r-base/worker/backend/frontend Dockerfile、nginx、compose.local）
 ├── deploy/                  # Helm Chart、本地 K8s 脚本与生产 SOP
-├── scripts/                 # 一键发布检查（release-check.sh）、密钥扫描、示例数据脚本
-└── docs/                    # 架构文档、发布检查表与 P0–P3 演进路线图
+├── scripts/                 # 发布门禁（release-check.sh）、密钥扫描、pre-commit 与 demo/ 示例数据脚本
+├── Makefile                 # 统一快捷命令入口（make up / build-r-base / check / demo-data / k8s-up）
+└── docs/                    # 架构文档、发布检查表与演进路线图
 ```
 
 </details>

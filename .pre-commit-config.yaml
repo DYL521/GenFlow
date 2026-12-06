@@ -47,11 +47,11 @@ repos:
       - id: check-toml
       - id: check-yaml
         args: [--allow-multiple-documents]
-        exclude: ^(deploy/helm/genflow/templates/|docker-compose.*\.ya?ml$)   # Go templates / compose tags
+        exclude: ^(deploy/helm/genflow/templates/|docker-compose.*\.ya?ml$|docker/compose.*\.ya?ml$)   # Go templates / compose tags
       - id: check-yaml
         name: check yaml (compose, syntax only)
         args: [--unsafe]          # compose uses custom tags such as !override
-        files: ^docker-compose.*\.ya?ml$
+        files: ^(docker-compose.*\.ya?ml$|docker/compose.*\.ya?ml$)
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: detect-private-key

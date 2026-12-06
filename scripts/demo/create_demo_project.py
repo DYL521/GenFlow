@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Create a GenFlow demo project from the GSE136103-mini dataset and start the pipeline.
 
-Run scripts/fetch_demo_data.py first. Then, with the stack running:
+Run scripts/demo/fetch_demo_data.py first. Then, with the stack running:
 
-    python3 scripts/create_demo_project.py --email you@lab.edu --password '...' --register
+    python3 scripts/demo/create_demo_project.py --email you@lab.edu --password '...' --register
 
 What it does (the same API calls the web UI makes):
   1. log in (or register with --register when the account does not exist yet)
@@ -30,7 +30,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 TENX = (("barcodes.tsv.gz", "barcodes"), ("genes.tsv.gz", "features"), ("matrix.mtx.gz", "matrix"))
 
 
@@ -77,7 +77,7 @@ def login(api: Api, email: str, password: str, register: bool) -> None:
 def discover_samples(data_dir: Path) -> list[str]:
     names = sorted(p.name[: -len("_matrix.mtx.gz")] for p in data_dir.glob("*_matrix.mtx.gz"))
     if not names:
-        raise SystemExit(f"no demo data in {data_dir} — run: python3 scripts/fetch_demo_data.py")
+        raise SystemExit(f"no demo data in {data_dir} — run: python3 scripts/demo/fetch_demo_data.py")
     for n in names:
         for suffix, _ in TENX:
             if not (data_dir / f"{n}_{suffix}").exists():

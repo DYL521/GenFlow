@@ -1,7 +1,7 @@
 # Local dev override: avoid host-port clashes with an unrelated stack
 # (mcp-gateway-registry holds :80 and :27017) and expose the backend directly
 # so the `next dev` server on :3000 can reach it without nginx.
-# Usage: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d mongo redis prefect-server backend worker
+# Usage: docker compose -f docker-compose.yml -f docker/compose.local.yml up -d mongo redis prefect-server backend worker
 services:
   mongo:
     ports: !override
