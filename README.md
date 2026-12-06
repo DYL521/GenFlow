@@ -1,188 +1,199 @@
-# GenFlow · 单细胞转录组分析平台
+<div align="center">
 
-<p align="center">
-  <a href="README.md">🇨🇳 中文</a> | <a href="README_EN.md">🇺🇸 English</a>
-</p>
+# GenFlow
+
+**面向单细胞转录组（scRNA-seq）科研团队的端到端可复现分析平台**
+
+*从原始 10x 计数矩阵到同行评审级统计建模、人工注释审核与交互式论文报告*
+
+[![CI](https://github.com/DYL521/GenFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/DYL521/GenFlow/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0f766e.svg)](LICENSE)
+[![Next.js 16](https://img.shields.io/badge/Frontend-Next.js%2016%20%2B%20React%2019-111827.svg)](frontend/package.json)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Prefect-059669.svg)](backend/pyproject.toml)
+[![R Pipeline](https://img.shields.io/badge/Pipeline-R%20%2F%20Seurat%20%2F%20edgeR%20%2F%20CellChat-2563eb.svg)](docker/r-base.Dockerfile)
+[![Kubernetes](https://img.shields.io/badge/Deploy-Docker%20Compose%20%26%20Helm-326ce5.svg)](deploy/helm/genflow)
+
+[🇨🇳 中文](README.md) · [🇺🇸 English](README_EN.md) · [🗺️ 演进路线图](docs/roadmap/README.md) · [🚀 快速开始](#-快速开始docker-compose) · [📦 Kubernetes 部署](#-kubernetes-部署)
+
+</div>
 
 ---
 
-**GenFlow** 是一个面向生物医学研究人员的单细胞 RNA 测序（scRNA-seq）交互式分析平台。它通过 Web 界面将复杂的生信分析流程封装为可点击的流水线，让没有编程背景的研究者也能独立完成从原始数据到发表级图表的全流程分析。
+## 为什么选择 GenFlow？
 
-## 核心特性
+多数单细胞 Web 工具停留在“跑通基础聚类并出几张静态图”，却在真实多样本临床队列中频频踩中同行评审（*Nature* / *Cell* / *Hepatology*）的统计红线。**GenFlow** 围绕**统计严谨性、人工审核闭环与分析溯源**构建：
 
-| 特性 | 说明 |
-|------|------|
-| 🧬 **一站式分析流水线** | 覆盖数据解析、质控、标准化、批次校正、聚类、细胞注释、差异表达、通路富集、细胞通讯（CellChat）及亚群分析等 12 个标准步骤 |
-| 🖱️ **零代码交互界面** | 基于 Next.js + React 自定义组件的 Web UI，拖拽上传、可视化分组配置、渐进式参数披露 |
-| 📊 **自动报告生成** | 基于 Quarto 渲染生成自包含 HTML / PDF 报告，包含全部图表、统计结果与交互式表格 |
-| ⚡ **实时进度追踪** | WebSocket 流式推送分析日志，支持步骤级重试、取消与状态回溯 |
-| 🔧 **可扩展架构** | Prefect 工作流编排，R 分析脚本与 Python 服务解耦，支持水平扩展 Worker 节点 |
-| ☁️ **存储** | 本地文件系统支持完整结果查看与导出；OSS 上传集成已有实现，结果读取与导出仍待补齐 |
+- **科研质量与方法学自动防呆**：
+  - **跨版本 Ensembl ID 基因对齐**（Step 01）：合并不同 Cell Ranger / GTF 版本样本时自动按 Ensembl ID 统一官方基因符号，从源头消除历史别名（如 `FYB`/`FYB1`、`CECR1`/`ADA2`）制造的假阳性 DEG。
+  - **自动异常样本与跨模态预警**（Step 02 / 06 / 08）：对低基因数、高线粒体、低留存率离群样本、疑似 `snRNA-seq` 与 `scRNA-seq` 跨模态混跑，以及因生物学重复不足触发的 Wilcoxon 降级，在报告顶部自动分级预警。
+  - **供体级与协变量统计建模**（Step 06 / 08）：支持在样本表中配置 `donor_id`（防同供体技术重复伪重复）与 `batch` 批次协变量；`speckle::propeller` 比例检验与 `edgeR::glmQLFit` pseudobulk（满秩时自动构建 `~ batch + group`）严格以生物学供体为单位。
+- **Human-in-the-Loop 注释审核门禁**：流水线在 Step 06 自动注释后有意暂停，提供置信度分级、真实 Marker 点图、簇重命名/合并/剔除与云端草稿续编，审核确认后再驱动下游通讯、差异与亚群分析。
+- **论文投稿级交互报告与溯源归档**：
+  - 统一报告页支持日间/深色主题与移动端自适应、多组临床队列（3 组及以上）DEG 与 CellChat 比较组切换器、图表 PNG/交互式 ECharts 切换与一键 `导出 SVG` / `下载 CSV` / `复制图注`。
+  - 内置 **`GeneExplorer` 交互式在线基因查询**（支持快捷谱系基因集检索与 CSV 导出）与**中/英双语 *Materials & Methods* 自动生成器**（严格基于真实审计参数拼装，不编造默认值）。
+  - `result.zip` 离线归档包内置自包含 `result-report.html`、双语 `materials-and-methods.md` 以及含每文件 **SHA-256 校验和**的 `manifest.json`（v2）。
+- **云原生存储与多租户治理**：统一 `StorageBackend` 抽象层原生支持**本地存储**与**阿里云 OSS** 全链路读写/流式鉴权下载（并预留 `STORAGE_BACKEND=s3` 扩展接口）；支持单账号磁盘配额校验、并发任务上限控制与 Worker OpenBLAS 线程上限治理。
 
-## 技术架构
+---
 
+## 系统架构
+
+```mermaid
+flowchart TB
+  User["科研用户浏览器（Desktop / Mobile · Light / Dark）"] --> Nginx["Nginx 反向代理"]
+  Nginx --> Web["Next.js 16 + React 19 前端\nApp Router · SWR · ECharts"]
+  Nginx --> API["FastAPI 异步后端\nBeanie / MongoDB · Redis · WebSocket"]
+  API --> Storage["统一 StorageBackend\nLocalStorage | Aliyun OssStorage | (S3 预留)"]
+  API --> Prefect["Prefect 工作流编排"]
+  Prefect --> Worker["R / Python 分析 Worker（Docker / K8s）\nSeurat · scDblFinder · decontX · Harmony · edgeR · clusterProfiler · CellChat · Quarto"]
+  Worker --> Storage
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                      Nginx (Reverse Proxy)                   │
-├─────────────────────────┬───────────────────────────────────┤
-│   Next.js Frontend      │      FastAPI Backend              │
-│   (App Router / SWR)    │      (Beanie + Motor + MongoDB)   │
-├─────────────────────────┴───────────────────────────────────┤
-│              Prefect Server (Workflow Orchestration)         │
-├─────────────────────────────────────────────────────────────┤
-│  Worker Pool (Docker / K8s)                                 │
-│  ├── R 4.x + Seurat / CellChat / ggplot2 / patchwork        │
-│  └── Python 3.11 + Quarto CLI + Jinja2 报告渲染              │
-└─────────────────────────────────────────────────────────────┘
-```
 
-## 分析流水线（12 步）
+---
 
-| 步骤 | 名称 | 关键工具 |
-|:---:|------|---------|
-| 1 | 数据解析 | Seurat `Read10X` / `Read10X_h5` |
-| 2 | 质量控制 | `nFeature_RNA`、`percent.mt` 过滤 |
-| 3 | 标准化 | LogNormalize / SCTransform |
-| 4 | 批次校正 | Harmony（多样本场景） |
-| 5 | 聚类降维 | PCA + UMAP / t-SNE |
-| 6 | 细胞注释 | 标记基因 + 自动注释 |
-| 7 | 细胞通讯 | CellChat（配体-受体推断） |
-| 8 | 差异表达与富集 | FindAllMarkers + clusterProfiler |
-| 9 | EC 亚群分析 | 内皮细胞细分亚型 |
-| 10 | LSEC 亚群分析 | 肝窦内皮细胞细分 |
-| 11 | 巨噬细胞亚群分析 | Macrophage 细分 |
-| 12 | 报告生成 | Quarto HTML / PDF |
+## 12 步标准分析流水线
 
-> **组织预设**：新建项目时选择「肝脏 / 外周血 (PBMC) / 通用组织」。预设决定第 6 步的默认 marker 库、第 8 步分析的细胞类型，以及是否运行肝脏专属的第 9–11 步；所有设置均可在各步骤中单独调整，marker 库也可按项目自定义。
+| 步骤 | 分析模块 | 核心算法与关键产物 |
+|:---:|---------|-------------------|
+| **01** | 数据解析与基因对齐 | `Read10X` / `Read10X_h5` / `.h5ad` / `.rds`；跨样本 Ensembl ID 统一映射、`donor_id` & `batch` 注入、`01_gene_harmonization.json` |
+| **02** | 质量控制与去污染 | `nFeature_RNA` / `percent.mt` / `percent.hb` 过滤、`scDblFinder` 去双细胞、`decontX` 环境 RNA 校正、离群样本自动预警 |
+| **03** | 标准化与高变基因 | `LogNormalize` / `SCTransform (v2 + glmGamPoi)`、细胞周期评分、高变基因筛选 |
+| **04** | 批次整合 | `Harmony` 多样本批次校正、整合前后 UMAP 与混合度评估 |
+| **05** | 降维与图聚类 | PCA 碎石图、UMAP 嵌入、`Louvain` / `Leiden` 多分辨率聚类与 `clustree` 演进树 |
+| **06** | 细胞注释与人工审核 | 组织预设 Marker 打分（支持 `.json` / `.gmt` 导入导出）+ **人工审核门禁** + `speckle::propeller`（3+ 组自动附带两两 Wilcoxon 表）+ 在线基因表达索引 |
+| **07** | 细胞间通讯 | `CellChat`（多组对比、差异网络、通路强度汇总表 `07_cellchat_pathway_summary.csv`、配体-受体气泡图） |
+| **08** | 差异表达与通路富集 | 供体级 `edgeR` pseudobulk（支持 `~ batch + group`，不足自动回退 Wilcoxon 并预警）、自定义目标细胞群、`clusterProfiler` GO-BP / 可读化 KEGG / GSEA |
+| **09** | EC 亚群分析 | 肝脏血管内皮（PV / CV / Ly EC）精细分群（非肝预设自动跳过） |
+| **10** | LSEC 亚群分析 | 肝窦内皮分带（Zone 1 / Zone 2–3）分析（非肝预设自动跳过） |
+| **11** | 巨噬细胞亚群分析 | Kupffer / 单核来源巨噬细胞细分与 M1/M2 极化评分（非肝预设自动跳过） |
+| **12** | 报告渲染与归档 | Quarto 自包含 HTML / PDF 报告 + 交互式 Web 报告页 + SHA-256 复现归档包 |
+
+> **多组织预设**：新建项目时可选择 **肝脏（13 类经典谱系含 `Cholangiocyte` / `Plasma_cell` / `Neutrophil` / `pDC` / `Platelet`）**、**外周血（PBMC）** 或 **通用组织**；全部参数与 Marker 库均可在项目内自定义。
+
+---
 
 ## 快速开始（Docker Compose）
 
+### 1. 环境准备与启动
+
 ```bash
 # 1. 克隆仓库
-git clone <repo-url> && cd genflow
+git clone https://github.com/DYL521/GenFlow.git && cd GenFlow
 
-# 2. 配置环境变量（必需）。JWT_SECRET / UPLOAD_SIGNATURE_KEY 须为 ≥32 字符随机串，否则后端拒绝启动
+# 2. 生成强随机密钥（JWT_SECRET / UPLOAD_SIGNATURE_KEY 须 ≥ 32 字符）
 cp backend/.env.example backend/.env
 python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
-# 3. 构建 R 分析基础镜像（R + Seurat / CellChat / Quarto，首次构建耗时较长）
+# 3. 构建 R 分析基础镜像（首次构建耗时较长；可传入 CRAN_MIRROR / BIOC_MIRROR 镜像加速）
 docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
-#    （若已发布预构建镜像，可跳过本步：export R_BASE_IMAGE=ghcr.io/<owner>/genflow-r-base:4.5.2）
 
 # 4. 启动全栈服务
 docker compose up -d --build
-
-# 5. 访问
-# 前端: http://localhost
-# Prefect UI: http://localhost:4200（仅本机可访问，无认证）
 ```
 
-> 端口 80 已被占用时：`GENFLOW_HTTP_PORT=8080 docker compose up -d`（下文脚本相应加 `--api http://localhost:8080`）。
-> 国内构建加速：在仓库根目录 `.env`（已被 Git 忽略）中设置 `APT_MIRROR=mirrors.tuna.tsinghua.edu.cn`、`UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple`、`NPM_REGISTRY=https://registry.npmmirror.com`；构建 R 基础镜像时可追加 `--build-arg CRAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CRAN --build-arg BIOC_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/bioconductor`。
+启动完成后访问：
+- **Web 平台**：`http://localhost`（端口占用可通过 `GENFLOW_HTTP_PORT=18080` 自定义）
+- **Prefect UI**：`http://127.0.0.1:4200`（仅绑定本机回环地址，请勿暴露公网）
 
-### 用示例数据跑通一次（下载约 3 分钟，分析约 3–10 分钟）
+<details>
+<summary>国内镜像构建加速配置（点击展开）</summary>
 
-示例数据取自公开数据集 [GSE136103](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE136103)（Ramachandran et al., *Nature* 2019，人肝硬化 scRNA-seq）：healthy1 与 cirrhotic1 的 CD45⁺ / CD45⁻ 组分共 4 个样本，每个样本随机下采样至 1,000 个细胞（固定种子，可复现）。
+在仓库根目录创建 `.env`（已被 `.gitignore` 忽略）：
+
+```dotenv
+APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
+UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+NPM_REGISTRY=https://registry.npmmirror.com
+```
+
+构建 R 基础镜像时可追加：
 
 ```bash
-# 下载并下采样（仅依赖 Python 标准库，约 32 MB）→ demo-data/GSE136103-mini/
+docker build -f docker/r-base.Dockerfile \
+  --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn \
+  --build-arg CRAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CRAN \
+  --build-arg BIOC_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/bioconductor \
+  -t genflow-r-base:4.5.2 .
+```
+
+如需确定性复现构建，可通过 `--build-arg CRAN_MIRROR=https://packagemanager.posit.co/cran/YYYY-MM-DD` 与 `CELLCHAT_REF` / `PRESTO_REF` / `DOUBLETFINDER_REF` 锁定具体提交哈希。
+
+</details>
+
+### 2. 使用公开示例数据端到端跑通（约 5–10 分钟）
+
+内置脚本自动拉取公开人肝单细胞数据集 [GSE136103](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE136103)（Ramachandran et al., *Nature* 2019）并按固定随机种子下采样为 4 样本 × 1,000 细胞（约 32 MB）：
+
+```bash
+# 下载并生成示例数据 → demo-data/GSE136103-mini/
 python3 scripts/fetch_demo_data.py
 
-# 方式 A：网页上传 —— 在「新建项目」页选中该目录下全部 12 个文件，
-#         healthy* / cirrhotic* 会自动归入对照组 / 疾病组。
-
-# 方式 B：一条命令创建项目并启动流水线（--register 会在账号不存在时自动注册）
-python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-password' --register
+# 一键创建项目并启动分析（加 --auto-confirm 可跳过 Step 06 人工注释暂停）
+python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-strong-password' --register
 ```
 
-流水线在第 6 步（细胞注释）后会**有意暂停**，等待人工审核注释结果；脚本会打印审核页链接。加 `--auto-confirm` 可直接接受自动注释并一路跑到报告。
-
-> 未配置阿里云短信时，短信验证码为 Mock 模式，验证码打印在 backend 日志中（`docker compose logs backend`）。
-> Mongo / Redis 不映射宿主机端口，Prefect UI 仅绑定 `127.0.0.1`（均无认证），请勿暴露到公网。
-
-## 当前状态与使用边界
-
-当前为实验性科研软件，建议先用公开示例数据验证本地部署，不用于临床诊断。结果页、图件和下载接口需要登录并校验项目归属；不要通过公开存储桶或反向代理静态目录绕过这些检查。
-
-- 完整流程目前以本地存储模式为基准。配置 OSS 后，部分结果、表格、报告及文件下载接口仍返回 `501`，暂不推荐将 OSS 作为完整部署方案。
-- R 基础镜像的部分依赖仍从 CRAN 和 GitHub 默认分支安装，尚未完整锁定。正式分析应保存镜像摘要、输入校验和、样本设计、审计记录和参数；不同时间重新构建可能产生不同环境。
-- 示例的 healthy1 / cirrhotic1 各包含两个细胞分选组分，不能将其视为独立供体重复。差异分析在缺少样本重复或 pseudobulk 不可用时会回退到逐细胞检验，结果用于探索，需审核实际方法及统计设计。
-- 大样本分析资源需求取决于细胞数、基因数和启用的步骤；示例运行耗时不代表真实队列性能。本轮未完成独立干净环境中的全流程复现验证。
-
-漏洞报告与部署注意事项见 [SECURITY.md](SECURITY.md)，发布前检查见 [发布检查表](docs/release-checklist.md)。
-
-## Kubernetes 部署
-
-本地集群（OrbStack / Docker Desktop / kind / minikube）一条命令：
-
-```bash
-deploy/scripts/k8s-local.sh up        # 构建镜像 → 生成密钥（git 忽略）→ helm 部署
-deploy/scripts/k8s-local.sh status    # 查看 Pod / Service / 分析 Job
-deploy/scripts/k8s-local.sh down      # 卸载（保留数据；--purge 连同数据删除）
-```
-
-默认使用 `orbstack` 上下文（`KUBE_CONTEXT=...` 可改），脚本拒绝指向非本地 API Server 的上下文。部署完成后访问 http://localhost:8090 。
-首次需先构建 R 基础镜像：`BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up`。
-
-生产集群见 [deploy/README.md](deploy/README.md) 与 [运维手册](deploy/sop/README.md)。
-
-## 项目结构
-
-```
-.
-├── backend/                 # FastAPI 服务：认证、项目、上传、WebSocket
-│   ├── api/ models/ schemas/ services/
-│   ├── flows/               # Prefect 流程：编排 12 步 R 流水线
-│   ├── scripts/             # 运维脚本（create_user.py 创建账号）
-│   └── tests/
-├── frontend/                # Next.js 14 前端（App Router）
-│   ├── app/                 # 页面路由
-│   ├── components/          # primitives / business / nav / brand
-│   └── lib/                 # API 客户端、流水线步骤定义、i18n、工具函数
-├── pipeline/                # 分析代码（运行在 worker 镜像内）
-│   ├── r_scripts/           # 12 步 R 分析脚本 + utils/
-│   └── quarto_report/       # Quarto 报告模板与 render.py
-├── docker/                  # 镜像与容器配置
-│   ├── r-base.Dockerfile    # R + Seurat / CellChat / Quarto 基础镜像
-│   ├── worker.Dockerfile    # 分析 worker（Python + R 流水线）
-│   ├── worker-entrypoint.sh
-│   └── nginx.conf           # docker compose 的反向代理
-├── deploy/
-│   ├── helm/genflow/        # Helm Chart（values-local / -test / -prod）
-│   ├── scripts/k8s-local.sh # 本地 K8s 一键部署（OrbStack / Docker Desktop / kind / minikube）
-│   └── sop/                 # 生产运维手册
-├── scripts/                 # 开发工具：示例数据下载、一键创建示例项目
-├── docs/                    # 设计文档
-├── docker-compose.yml       # 单机全栈
-└── docker-compose.local.yml # 本机端口冲突时的覆盖配置（可选）
-```
-
-## 环境要求
-
-- **Docker** & **Docker Compose**（本地开发）
-- **Kubernetes** >= 1.27（生产部署）
-- **R** >= 4.2（Worker 镜像已内置）
-- **Quarto** >= 1.4（Worker 镜像已内置）
-
-## 相关文档
-
-- [演进与优化设计路线图（P0–P3）](docs/roadmap/README.md)
-- [项目创建与分析流程架构](docs/project-creation-flow.md)
-- [发布前检查表](docs/release-checklist.md)（支持一键执行 `bash scripts/release-check.sh`）
-- [多样本 R 流水线冒烟测试指南](docs/smoke-test-multisample.md)
-
-## 参与贡献
-
-开发环境、代码规范（Python / TypeScript / R）与 pre-commit 钩子见 [CONTRIBUTING.md](CONTRIBUTING.md)，社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)，版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
-
-## 学术引用
-
-如果在科研工作中使用了 GenFlow，请参考 [CITATION.cff](CITATION.cff) 引用本软件。
-
-## 许可证
-
-本项目基于 [MIT License](LICENSE) 开源。Worker 镜像中包含的第三方 R 包（如 Seurat、CellChat 等）遵循其各自的许可证。
+> 仅用于科研探索与数据分析，不用于临床诊断。所有结果页、图件与表格接口均强制 JWT 鉴权与项目归属校验。
 
 ---
 
-<p align="center">Made with ❤️ for single-cell research.</p>
+## Kubernetes 部署
+
+支持 OrbStack / Docker Desktop / kind / minikube 一键本地集群部署，以及 Helm 生产集群部署：
+
+```bash
+BUILD_R_BASE=1 deploy/scripts/k8s-local.sh up   # 首次构建 R 镜像 + 生成密钥 + Helm 部署
+deploy/scripts/k8s-local.sh status              # 查看 Pod / Service / Job 状态
+deploy/scripts/k8s-local.sh down                # 卸载（加 --purge 连同持久化数据清理）
+```
+
+生产环境配置、阿里云 OSS 接入与运维 SOP 见 [deploy/README.md](deploy/README.md) 与 [deploy/sop/README.md](deploy/sop/README.md)。
+
+---
+
+## 项目结构与研发质量门禁
+
+<details>
+<summary>查看完整目录结构</summary>
+
+```text
+.
+├── backend/                 # FastAPI 服务（认证、项目、上传、统一 StorageBackend、WebSocket）
+│   ├── api/ models/ schemas/ services/
+│   ├── flows/               # Prefect 12 步流水线编排与 Worker 线程治理
+│   ├── scripts/             # 单一事实源参数目录导出（export_step_catalog.py）与账号管理
+│   └── tests/               # Pytest 单元与集成测试
+├── frontend/                # Next.js 16 + React 19 前端（App Router、i18n、ECharts）
+│   ├── app/                 # /bench、/new、/progress、/annotation、/markers、/result
+│   ├── components/          # primitives / business（GeneExplorer、ReportChart、PipelineTrack）
+│   └── tests/               # 前端产品交互测试（node --test）
+├── pipeline/                # R 4.x 生信脚本（01–12）与 Quarto 报告模板
+├── docker/                  # r-base / worker / nginx 容器定义
+├── deploy/                  # Helm Chart、本地 K8s 脚本与生产 SOP
+├── scripts/                 # 一键发布检查（release-check.sh）、密钥扫描、示例数据脚本
+└── docs/                    # 架构文档、发布检查表与 P0–P3 演进路线图
+```
+
+</details>
+
+一键运行全部本地发布检查（密钥扫描、参数目录一致性、Ruff + Pytest、ESLint + TypeScript + 交互测试 + Next.js 构建、R 语法解析、Helm lint）：
+
+```bash
+bash scripts/release-check.sh
+```
+
+---
+
+## 相关文档与社区
+
+- **设计路线图（P0–P3）**：[docs/roadmap/README.md](docs/roadmap/README.md)
+- **项目创建与分析架构**：[docs/project-creation-flow.md](docs/project-creation-flow.md)
+- **发布检查表 & 冒烟测试**：[docs/release-checklist.md](docs/release-checklist.md) · [docs/smoke-test-multisample.md](docs/smoke-test-multisample.md)
+- **安全与贡献指南**：[SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
+
+## 学术引用
+
+如果在科研论文或项目中使用了 GenFlow，请参考 [CITATION.cff](CITATION.cff) 引用本软件。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。Worker 镜像中预装的第三方 R/Bioconductor 包（Seurat、edgeR、clusterProfiler、CellChat 等）各自遵循其上游开源协议。
