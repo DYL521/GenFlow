@@ -223,6 +223,7 @@ export const STRINGS: Record<string, StringEntry> = {
   'res.sub.go':          { zh: 'GO ORA',         en: 'GO ORA' },
   'res.sub.kegg':        { zh: 'KEGG ORA',       en: 'KEGG ORA' },
   'res.sub.reactome':    { zh: 'Reactome ORA',   en: 'Reactome ORA' },
+  'res.sub.decoupler':   { zh: 'PROGENy 通路与 TF 活性', en: 'PROGENy & TF activity' },
   'res.sub.gsea':        { zh: 'GSEA',           en: 'GSEA' },
   'res.sub.umap':        { zh: 'UMAP',           en: 'UMAP' },
   'res.sub.markers':     { zh: 'Marker 基因',    en: 'Marker genes' },

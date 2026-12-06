@@ -4,6 +4,20 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-07
+
+### Added
+- **Step 05 Native `igraph` Leiden & `bluster` Cluster Quality Metrics**:
+  - Upgraded `05_clustering.R` to prefer native `igraph` Leiden (`FindClusters(..., algorithm = 4, method = "igraph")`) without requiring Python `leidenalg`, with automatic fallback.
+  - Added Bioconductor `bluster` approximate silhouette width & neighbor purity (`05_cluster_quality.csv`, `05_cluster_silhouette.png`), low-silhouette over-clustering warning (`05_clustering_warnings.json`), and report page display.
+- **Step 06 Dual-Engine Reference Cross-Check (`SingleR + celldex`)**:
+  - Added cluster-level `SingleR` cross-check (`singler_enable`, `singler_ref`) with offline `/opt/genflow/ref_cache/celldex` support (`hpca`, `blueprint_encode`, `mouse_rnaseq`, `immgen`), generating `06_singler_scores.csv` and `agree` / `conflict` consensus status.
+  - Surfaced SingleR predictions, consensus badges, and 1-click "Use SingleR label" adoption in `/annotation`, plus cross-check table on `/result` and audit-backed citations in *Materials & Methods* / BibTeX.
+- **Step 08 Pathway & Transcription Factor Activity (`decoupleR`)**:
+  - Added `decoupleR` inference (`decoupler_enable`, `decoupler_top_tfs`) for **PROGENy** signaling pathway activity (MLM) and **CollecTRI** upstream TF activity (ULM) from full DEG statistics, with offline `/opt/genflow/ref_cache/decoupler` caching.
+  - Rendered PROGENy & CollecTRI plots and tables in `DegEnrichmentSection` (synced with the multi-group comparison switcher) and Quarto report (`05_enrichment.qmd`), with audit-backed BibTeX citation.
+- **R Base Image & Offline Reference Cache**: Added `bluster`, `SingleR`, `celldex`, `decoupleR`, `OmnipathR`, and build-time `PREFETCH_REF_CACHE` layer to `docker/r-base.Dockerfile`.
+
 ## [1.0.1] - 2026-12-06
 
 ### Added

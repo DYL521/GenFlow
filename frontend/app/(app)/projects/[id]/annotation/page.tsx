@@ -65,6 +65,9 @@ type ApiCluster = {
                                                  // RDS without it still works via numeric.
   top_markers: string[]
   status: 'unreviewed' | 'confirmed' | 'merged' | 'skipped'
+  singler_label?: string | null
+  singler_score?: number | null
+  consensus_status?: 'agree' | 'conflict' | 'unmapped' | null
 }
 function apiToCluster(c: ApiCluster): Cluster {
   return {
@@ -75,6 +78,9 @@ function apiToCluster(c: ApiCluster): Cluster {
     suggestedType: c.suggested_type,
     topMarkers: c.top_markers ?? [],
     status: c.status ?? 'unreviewed',
+    singlerLabel: c.singler_label ?? undefined,
+    singlerScore: typeof c.singler_score === 'number' ? c.singler_score : undefined,
+    consensusStatus: c.consensus_status ?? undefined,
   }
 }
 
@@ -531,6 +537,12 @@ export default function AnnotationPage() {
                   <div className={styles.clusterMain}>
                     <div className={styles.clusterTitleRow}>
                       <span className={styles.clusterLabel}>{c.suggestedType}</span>
+                      {c.consensusStatus === 'agree' && (
+                        <Pill tone="jade" soft>{lang === 'zh' ? '图谱一致' : 'Ref match'}</Pill>
+                      )}
+                      {c.consensusStatus === 'conflict' && (
+                        <Pill tone="amber" soft>{lang === 'zh' ? '图谱冲突' : 'Ref conflict'}</Pill>
+                      )}
                       {flagged && <AlertTriangle size={11} color="var(--stain-amber)" />}
                       {edited && <span className={styles.editedPill}>{lang === 'zh' ? '已改' : 'edit'}</span>}
                     </div>
@@ -678,6 +690,40 @@ function ClusterDetail({
         <span className={styles.eyebrow}>{lang === 'zh' ? '自动建议' : 'Auto-suggested'}</span>
         <div className={styles.autoBox}>{originalLabel ?? cluster.suggestedType}</div>
       </div>
+
+      {/* SingleR reference cross-check (v1.1+) */}
+      {cluster.singlerLabel && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
+            <span className={styles.eyebrow}>{lang === 'zh' ? 'SingleR 参考图谱' : 'SingleR reference'}</span>
+            {cluster.consensusStatus === 'agree' && (
+              <Pill tone="jade" soft>{lang === 'zh' ? '与 Marker 一致' : 'Agrees with marker'}</Pill>
+            )}
+            {cluster.consensusStatus === 'conflict' && (
+              <Pill tone="amber" soft>{lang === 'zh' ? '存在分歧，请复核' : 'Conflict — review'}</Pill>
+            )}
+          </div>
+          <div className={styles.autoBox} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>
+              {cluster.singlerLabel}
+              {typeof cluster.singlerScore === 'number' && (
+                <span style={{ opacity: 0.7, marginLeft: 6, fontSize: '0.85em' }}>
+                  ({cluster.singlerScore.toFixed(2)})
+                </span>
+              )}
+            </span>
+            {cluster.singlerLabel !== cluster.suggestedType && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { setLabel(cluster.singlerLabel!); onRename(cluster.singlerLabel!) }}
+              >
+                {lang === 'zh' ? '采纳' : 'Use'}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Your label */}
       <div>

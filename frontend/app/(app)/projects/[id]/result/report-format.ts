@@ -82,6 +82,10 @@ export function captionForTable(filename: string, lang: 'zh' | 'en') {
   if (base.startsWith('08_kegg_')) return lang === 'zh' ? `${clean} KEGG 富集结果表` : `${clean} KEGG enrichment table`
   if (base.startsWith('08_reactome_')) return lang === 'zh' ? `${clean} Reactome 通路富集表` : `${clean} Reactome pathway table`
   if (base.startsWith('08_gsea_go_')) return lang === 'zh' ? `${clean} GSEA GO-BP 结果表` : `${clean} GSEA GO-BP table`
+  if (base.startsWith('08_progeny_')) return lang === 'zh' ? `${clean} PROGENy 信号通路活性表` : `${clean} PROGENy pathway activity table`
+  if (base.startsWith('08_tf_activity_')) return lang === 'zh' ? `${clean} CollecTRI 转录因子活性表` : `${clean} CollecTRI TF activity table`
+  if (base === '05_cluster_quality') return lang === 'zh' ? '聚类轮廓系数与纯度质量表' : 'Cluster silhouette & purity quality table'
+  if (base === '06_singler_scores') return lang === 'zh' ? 'SingleR 参考图谱交叉验证表' : 'SingleR reference cross-check table'
   if (base === '06_all_markers_wilcox') return lang === 'zh' ? '全部聚类 Marker 基因表' : 'All cluster marker genes'
   if (base.includes('proportion')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 比例结果表` : `${base.replaceAll('_', ' ')} proportion table`
   if (base.includes('cellchat')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 通讯结果表` : `${base.replaceAll('_', ' ')} communication table`
@@ -266,6 +270,10 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     if (p6?.min_pct != null && p6?.min_logfc != null) {
       annBits.push(`cluster markers were identified with min.pct = ${p6.min_pct} and avg_log2FC >= ${p6.min_logfc}`)
     }
+    if (p6?.singler_enable === true) {
+      const refName = p6.singler_ref ? ` (${String(p6.singler_ref)})` : ''
+      annBits.push(`cluster identities were cross-checked against a celldex reference atlas using SingleR${refName}`)
+    }
     annBits.push('cell-type proportion shifts across groups were tested using speckle::propeller with arcsin square-root transformation')
     parts.push(`Cell-type annotation and composition testing. ${annBits.join('; ')}.`)
 
@@ -276,6 +284,9 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
       const qCut = p8?.qvalue_cutoff != null ? `q < ${p8.qvalue_cutoff}` : ''
       const adj = p8?.p_adj_method ? ` (${String(p8.p_adj_method)} adjustment)` : ''
       degBits.push(`GO Biological Process, KEGG, and GSEA enrichment analyses were performed with clusterProfiler at ${[pCut, qCut].filter(Boolean).join(', ')}${adj}`)
+    }
+    if (p8?.decoupler_enable === true) {
+      degBits.push('upstream PROGENy signaling pathway and CollecTRI transcription factor activities were inferred with decoupleR')
     }
     if (!summary.cellchat_skipped) {
       const db = p7?.database ? ` (${String(p7.database)} database)` : ''
@@ -337,6 +348,28 @@ export function generateBibtexCitations(summary?: MethodsSummaryInput): string {
   year    = {2021},
   volume  = {12},
   pages   = {1088}
+}`)
+  }
+  const p6 = summary?.step_params?.find((s) => s.step === 6)?.params
+  const p8 = summary?.step_params?.find((s) => s.step === 8)?.params
+  if (p6?.singler_enable === true) {
+    entries.push(`@article{aran2019singler,
+  title   = {Reference-based analysis of lung single-cell sequencing reveals a transitional profibrotic macrophage},
+  author  = {Aran, Dvir and Looney, Agnieszka P. and Liu, Leqian and Wu, Esther and Fong, Valerie and Hsu, Austin and Chak, Suzanna and Naikawadi, Ram P. and Wolters, Paul J. and Abate, Adam R. and Butte, Atul J. and Bhattacharya, Mallar},
+  journal = {Nature Immunology},
+  year    = {2019},
+  volume  = {20},
+  pages   = {163--172}
+}`)
+  }
+  if (p8?.decoupler_enable === true) {
+    entries.push(`@article{badiaimompel2022decoupler,
+  title   = {decoupleR: ensemble of computational methods to infer biological activities from omics data},
+  author  = {Badia-i-Mompel, Pau and Velez Santiago, Jesus and Braunger, Jana and Geiss, Celina and Dimitrov, Daniel and Muller-Dott, Sophia and Taus, Petr and Dugourd, Aurelien and Holland, Christian H. and Ramirez Flores, Ricardo O. and Saez-Rodriguez, Julio},
+  journal = {Bioinformatics Advances},
+  year    = {2022},
+  volume  = {2},
+  pages   = {vbac016}
 }`)
   }
   return entries.join('\n\n') + '\n'

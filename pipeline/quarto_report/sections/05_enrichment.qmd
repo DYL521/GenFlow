@@ -14,8 +14,8 @@ method_box(8,
 ```
 
 对各细胞类型 DEG 分别进行 **GO（Gene Ontology）** 和 **KEGG** 过表征富集（ORA），
-并以全转录组 log2FC 排序做 **GSEA**（clusterProfiler，BH adjusted p < 0.05）
-[@wu2021clusterprofiler; @subramanian2005gsea]。
+并以全转录组排序做 **GSEA**（clusterProfiler，BH adjusted p < 0.05）[@wu2021clusterprofiler; @subramanian2005gsea]；
+启用 `decoupleR` 时同步推断 **PROGENy** 核心信号通路活性与 **CollecTRI** 上游转录因子活性 [@badiaimompel2022decoupler]。
 
 ```{r}
 #| echo: false
@@ -53,6 +53,8 @@ for (ct_label in cell_types) {
     go_name <- paste0("08_go_", ct, sfx)
     kegg_name <- paste0("08_kegg_", ct, sfx)
     gsea_name <- paste0("08_gsea_go_", ct, sfx)
+    prog_name <- paste0("08_progeny_", ct, sfx)
+    tf_name <- paste0("08_tf_activity_", ct, sfx)
     lines <- c(lines,
       sprintf("#### %s%s", ct, lab),
       "::: {layout-ncol=2}",
@@ -60,6 +62,10 @@ for (ct_label in cell_types) {
       "```{r}", sprintf('fig("%s", caption="%s%s — KEGG 通路 Top 20")', kegg_name, ct, lab), "```",
       ":::",
       "```{r}", sprintf('fig("%s", caption="%s%s — GSEA GO-BP（激活/抑制）")', gsea_name, ct, lab), "```",
+      "::: {layout-ncol=2}",
+      "```{r}", sprintf('fig("%s", caption="%s%s — PROGENy 信号通路活性")', prog_name, ct, lab), "```",
+      "```{r}", sprintf('fig("%s", caption="%s%s — CollecTRI 上游转录因子活性")', tf_name, ct, lab), "```",
+      ":::",
       "```{r}", sprintf('tbl("%s", caption="%s%s GO 富集结果")', go_name, ct, lab), "```",
       "```{r}", sprintf('tbl("%s", caption="%s%s KEGG 富集结果")', kegg_name, ct, lab), "```",
       "")
