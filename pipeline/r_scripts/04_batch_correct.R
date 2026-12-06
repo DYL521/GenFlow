@@ -75,14 +75,102 @@ tryCatch({
     log_step(STEP, STEP_NAME, 50, "Integration disabled — using PCA.")
   }
 
-  log_step(STEP, STEP_NAME, 75, "Running UMAP for QC visualization...")
+  log_step(STEP, STEP_NAME, 72, "Running UMAP and quantitative batch mixing QC...")
   seurat <- RunUMAP(seurat, reduction = reduction_use, dims = 1:params$n_pcs, verbose = FALSE)
 
-  p_before <- DimPlot(seurat, reduction = "umap", group.by = "sample") +
-    ggtitle("Before/After Batch Correction (by sample)")
-  p_group  <- DimPlot(seurat, reduction = "umap", group.by = "group") +
-    ggtitle("By Group")
-  save_plot(p_before | p_group, pid, "04_batch_umap", width = 14, height = 6)
+  # Downsample for visual comparison & kNN mixing metrics so large cohorts stay fast.
+  plot_cells <- min(30000L, ncol(seurat))
+  plot_idx   <- if (ncol(seurat) > plot_cells) sort(sample.int(ncol(seurat), plot_cells)) else seq_len(ncol(seurat))
+  plot_obj   <- seurat[, plot_idx]
+
+  # Quantitative kNN batch mixing entropy (0..1, higher = better sample mixing)
+  # and local group purity (0..1) before vs after integration.
+  compute_knn_mixing <- function(emb, sample_vec, group_vec, k = 30L) {
+    n <- nrow(emb)
+    k_use <- min(as.integer(k), n - 1L)
+    if (k_use < 5L) return(NULL)
+    nn <- BiocNeighbors::findKNN(emb, k = k_use)$index
+    n_samp <- length(unique(sample_vec))
+    max_ent <- if (n_samp > 1L) log(n_samp) else 1
+    s_int <- as.integer(factor(sample_vec))
+    g_int <- as.integer(factor(group_vec))
+    ent <- apply(nn, 1L, function(idx) {
+      p <- tabulate(s_int[idx], nbins = n_samp) / k_use
+      p <- p[p > 0]
+      -sum(p * log(p)) / max_ent
+    })
+    grp_pur <- vapply(seq_len(n), function(i) {
+      mean(g_int[nn[i, ]] == g_int[i])
+    }, numeric(1))
+    list(
+      median_batch_entropy = round(stats::median(ent), 4),
+      mean_batch_entropy   = round(mean(ent), 4),
+      median_group_purity  = round(stats::median(grp_pur), 4)
+    )
+  }
+
+  batch_mixing_stats <- list()
+  if (n_samples > 1L && requireNamespace("BiocNeighbors", quietly = TRUE)) {
+    tryCatch({
+      m_cells <- min(15000L, ncol(seurat))
+      m_idx   <- if (ncol(seurat) > m_cells) sort(sample.int(ncol(seurat), m_cells)) else seq_len(ncol(seurat))
+      s_vec   <- as.character(seurat@meta.data[[batch_key]][m_idx])
+      g_vec   <- as.character(seurat@meta.data$group[m_idx])
+      dims_use <- seq_len(min(params$n_pcs, ncol(Embeddings(seurat, "pca"))))
+      pca_m   <- compute_knn_mixing(Embeddings(seurat, "pca")[m_idx, dims_use, drop = FALSE], s_vec, g_vec)
+      rows    <- list()
+      if (!is.null(pca_m)) {
+        batch_mixing_stats$before_pca <- pca_m
+        rows[[1L]] <- data.frame(
+          space                = "Before (PCA)",
+          median_batch_entropy = pca_m$median_batch_entropy,
+          mean_batch_entropy   = pca_m$mean_batch_entropy,
+          median_group_purity  = pca_m$median_group_purity,
+          stringsAsFactors     = FALSE
+        )
+      }
+      if (reduction_use != "pca" && reduction_use %in% Reductions(seurat)) {
+        int_dims <- seq_len(min(params$n_pcs, ncol(Embeddings(seurat, reduction_use))))
+        int_m    <- compute_knn_mixing(
+          Embeddings(seurat, reduction_use)[m_idx, int_dims, drop = FALSE], s_vec, g_vec
+        )
+        if (!is.null(int_m)) {
+          batch_mixing_stats$after_integrated <- int_m
+          rows[[length(rows) + 1L]] <- data.frame(
+            space                = sprintf("After (%s)", toupper(method)),
+            median_batch_entropy = int_m$median_batch_entropy,
+            mean_batch_entropy   = int_m$mean_batch_entropy,
+            median_group_purity  = int_m$median_group_purity,
+            stringsAsFactors     = FALSE
+          )
+        }
+      }
+      if (length(rows) > 0L) {
+        save_csv(do.call(rbind, rows), pid, "04_batch_metrics.csv")
+      }
+    }, error = function(e) message("batch mixing metrics skipped: ", conditionMessage(e)))
+  }
+
+  # Before-vs-after UMAP comparison when integration actually ran.
+  p_after <- DimPlot(plot_obj, reduction = "umap", group.by = "sample") +
+    ggtitle(sprintf("After (%s) by Sample", toupper(reduction_use)))
+  p_group <- DimPlot(plot_obj, reduction = "umap", group.by = "group") +
+    ggtitle("After by Group")
+  if (n_samples > 1L && reduction_use != "pca") {
+    p_combined <- tryCatch({
+      plot_obj <- RunUMAP(plot_obj, reduction = "pca", dims = 1:params$n_pcs,
+                          reduction.name = "umap_unintegrated", verbose = FALSE)
+      p_before <- DimPlot(plot_obj, reduction = "umap_unintegrated", group.by = "sample") +
+        ggtitle("Before (PCA) by Sample")
+      p_before | p_after | p_group
+    }, error = function(e) {
+      message("Before-correction UMAP skipped: ", conditionMessage(e))
+      p_after | p_group
+    })
+    save_plot(p_combined, pid, "04_batch_umap", width = 18, height = 6)
+  } else {
+    save_plot(p_after | p_group, pid, "04_batch_umap", width = 14, height = 6)
+  }
 
   # Elbow plot
   p_elbow <- ElbowPlot(seurat, ndims = params$n_pcs)
@@ -115,9 +203,10 @@ tryCatch({
       max_iter       = harmony_iter
     ),
     stats = list(
-      method     = reduction_use,
-      n_pcs_used = params$n_pcs,
-      n_batches  = length(unique(seurat@meta.data[[batch_key]]))
+      method       = reduction_use,
+      n_pcs_used   = params$n_pcs,
+      n_batches    = length(unique(seurat@meta.data[[batch_key]])),
+      batch_mixing = batch_mixing_stats
     ),
     started_at = STEP_START,
     extra_pkgs = "harmony"

@@ -271,7 +271,7 @@ export default function ResultPage() {
   }
   const renderedTables = new Set([
     '02_qc_summary.csv', '02_doublet_rate.csv', '03_variable_features.csv',
-    '04_pca_variance.csv', '05_cluster_composition.csv',
+    '04_pca_variance.csv', '04_batch_metrics.csv', '05_cluster_composition.csv',
     '05_cell_cluster_assignment.csv', '06_cell_annotation.csv',
     '06_celltype_proportion.csv',
     '06_proportion_test.csv',
@@ -637,9 +637,12 @@ export default function ResultPage() {
               params={<StepParams step={4} summary={realSummary} lang={lang} />}
             />
             <div id="step4-figures" className={styles.figureGrid2}>
-              <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" caption={lang === 'zh' ? 'Harmony 批次矫正后的 UMAP。' : 'Harmony-corrected UMAP.'} height={360} />
+              <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" caption={lang === 'zh' ? '批次矫正前后 UMAP 对比（按样本 / 分组着色）。' : 'Before vs. after batch correction UMAP (colored by sample / group).'} height={360} />
             </div>
             <div id="step4-tables" className={styles.tableGrid}>
+              {tableNames.includes('04_batch_metrics.csv') && (
+                <DataTable projectId={id} filename="04_batch_metrics.csv" title={lang === 'zh' ? '批次混合度定量评估' : 'Quantitative batch mixing metrics'} description={lang === 'zh' ? '校正前（PCA）与校正后空间的 kNN 标准化样本混合熵（越接近 1 混合越充分）与组间局部纯度。' : 'Normalized kNN sample mixing entropy (closer to 1 = better mixing) and local group purity before vs. after integration.'} limit={config.tablePageSize} />
+              )}
               <DataTable projectId={id} filename="04_pca_variance.csv" title={lang === 'zh' ? 'PCA 各主成分方差' : 'PCA variance per PC'} description={lang === 'zh' ? '每个主成分解释的方差比例与累计比例（对应 elbow plot 选维）。' : 'Variance explained and cumulative fraction per PC (matches the elbow plot).'} limit={config.tablePageSize} />
             </div>
           </section>
