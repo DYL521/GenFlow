@@ -14,6 +14,8 @@ export interface DegEnrichmentAssets {
   goTables: string[]
   keggFigures: string[]
   keggTables: string[]
+  reactomeFigures?: string[]
+  reactomeTables?: string[]
   gseaFigures: string[]
   gseaTables: string[]
 }
@@ -37,21 +39,26 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
   assets: DegEnrichmentAssets
 }) {
   const { sectionNum, t } = useContext(ReportNavContext)
-  const { volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, gseaFigures, gseaTables } = assets
+  const {
+    volcanoFigures, degTables, goFigures, goTables,
+    keggFigures, keggTables, reactomeFigures = [], reactomeTables = [],
+    gseaFigures, gseaTables,
+  } = assets
   const [selectedComp, setSelectedComp] = useState<string>('all')
 
   const comparisons = useMemo(() => {
     const seen = new Set<string>()
     const all = [
       ...volcanoFigures, ...degTables, ...goFigures, ...goTables,
-      ...keggFigures, ...keggTables, ...gseaFigures, ...gseaTables,
+      ...keggFigures, ...keggTables, ...reactomeFigures, ...reactomeTables,
+      ...gseaFigures, ...gseaTables,
     ]
     for (const f of all) {
       const key = extractComparisonKey(f)
       if (key) seen.add(key)
     }
     return Array.from(seen)
-  }, [volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, gseaFigures, gseaTables])
+  }, [volcanoFigures, degTables, goFigures, goTables, keggFigures, keggTables, reactomeFigures, reactomeTables, gseaFigures, gseaTables])
 
   const activeComp = selectedComp === 'all' || comparisons.includes(selectedComp) ? selectedComp : 'all'
   const matchComp = (name: string) => activeComp === 'all' || extractComparisonKey(name) === activeComp
@@ -62,6 +69,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
   const fGoTab = goTables.filter(matchComp)
   const fKeggFig = keggFigures.filter(matchComp)
   const fKeggTab = keggTables.filter(matchComp)
+  const fReactFig = reactomeFigures.filter(matchComp)
+  const fReactTab = reactomeTables.filter(matchComp)
   const fGseaFig = gseaFigures.filter(matchComp)
   const fGseaTab = gseaTables.filter(matchComp)
 
@@ -199,6 +208,42 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
                   filename={name}
                   title={captionForTable(name, lang)}
                   description={lang === 'zh' ? '通路名称较长时会自动换行；数值列保留科学计数法以便复核。' : 'Long pathway names wrap automatically; numeric columns keep compact scientific notation where appropriate.'}
+                  limit={config.tablePageSize}
+                />
+              ))}
+            </div>
+          </SubSection>
+        )}
+
+        {(fReactFig.length > 0 || fReactTab.length > 0) && (
+          <SubSection stepId="step8" subId="reactome" labelKey="res.sub.reactome">
+            <div className={styles.figureGrid2}>
+              {fReactFig.filter((name) =>
+                enrichmentConfig.ec !== false || !name.includes('_EC')
+              ).filter((name) =>
+                enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+              ).map((name) => (
+                <ReportFigure
+                  key={name}
+                  src={fig(name)}
+                  alt={captionForFigure(name, lang)}
+                  caption={captionForFigure(name, lang)}
+                  height={320}
+                />
+              ))}
+            </div>
+            <div className={styles.tableGrid}>
+              {fReactTab.filter((name) =>
+                enrichmentConfig.ec !== false || !name.includes('_EC')
+              ).filter((name) =>
+                enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
+              ).map((name) => (
+                <DataTable
+                  key={name}
+                  projectId={id}
+                  filename={name}
+                  title={captionForTable(name, lang)}
+                  description={lang === 'zh' ? 'Reactome 机制通路富集表（基因符号已可读化）。' : 'Reactome pathway enrichment table with readable gene symbols.'}
                   limit={config.tablePageSize}
                 />
               ))}

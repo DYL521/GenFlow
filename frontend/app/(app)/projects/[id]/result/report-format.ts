@@ -6,7 +6,7 @@ export function preferredColumns(filename: string, columns: string[]) {
   if (filename.startsWith('08_deg_')) {
     return [...geneCol, 'avg_log2FC', 'pct.1', 'pct.2', 'p_val_adj'].filter((c) => columns.includes(c))
   }
-  if (filename.startsWith('08_go_') || filename.startsWith('08_kegg_')) {
+  if (filename.startsWith('08_go_') || filename.startsWith('08_kegg_') || filename.startsWith('08_reactome_')) {
     return ['Description', 'GeneRatio', 'BgRatio', 'p.adjust', 'qvalue', 'Count'].filter((c) => columns.includes(c))
   }
   if (filename.startsWith('07_cellchat_lr_pairs')) {
@@ -57,10 +57,16 @@ export function captionForFigure(filename: string, lang: 'zh' | 'en') {
       ? `${cell} 差异表达火山图${comp ? `（${comp}）` : ''}。横轴为 log2 fold change，纵轴为校正显著性，标注基因用于提示主要效应来源。`
       : `${cell} differential-expression volcano${comp ? ` (${comp})` : ''}. The x-axis shows log2 fold change and the y-axis summarizes adjusted statistical significance.`
   }
-  if (base.startsWith('08_go_') || base.startsWith('08_kegg_') || base.startsWith('08_gsea_go_')) {
-    const kind = base.startsWith('08_go_') ? 'GO Biological Process ORA' : base.startsWith('08_kegg_') ? 'KEGG ORA' : 'GSEA GO Biological Process'
-    const cell = base.replace(/^08_(go|kegg|gsea_go)_/, '').split('_')[0]
-    const comp = base.replace(/^08_(go|kegg|gsea_go)_[^_]+_?/, '').replaceAll('_', ' ')
+  if (base.startsWith('08_go_') || base.startsWith('08_kegg_') || base.startsWith('08_reactome_') || base.startsWith('08_gsea_go_')) {
+    const kind = base.startsWith('08_go_')
+      ? 'GO Biological Process ORA'
+      : base.startsWith('08_kegg_')
+        ? 'KEGG ORA'
+        : base.startsWith('08_reactome_')
+          ? 'Reactome Pathway ORA'
+          : 'GSEA GO Biological Process'
+    const cell = base.replace(/^08_(go|kegg|reactome|gsea_go)_/, '').split('_')[0]
+    const comp = base.replace(/^08_(go|kegg|reactome|gsea_go)_[^_]+_?/, '').replaceAll('_', ' ')
     return lang === 'zh'
       ? `${cell} ${kind} 结果${comp ? `（${comp}）` : ''}。图中展示排序靠前的通路或基因集，颜色和点/条形大小对应富集显著性与基因数量或比例。`
       : `${cell} ${kind}${comp ? ` (${comp})` : ''}. Top-ranked pathways or gene sets are shown; color and mark size encode enrichment significance and gene count or ratio.`
@@ -74,6 +80,7 @@ export function captionForTable(filename: string, lang: 'zh' | 'en') {
   if (base.startsWith('08_deg_')) return lang === 'zh' ? `${clean} 差异表达结果表` : `${clean} differential-expression table`
   if (base.startsWith('08_go_')) return lang === 'zh' ? `${clean} GO 富集结果表` : `${clean} GO enrichment table`
   if (base.startsWith('08_kegg_')) return lang === 'zh' ? `${clean} KEGG 富集结果表` : `${clean} KEGG enrichment table`
+  if (base.startsWith('08_reactome_')) return lang === 'zh' ? `${clean} Reactome 通路富集表` : `${clean} Reactome pathway table`
   if (base.startsWith('08_gsea_go_')) return lang === 'zh' ? `${clean} GSEA GO-BP 结果表` : `${clean} GSEA GO-BP table`
   if (base === '06_all_markers_wilcox') return lang === 'zh' ? '全部聚类 Marker 基因表' : 'All cluster marker genes'
   if (base.includes('proportion')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 比例结果表` : `${base.replaceAll('_', ' ')} proportion table`
