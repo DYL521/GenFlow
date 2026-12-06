@@ -282,10 +282,13 @@ export default function ResultPage() {
     '07_cellchat_lr_pairs.csv',
     '07_cellchat_pathways.csv',
     '09_ec_proportion.csv',
+    '09_ec_proportion_stats.csv',
     '09_ec_subtype_markers.csv',
     '10_lsec_proportion.csv',
+    '10_lsec_proportion_stats.csv',
     '10_lsec_subtype_markers.csv',
     '11_mac_proportion.csv',
+    '11_mac_proportion_stats.csv',
     '11_mac_polarization.csv',
     '11_mac_subtype_markers.csv',
   ])
@@ -751,12 +754,18 @@ export default function ResultPage() {
               <SubSection stepId="step9" subId="ec" labelKey="res.sub.ec">
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.ecSubtype} alt="EC subtype UMAP" caption={lang === 'zh' ? 'EC 亚群 UMAP。' : 'EC subtype UMAP.'} height={300} />
+                  {figureNames.includes('09_ec_subtype_dotplot.png') && (
+                    <ReportFigure src={fig('09_ec_subtype_dotplot.png')} alt="EC subtype markers dotplot" caption={lang === 'zh' ? 'EC 亚群经典标志基因验证气泡图。' : 'Canonical marker dotplot across EC subtypes.'} height={300} />
+                  )}
                 </div>
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
+                  {tableNames.includes('09_ec_proportion_stats.csv') && (
+                    <DataTable projectId={id} filename="09_ec_proportion_stats.csv" title={lang === 'zh' ? 'EC 亚群供体级比例检验 (propeller)' : 'EC subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
+                  )}
                   <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />
                 </div>
               </SubSection>
@@ -766,12 +775,18 @@ export default function ResultPage() {
               <SubSection stepId="step9" subId="lsec" labelKey="res.sub.lsec">
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.lsecSubtype} alt="LSEC subtype UMAP" caption={lang === 'zh' ? 'LSEC 亚群 UMAP。' : 'LSEC subtype UMAP.'} height={300} />
+                  {figureNames.includes('10_lsec_subtype_dotplot.png') && (
+                    <ReportFigure src={fig('10_lsec_subtype_dotplot.png')} alt="LSEC subtype markers dotplot" caption={lang === 'zh' ? 'LSEC 亚群经典标志基因验证气泡图。' : 'Canonical marker dotplot across LSEC subtypes.'} height={300} />
+                  )}
                 </div>
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="10_lsec_proportion.csv" title={lang === 'zh' ? 'LSEC 亚群比例表' : 'LSEC subtype proportions'} limit={config.tablePageSize} />
+                  {tableNames.includes('10_lsec_proportion_stats.csv') && (
+                    <DataTable projectId={id} filename="10_lsec_proportion_stats.csv" title={lang === 'zh' ? 'LSEC 亚群供体级比例检验 (propeller)' : 'LSEC subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
+                  )}
                   <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />
                 </div>
               </SubSection>
@@ -781,12 +796,21 @@ export default function ResultPage() {
               <SubSection stepId="step9" subId="mac" labelKey="res.sub.macrophage">
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.macSubtype} alt="Macrophage subtype UMAP" caption={lang === 'zh' ? 'Macrophage 亚群 UMAP。' : 'Macrophage subtype UMAP.'} height={300} />
+                  {figureNames.includes('11_mac_subtype_dotplot.png') && (
+                    <ReportFigure src={fig('11_mac_subtype_dotplot.png')} alt="Macrophage subtype markers dotplot" caption={lang === 'zh' ? 'Macrophage 亚群经典标志基因验证气泡图。' : 'Canonical marker dotplot across macrophage subtypes.'} height={300} />
+                  )}
                 </div>
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
+                  {figureNames.includes('11_mac_polarization.png') && (
+                    <ReportFigure src={fig('11_mac_polarization.png')} alt="Macrophage M1/M2 polarization" caption={lang === 'zh' ? '巨噬细胞 M1/M2 极化评分分布与组间检验。' : 'Macrophage M1/M2 polarization score distribution and group comparison.'} height={300} />
+                  )}
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="11_mac_proportion.csv" title={lang === 'zh' ? 'Macrophage 亚群比例表' : 'Mac subtype proportions'} limit={config.tablePageSize} />
+                  {tableNames.includes('11_mac_proportion_stats.csv') && (
+                    <DataTable projectId={id} filename="11_mac_proportion_stats.csv" title={lang === 'zh' ? 'Macrophage 亚群供体级比例检验 (propeller)' : 'Macrophage subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
+                  )}
                   <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Mac subtype top markers'} limit={config.tablePageSize} />
                   <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />
                 </div>
