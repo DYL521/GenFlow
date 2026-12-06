@@ -2,7 +2,7 @@
 import { validatePipelineParams } from '@/lib/pipeline-param-map'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Upload, Microscope, Plus, Trash2, Loader2, Check, AlertCircle } from 'lucide-react'
+import { ArrowLeft, Upload, Microscope, Plus, Trash2, Loader2, Check, AlertCircle, FileSpreadsheet, Download } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
 import { Input, Textarea } from '@/components/primitives/Input'
 import { Pill } from '@/components/primitives/Pill'
@@ -19,6 +19,7 @@ import { groupFiles, isCompleteSample, uploadSample, withConcurrency } from '@/l
 import { loadDraft, saveDraft as storeDraft, type ProjectDraft } from '@/lib/project-draft'
 import { fromBackendStepParams } from '@/lib/pipeline-param-map'
 import { planDraftSync, serverBaseline, type SyncBaseline } from '@/lib/new-autosave'
+import { buildSampleTableTemplate, previewSampleImport } from '@/lib/sample-table-import'
 import styles from './styles.module.css'
 
 function humanSize(bytes: number): string {
@@ -54,6 +55,9 @@ export default function NewProjectPage() {
   const [saveState, setSaveState] = useState('')
   const [uploadError, setUploadError] = useState('')
   const [cloudSync, setCloudSync] = useState<'' | 'saving' | 'saved' | 'error'>('')
+  const [showMetaImport, setShowMetaImport] = useState(false)
+  const [metaImportText, setMetaImportText] = useState('')
+  const metaFileInputRef = useRef<HTMLInputElement>(null)
   // Server-truth baseline for cross-device draft sync; seeded at load so a
   // reopen writes nothing and a locally-ahead draft syncs on first edit.
   const syncBaseline = useRef<SyncBaseline | null>(null)
@@ -209,6 +213,41 @@ export default function NewProjectPage() {
   const setGroup = (id: string, group: GroupKind) => setSamples(prev => prev.map(s => s.id === id ? { ...s, group } : s))
   const setDonorId = (id: string, donorId: string) => setSamples(prev => prev.map(s => s.id === id ? { ...s, donorId } : s))
   const setBatch = (id: string, batch: string) => setSamples(prev => prev.map(s => s.id === id ? { ...s, batch } : s))
+
+  const importPreview = useMemo(
+    () => (metaImportText.trim() ? previewSampleImport(metaImportText, samples) : null),
+    [metaImportText, samples]
+  )
+
+  const applyMetaImport = () => {
+    if (!importPreview || importPreview.matched.length === 0) return
+    const patchById = new Map(importPreview.matched.map((m) => [m.sampleId, m.patch]))
+    setSamples((prev) => prev.map((s) => {
+      const p = patchById.get(s.id)
+      return p ? { ...s, ...p } : s
+    }))
+    toastBus.emit({
+      type: 'success',
+      message: lang === 'zh'
+        ? `已批量更新 ${importPreview.matched.length} 个样本的元数据`
+        : `Updated metadata for ${importPreview.matched.length} sample(s)`,
+    })
+    setShowMetaImport(false)
+    setMetaImportText('')
+  }
+
+  const downloadMetaTemplate = () => {
+    const csv = buildSampleTableTemplate(samples)
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'genflow-samples-template.csv'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
   // Block 03 chips cycle control → disease → exclude, mirroring Block 02's select.
   const cycleGroup = (id: string) => setSamples(prev => prev.map(s => {
     if (s.id !== id) return s
@@ -424,10 +463,73 @@ export default function NewProjectPage() {
                 <Button variant="ghost" size="sm" leading={uploading ? <Loader2 size={12} className={styles.spin} /> : <Plus size={12} />} onClick={openFilePicker} disabled={uploading}>
                   {lang === 'zh' ? '添加更多样本' : 'Add more samples'}
                 </Button>
+                <Button variant="ghost" size="sm" leading={<FileSpreadsheet size={12} />} onClick={() => setShowMetaImport((v) => !v)} disabled={uploading}>
+                  {lang === 'zh' ? '批量导入样本表 (CSV/TSV)' : 'Batch import metadata (CSV/TSV)'}
+                </Button>
                 <Button variant="ghost" size="sm" leading={<Trash2 size={12} />} onClick={clearSamples} disabled={uploading}>
                   {lang === 'zh' ? '全部排除（保留文件）' : 'Exclude all (keep files)'}
                 </Button>
               </div>
+              {showMetaImport && (
+                <div className={styles.metaImportBox}>
+                  <div className={styles.metaImportHead}>
+                    <strong>{lang === 'zh' ? '批量导入样本分组 / Donor ID / Batch' : 'Batch import group / donor_id / batch'}</strong>
+                    <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                      <Button variant="ghost" size="sm" leading={<Download size={12} />} onClick={downloadMetaTemplate}>
+                        {lang === 'zh' ? '下载当前样本模板' : 'Download template'}
+                      </Button>
+                      <Button variant="ghost" size="sm" leading={<Upload size={12} />} onClick={() => metaFileInputRef.current?.click()}>
+                        {lang === 'zh' ? '选择 CSV/TSV 文件' : 'Choose CSV/TSV'}
+                      </Button>
+                      <input
+                        ref={metaFileInputRef}
+                        type="file"
+                        accept=".csv,.tsv,.txt"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (!f) return
+                          f.text().then((txt) => setMetaImportText(txt)).catch(() => {})
+                          e.target.value = ''
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <p className={styles.metaImportHint}>
+                    {lang === 'zh'
+                      ? '支持逗号 (CSV) 或直接从 Excel 复制粘贴 (TSV)，首行需包含 sample 列，可选 group、donor_id、batch 列。'
+                      : 'Supports CSV or Excel copy-paste (TSV). Header row must include "sample", with optional "group", "donor_id", and "batch" columns.'}
+                  </p>
+                  <Textarea
+                    rows={4}
+                    value={metaImportText}
+                    onChange={(e) => setMetaImportText(e.target.value)}
+                    placeholder={'sample,group,donor_id,batch\nSample_1,control,Donor1,B1\nSample_2,disease,Donor2,B1'}
+                  />
+                  {importPreview && (
+                    <p className={styles.metaImportPreview}>
+                      {lang === 'zh'
+                        ? `解析 ${importPreview.totalRows} 行：匹配 ${importPreview.matched.length} 个样本`
+                        : `Parsed ${importPreview.totalRows} row(s): matched ${importPreview.matched.length} sample(s)`}
+                      {importPreview.unmatched.length > 0 && (
+                        <span>
+                          {lang === 'zh'
+                            ? ` · 未匹配 ${importPreview.unmatched.length} 个（${importPreview.unmatched.slice(0, 4).join(', ')}）`
+                            : ` · ${importPreview.unmatched.length} unmatched (${importPreview.unmatched.slice(0, 4).join(', ')})`}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <Button variant="ghost" size="sm" onClick={() => { setShowMetaImport(false); setMetaImportText('') }}>
+                      {lang === 'zh' ? '取消' : 'Cancel'}
+                    </Button>
+                    <Button size="sm" disabled={!importPreview || importPreview.matched.length === 0} onClick={applyMetaImport}>
+                      {lang === 'zh' ? `应用到 ${importPreview?.matched.length ?? 0} 个样本` : `Apply to ${importPreview?.matched.length ?? 0} sample(s)`}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {uploadError && <p role="alert">{uploadError}</p>}

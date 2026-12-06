@@ -59,3 +59,45 @@
 .dotCell { display: inline-flex; align-items: center; gap: 6px; }
 .dot { display: inline-block; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
 .fcBar { display: inline-block; height: 6px; border-radius: 3px; flex-shrink: 0; opacity: 0.85; }
+.dotPlotCard {
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px 6px;
+}
+.dotPlotBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.dotPlotMeta { display: flex; flex-direction: column; gap: 2px; }
+.dotPlotTitle { font-size: var(--t-12); font-weight: var(--w-s); color: var(--ink); }
+.dotPlotHint { font-size: var(--t-11); color: var(--ink-dim); }
+.dotPlotControls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.groupTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+.groupTab, .groupTabActive {
+  border: none;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: var(--t-11);
+  cursor: pointer;
+  background: transparent;
+  color: var(--ink-dim);
+}
+.groupTabActive {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: var(--w-m);
+  box-shadow: var(--shadow-1);
+}

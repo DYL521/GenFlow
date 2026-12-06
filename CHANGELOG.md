@@ -4,6 +4,20 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] - 2026-12-06
+
+### Added
+- **Interactive SVG DotPlot & Tissue-Aware Presets in `GeneExplorer`**: Automatically adapts quick-lookup genes and lineage panels to the project's `tissue_preset` (`liver` / `pbmc` / `generic`) and `organism` (human/mouse casing), and renders a theme-aware ECharts SVG DotPlot with group filtering and 1-click SVG export when the full expression matrix index is available.
+- **CSV / TSV Batch Sample Metadata Import on `/new`**: Supports uploading `.csv`/`.tsv` files or pasting Excel tables to bulk-fill `group`, `donor_id`, and `batch` with preview matching and template download (`frontend/lib/sample-table-import.ts`).
+- **Friendly Step Failure Diagnosis**: Recognizes common R/bioinformatics failures (OOM / exit 137, too few cells remaining, insufficient groups/replicates, malformed 10x/h5ad inputs, missing R packages) and surfaces bilingual root-cause hints and parameter suggestions in `FailureCard`.
+- **Bilingual Step Parameter Schema**: Added backward-compatible `label_en` and `desc_en` fields across Steps 1–12 in `STEP_PARAM_SCHEMA`.
+- **Open-Source Evolution Roadmap**: Added `docs/roadmap/04-v1.1-annotation-and-regulatory-depth.md` and `docs/roadmap/05-v1.x-to-v2.0-open-source-evolution.md`.
+
+### Changed
+- **Smart Step Stale Propagation**: Re-running mutually independent post-annotation steps (Steps 7–11) now marks only Step 12 (`report`) as `stale` instead of invalidating sibling branches.
+- **Report Summary & Archive Caching**: Added bounded LRU caching for `GET /{project_id}/summary` and atomic `.cache/result_<sig>.zip` reuse for local `GET /{project_id}/result.zip`, automatically invalidated on project or artifact changes.
+- **De-Hardcoded Non-Liver Copy**: Generalized Step 08 R step name/completion log, Step 06 `marker_source` description, and Quarto annotation/glossary sections for non-liver tissue presets.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

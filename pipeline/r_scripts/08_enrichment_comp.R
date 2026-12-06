@@ -4,7 +4,7 @@ suppressPackageStartupMessages({
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R"); source("utils/seurat_compat.R")
-STEP <- 8; STEP_NAME <- "EC-Mac 富集分析"
+STEP <- 8; STEP_NAME <- "差异表达与富集分析"
 STEP_START <- Sys.time()
 
 tryCatch({
@@ -464,5 +464,8 @@ tryCatch({
     started_at = STEP_START,
     extra_pkgs = c("clusterProfiler", if (has_reactome) "ReactomePA")
   )
-  log_done(STEP, STEP_NAME, "EC and Macrophage GO/KEGG enrichment completed.")
+  log_done(STEP, STEP_NAME, sprintf(
+    "DEG & pathway enrichment completed for %d cell type(s): %s.",
+    length(deg_cell_types), paste(deg_cell_types, collapse = ", ")
+  ))
 }, error = function(e) { log_error(STEP, STEP_NAME, conditionMessage(e)); quit(status = 1) })

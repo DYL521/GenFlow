@@ -184,3 +184,33 @@
 
 .spin { animation: gf-spin 0.9s linear infinite; }
 @keyframes gf-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.metaImportBox {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.metaImportHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--t-12);
+  color: var(--ink);
+}
+.metaImportHint {
+  margin: 0;
+  font-size: var(--t-11);
+  color: var(--ink-dim);
+}
+.metaImportPreview {
+  margin: 0;
+  font-size: var(--t-11);
+  font-family: var(--ff-mono);
+  color: var(--ink-mid);
+}

@@ -1,11 +1,13 @@
 """Analysis results: HTML/PDF report, result bundles, summary, figures, tables, asset listing."""
 import asyncio
+import copy
 import csv
 import hashlib
 import io
 import json
 import re
 import zipfile
+from collections import OrderedDict
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -299,6 +301,66 @@ def _package_remote_result_zip(
     return buf
 
 
+_SUMMARY_CACHE_MAX = 64
+_SUMMARY_CACHE: "OrderedDict[tuple[str, str], dict]" = OrderedDict()
+
+
+def _project_cache_signature(proj, base: Optional[Path] = None) -> str:
+    """Stable signature for summary and result.zip caching; invalidates whenever
+    project metadata, step cache, or on-disk result files change."""
+    parts = [
+        str(getattr(proj, "name", "")),
+        aware_iso(getattr(proj, "updated_at", None)) or "",
+        str(bool(getattr(proj, "annotation_confirmed", False))),
+        str(getattr(proj, "tissue_preset", "")),
+    ]
+    for c in getattr(proj, "step_cache", None) or []:
+        parts.append(
+            f"{getattr(c, 'step', '')}:{getattr(c, 'status', '')}:{bool(getattr(c, 'stale', False))}:"
+            f"{getattr(c, 'last_run_id', '') or ''}:"
+            f"{aware_iso(getattr(c, 'last_finished_at', None)) or ''}"
+        )
+    if base is not None and base.exists():
+        latest_mtime_ns = 0
+        file_count = 0
+        for sub in ("results", "tables", "figures"):
+            d = base / sub
+            if not d.exists():
+                continue
+            try:
+                for fp in d.iterdir():
+                    if fp.is_file():
+                        file_count += 1
+                        mt = fp.stat().st_mtime_ns
+                        if mt > latest_mtime_ns:
+                            latest_mtime_ns = mt
+            except OSError:
+                pass
+        parts.append(f"fs:{file_count}:{latest_mtime_ns}")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
+
+
+def _get_cached_summary(project_id: str, sig: str) -> Optional[dict]:
+    key = (project_id, sig)
+    hit = _SUMMARY_CACHE.get(key)
+    if hit is None:
+        return None
+    _SUMMARY_CACHE.move_to_end(key)
+    return copy.deepcopy(hit)
+
+
+def _set_cached_summary(project_id: str, sig: str, payload: dict) -> None:
+    key = (project_id, sig)
+    _SUMMARY_CACHE[key] = copy.deepcopy(payload)
+    _SUMMARY_CACHE.move_to_end(key)
+    while len(_SUMMARY_CACHE) > _SUMMARY_CACHE_MAX:
+        _SUMMARY_CACHE.popitem(last=False)
+
+
+def _clear_summary_cache() -> None:
+    _SUMMARY_CACHE.clear()
+
+
 async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
     proj = await get_owned_project(project_id, user)
     if await active_run(project_id):
@@ -308,10 +370,39 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     except (StorageNotConfiguredError, NotImplementedError) as exc:
         raise HTTPException(503, str(exc)) from None
 
+    fname = f"GenFlow_result_{project_id[:8]}.zip"
+    headers = {"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"}
+
     base = storage.resolve_local_path(f"projects/{project_id}")
     if base is not None:
         if not base.exists():
             raise HTTPException(404, "Project files not found")
+        if not extra_manifest:
+            sig = _project_cache_signature(proj, base)
+            cache_dir = base / ".cache"
+            cached_zip = cache_dir / f"result_{sig}.zip"
+            if cached_zip.exists() and cached_zip.is_file():
+                return FileResponse(path=str(cached_zip), media_type="application/zip", filename=fname, headers={"Cache-Control": "private, no-store"})
+            buf = await asyncio.to_thread(
+                _package_result_zip,
+                base,
+                project_id,
+                proj.updated_at.isoformat(),
+                [c.model_dump(mode="json") for c in proj.step_cache],
+                None,
+            )
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                for old in cache_dir.glob("result_*.zip"):
+                    if old != cached_zip:
+                        old.unlink(missing_ok=True)
+                tmp_zip = cache_dir / f"result_{sig}.zip.tmp"
+                tmp_zip.write_bytes(buf.getvalue())
+                tmp_zip.replace(cached_zip)
+                return FileResponse(path=str(cached_zip), media_type="application/zip", filename=fname, headers={"Cache-Control": "private, no-store"})
+            except OSError:
+                buf.seek(0)
+                return StreamingResponse(buf, media_type="application/zip", headers=headers)
         buf = await asyncio.to_thread(
             _package_result_zip,
             base,
@@ -329,11 +420,10 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
             [c.model_dump(mode="json") for c in proj.step_cache],
             extra_manifest,
         )
-    fname = f"GenFlow_result_{project_id[:8]}.zip"
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": f"attachment; filename={fname}", "Cache-Control": "private, no-store"},
+        headers=headers,
     )
 
 
@@ -392,7 +482,12 @@ async def get_project_summary(
         return {}
     import json as _json
     sr = Path(settings.local_storage_root).resolve()
-    base = sr / "projects" / project_id / "results"
+    proj_base = sr / "projects" / project_id
+    cache_sig = _project_cache_signature(proj, proj_base)
+    cached_summary = _get_cached_summary(project_id, cache_sig)
+    if cached_summary is not None:
+        return cached_summary
+    base = proj_base / "results"
 
     def _read(p: Path):
         try:
@@ -515,7 +610,7 @@ async def get_project_summary(
     warnings_list.sort(key=lambda w: (severity_rank.get(w["severity"], 9), w["step"], w["code"]))
 
     override_stats = override.get("stats", {})
-    return {
+    payload = {
         "project_name": proj.name,
         "updated_at": aware_iso(proj.updated_at),
         "total_cells": override_stats.get("n_cells_now") or qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
@@ -541,6 +636,8 @@ async def get_project_summary(
         "warnings": warnings_list,
         "gene_harmonization": gene_harmonization if isinstance(gene_harmonization, dict) else None,
     }
+    _set_cached_summary(project_id, cache_sig, payload)
+    return payload
 
 
 @router.get(

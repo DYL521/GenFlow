@@ -78,7 +78,7 @@
 **LR pair (配体-受体对)** · 一对 (ligand, receptor) 的组合. 内置数据库 (CellChatDB.human) 包含约 1900 对人源 LR 对, 分三大类: **Secreted Signaling** (分泌型, 如细胞因子)、**ECM-Receptor** (细胞外基质受体, 如 COL-integrin)、**Cell-Cell Contact** (直接接触, 如 Notch-Delta).
 :::
 
-### 肝脏细胞类型
+### 肝脏专项细胞类型（肝脏预设适用）
 
 ::: {.glossary-term}
 **LSEC** · Liver Sinusoidal Endothelial Cells, 肝窦内皮细胞. 排列在肝窦壁, 高表达 CLEC4G/CLEC4M/FCN2/STAB2, 行使滤过功能. 肝硬化中 LSEC 失分化 (de-capillarization).
