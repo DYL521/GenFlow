@@ -69,9 +69,33 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
   save_csv(prop_df, pid, "06_celltype_proportion.csv")
 
   # FeaturePlots of canonical lineage markers on the UMAP.
-  canonical <- c("ALB","PECAM1","CLEC4G","CD68","LYZ","CD3D","NKG7","MS4A1","COL1A1")
-  canonical <- canonical[canonical %in% rownames(plot_obj)]
-  if (length(canonical) > 0) {
+  # Automatically derived from the active project marker library (params$custom_markers)
+  # ordered by annotated cell-type abundance (1 expressed marker per type, max 9),
+  # so PBMC, generic tissues, custom panels, and mouse cohorts all render cleanly.
+  avail_genes <- rownames(plot_obj)
+  org <- tolower(params$organism %||% params$species %||% "human")
+  to_title <- function(x) paste0(toupper(substring(x, 1L, 1L)), tolower(substring(x, 2L)))
+  canonical <- character(0)
+  cm <- params$custom_markers
+  if (!is.null(cm) && length(cm) > 0L) {
+    ct_ord <- names(sort(table(as.character(plot_obj$cell_type)), decreasing = TRUE))
+    ordered_types <- unique(c(intersect(ct_ord, names(cm)), names(cm)))
+    for (ct_nm in ordered_types) {
+      glist <- as.character(unlist(cm[[ct_nm]], use.names = FALSE))
+      if (org == "mouse") {
+        glist <- vapply(glist, function(sym) {
+          if (sym %in% avail_genes) sym else to_title(sym)
+        }, character(1), USE.NAMES = FALSE)
+      }
+      hit <- setdiff(intersect(glist, avail_genes), canonical)
+      if (length(hit) > 0L) canonical <- c(canonical, hit[1L])
+      if (length(canonical) >= 9L) break
+    }
+  }
+  if (length(canonical) == 0L && !is.null(all_markers) && nrow(all_markers) > 0L && "gene" %in% colnames(all_markers)) {
+    canonical <- head(unique(intersect(as.character(all_markers$gene), avail_genes)), 9L)
+  }
+  if (length(canonical) > 0L) {
     tryCatch({
       p_feat <- FeaturePlot(plot_obj, features = canonical, reduction = "umap",
                             ncol = 3, order = TRUE, cols = c("lightgrey", "#b2182b")) &

@@ -150,6 +150,46 @@ class Project(Document):
             return custom
         return {k: list(v) for k, v in self.get_preset()["markers"].items()}
 
+    def has_custom_subtype_markers(self, step_num: int) -> bool:
+        stored = self.step_params.get(str(step_num)) or {}
+        custom = stored.get("subtype_markers")
+        custom_pol = stored.get("polarization_markers") if step_num == 11 else None
+        return bool(
+            (isinstance(custom, dict) and len(custom) > 0)
+            or (isinstance(custom_pol, dict) and len(custom_pol) > 0)
+        )
+
+    def get_subtype_config(self, step_num: int) -> dict:
+        """Effective subtype panel for steps 9/10/11: user override if present,
+        else the builtin default from DEFAULT_SUBTYPE_CONFIGS."""
+        base = DEFAULT_SUBTYPE_CONFIGS.get(str(step_num)) or {}
+        stored = self.step_params.get(str(step_num)) or {}
+        custom = stored.get("subtype_markers")
+        markers = (
+            {k: list(v) for k, v in custom.items()}
+            if isinstance(custom, dict) and len(custom) > 0
+            else {k: list(v) for k, v in (base.get("markers") or {}).items()}
+        )
+        custom_targets = stored.get("target_cell_types")
+        targets = (
+            list(custom_targets)
+            if isinstance(custom_targets, list) and len(custom_targets) > 0
+            else list(base.get("target_cell_types") or [])
+        )
+        out = {
+            "target_cell_types": targets,
+            "markers": markers,
+            "is_custom": self.has_custom_subtype_markers(step_num),
+        }
+        if step_num == 11:
+            custom_pol = stored.get("polarization_markers")
+            out["polarization_markers"] = (
+                {k: list(v) for k, v in custom_pol.items()}
+                if isinstance(custom_pol, dict) and len(custom_pol) > 0
+                else {k: list(v) for k, v in (base.get("polarization_markers") or {}).items()}
+            )
+        return out
+
     class Settings:
         name = "projects"
 
@@ -182,11 +222,12 @@ STEP_DEFAULT_PARAMS: dict = {
     # project-level organism on step 1 — not stored here, to avoid showing a
     # stale species in the report.
     7:  {"min_cells": 10, "compute_centrality": True,
-        "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"]},
+        "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"],
+        "focus_cell_type": ""},
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
-        "gsea_rank_metric": "log2fc"},
+        "gsea_rank_metric": "log2fc", "filter_housekeeping": True},
     9:  {"subtype_resolution": 0.4, "enabled": True},
     10: {"subtype_resolution": 0.4, "enabled": True},
     11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
@@ -212,8 +253,10 @@ BACKEND_ONLY_PARAMS: dict = {
     4:  {"enable_harmony": "legacy switch; integration_method decides"},
     6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
          "proportion_test": "always on; no UI control yet"},
+    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"},
     8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
-         "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)"},
+         "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)",
+         "filter_housekeeping": "filters MT/ribo/housekeeping genes before ORA/GSEA (default: true)"},
     12: {"title": "defaults to the project name"},
 }
 
@@ -258,6 +301,7 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "db_subset", "label": "LR 数据库子集",   "type": "multi",  "options": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"], "desc": "纤维化研究建议包含 ECM-Receptor"},
         {"key": "min_cells", "label": "最少细胞数",      "type": "int",    "desc": "细胞类型至少需要的细胞数"},
         {"key": "compute_centrality", "label": "计算信号中心度", "type": "bool", "desc": "netAnalysis_computeCentrality"},
+        {"key": "focus_cell_type", "label": "信号变化焦点细胞群", "type": "str", "desc": "留空则自动选择组间通讯变化最大的细胞类型"},
     ],
     8: [
         {"key": "organism",       "label": "物种",       "type": "select", "options": ["human", "mouse"], "desc": "GO/KEGG 注释物种"},
@@ -372,23 +416,48 @@ TISSUE_PRESETS: dict = {
 }
 
 
-# Reference sub-lineage panels. NOT used by step 6. Steps 9/10/11 currently
-# hardcode their own subtype markers; kept here so the taxonomy is documented in
-# one place and can be unified later without re-deriving gene sets.
-DEFAULT_SUBTYPE_MARKERS: dict = {
-    # EC subpopulations
-    "PV_ECs":       ["RAMP3", "INMT", "DNASE1L3", "LIFR", "PTGDS", "C7", "CTGF", "TIMP3",
-                     "RNASE1", "ID3", "ENG", "MGP", "PCAT19", "HSPG2", "GPM6A", "PTPRB",
-                     "VWF", "FAM167B", "SRPX", "LTC4S", "IFI27", "EFNB2", "DLL4"],
-    "CV_ECs":       ["LHX6", "RSPO3", "WNT9", "WNT2", "KIT", "CDH13", "THBD", "FABP4"],
-    "Ly_ECs":       ["LYVE1", "FLT4", "PDPN", "PROX1", "IL7"],
-    "LSEC_Zone1":   ["BTNL9", "ANPEP", "CD36", "ADAM23"],
-    "LSEC_Zone2_3": ["LYVE1", "CLEC4G", "FCN3", "ENG", "ICAM1"],
-    # Macrophage subpopulations
-    "Kupffer":      ["CD163", "C1QA", "ITGAM", "CD14", "ITGB2", "FCGR2A", "FCGR2B",
-                     "CD68", "CLEC4F", "VSIG4", "TIMD4"],
-    "M_Mac_cells":  ["CCR2", "CD14", "CD141", "CD16", "CD163", "CD40", "CD62L", "CD64",
-                     "CD68", "CD83", "FCN1", "S100A8"],
+# ── Default subtype marker configurations (Steps 9, 10, 11) ──────────────────
+# Single source of truth for subtype re-clustering panels, injected by
+# flows.pipeline._get_merged_params() and editable per project via
+# /api/projects/{id}/annotation/subtype-markers/{step}.
+DEFAULT_SUBTYPE_CONFIGS: dict = {
+    "9": {
+        "label": {"zh": "EC 内皮亚群 (Step 9)", "en": "EC Subtypes (Step 9)"},
+        "target_cell_types": ["EC", "LSEC"],
+        "markers": {
+            "Artery EC":    ["GJA5", "LTBP4", "FBLN2", "CXCL12", "EFNB2"],
+            "Capillary EC": ["CA4", "RGCC", "HPGD", "BTNL9", "PRX"],
+            "Vein EC":      ["ACKR1", "PLVAP", "IL6ST", "ADGRG6"],
+            "Tip EC":       ["ESM1", "APLN", "PGF", "ANGPT2"],
+            "Lymph EC":     ["PROX1", "LYVE1", "PDPN", "CCL21"],
+            "LSEC":         ["STAB1", "STAB2", "CLEC4G", "FCN2", "FCN3"],
+        },
+    },
+    "10": {
+        "label": {"zh": "LSEC 肝窦内皮亚群 (Step 10)", "en": "LSEC Subtypes (Step 10)"},
+        "target_cell_types": ["LSEC"],
+        "markers": {
+            "Zone 1 LSEC":    ["FCN2", "FCN3", "C1QB", "C1QC", "CLEC1B"],
+            "Zone 2 LSEC":    ["CLEC4G", "CLEC4M", "LYVE1", "STAB1"],
+            "Zone 3 LSEC":    ["STAB2", "CD14", "ICAM1", "VCAM1"],
+            "Activated LSEC": ["PECAM1", "CDH5", "VWF", "KDR", "NOS3"],
+        },
+    },
+    "11": {
+        "label": {"zh": "Macrophage 巨噬细胞亚群 (Step 11)", "en": "Macrophage Subtypes (Step 11)"},
+        "target_cell_types": ["Macrophage"],
+        "markers": {
+            "Kupffer Cell":      ["VSIG4", "TIMD4", "MARCO", "CD163", "CLEC4F"],
+            "Monocyte-derived":  ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+            "Inflammatory Mac":  ["IL1B", "TNF", "CXCL8", "CCL3", "CCL4"],
+            "Anti-inflam Mac":   ["MRC1", "CD163", "IL10", "TGFB1", "FOLR2"],
+            "Proliferating Mac": ["MKI67", "TOP2A", "PCNA", "STMN1"],
+        },
+        "polarization_markers": {
+            "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+            "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"],
+        },
+    },
 }
 
 

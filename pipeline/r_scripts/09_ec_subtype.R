@@ -25,12 +25,21 @@ tryCatch({
   }
   sub_res  <- params$subtype_resolution %||% 0.4
   organism <- params$organism %||% params$species %||% "human"
+  target_types <- resolve_target_cell_types(params, c("EC", "LSEC"))
+  raw_markers  <- resolve_subtype_markers(params, EC_SUBTYPES)
+  marker_src   <- params$subtype_marker_source %||% "builtin"
 
-  log_step(STEP, STEP_NAME, 10, "Subsetting EC cells...")
+  log_step(STEP, STEP_NAME, 10, sprintf(
+    "Subsetting %s cells (%d subtype panels, %s)...",
+    paste(target_types, collapse = "/"), length(raw_markers), marker_src
+  ))
   seurat <- load_seurat(pid, "06_annotated.rds")
-  ec_cells <- WhichCells(seurat, expression = cell_type %in% c("EC", "LSEC"))
+  ec_cells <- colnames(seurat)[as.character(seurat$cell_type) %in% target_types]
   if (length(ec_cells) < 20) {
-    log_done(STEP, STEP_NAME, sprintf("EC/LSEC cells not found or too few (%d) — skipping.", length(ec_cells)))
+    log_done(STEP, STEP_NAME, sprintf(
+      "%s cells not found or too few (%d) — skipping.",
+      paste(target_types, collapse = "/"), length(ec_cells)
+    ))
     quit(status = 0)
   }
   sub <- subset(seurat, cells = ec_cells)
@@ -43,7 +52,7 @@ tryCatch({
   sub <- prep_markers(sub)
 
   # Species-adapted markers + column z-scored module scoring across subclusters.
-  ec_markers <- adapt_marker_case(EC_SUBTYPES, organism = organism, available_genes = rownames(sub))
+  ec_markers <- adapt_marker_case(raw_markers, organism = organism, available_genes = rownames(sub))
   scored <- score_subtypes_zscore(sub, ec_markers)
   sub <- scored$obj
   sub$ec_subtype <- unname(scored$subtype_map[as.character(Idents(sub))])
@@ -79,7 +88,12 @@ tryCatch({
 
   save_seurat(sub, pid, "09_ec_subtype.rds")
   write_audit(pid, STEP, STEP_NAME,
-    params_used = list(subtype_resolution = sub_res, organism = organism),
+    params_used = list(
+      subtype_resolution    = sub_res,
+      organism              = organism,
+      subtype_marker_source = marker_src,
+      target_cell_types     = as.list(target_types)
+    ),
     stats = list(
       n_subtypes       = length(unique(sub$ec_subtype)),
       subtype_names    = unique(sub$ec_subtype),

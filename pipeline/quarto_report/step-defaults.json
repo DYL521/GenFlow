@@ -55,7 +55,8 @@
         "Secreted Signaling",
         "ECM-Receptor",
         "Cell-Cell Contact"
-      ]
+      ],
+      "focus_cell_type": ""
     },
     "8": {
       "deg_method": "pseudobulk",
@@ -66,7 +67,8 @@
       "p_adj_method": "BH",
       "top_terms": 20,
       "gsea_enable": true,
-      "gsea_rank_metric": "log2fc"
+      "gsea_rank_metric": "log2fc",
+      "filter_housekeeping": true
     },
     "9": {
       "subtype_resolution": 0.4,

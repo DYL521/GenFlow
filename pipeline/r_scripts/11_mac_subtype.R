@@ -23,12 +23,21 @@ tryCatch({
   }
   sub_res  <- params$subtype_resolution %||% 0.35
   organism <- params$organism %||% params$species %||% "human"
+  target_types <- resolve_target_cell_types(params, c("Macrophage"))
+  raw_markers  <- resolve_subtype_markers(params, MAC_SUBTYPES)
+  marker_src   <- params$subtype_marker_source %||% "builtin"
 
-  log_step(STEP, STEP_NAME, 10, "Subsetting Macrophage cells...")
+  log_step(STEP, STEP_NAME, 10, sprintf(
+    "Subsetting %s cells (%d subtype panels, %s)...",
+    paste(target_types, collapse = "/"), length(raw_markers), marker_src
+  ))
   seurat <- load_seurat(pid, "06_annotated.rds")
-  mac_cells <- WhichCells(seurat, expression = cell_type == "Macrophage")
+  mac_cells <- colnames(seurat)[as.character(seurat$cell_type) %in% target_types]
   if (length(mac_cells) < 20) {
-    log_done(STEP, STEP_NAME, sprintf("Macrophage cells not found or too few (%d) — skipping.", length(mac_cells)))
+    log_done(STEP, STEP_NAME, sprintf(
+      "%s cells not found or too few (%d) — skipping.",
+      paste(target_types, collapse = "/"), length(mac_cells)
+    ))
     quit(status = 0)
   }
   sub <- subset(seurat, cells = mac_cells)
@@ -38,7 +47,7 @@ tryCatch({
   sub <- sc_res$obj
   reduction_use <- sc_res$reduction_use
 
-  mac_markers <- adapt_marker_case(MAC_SUBTYPES, organism = organism, available_genes = rownames(sub))
+  mac_markers <- adapt_marker_case(raw_markers, organism = organism, available_genes = rownames(sub))
   scored <- score_subtypes_zscore(sub, mac_markers)
   sub <- scored$obj
   sub$mac_subtype <- unname(scored$subtype_map[as.character(Idents(sub))])
@@ -69,20 +78,35 @@ tryCatch({
 
   propeller_ok <- run_subtype_propeller(sub, "mac_subtype", pid, "11_mac_proportion_stats.csv")
 
-  # Optional M1/M2 polarization scoring (species-adapted + violin/boxplot figure)
+  # Optional polarization / functional module scoring (injected or default M1/M2).
   polarization <- isTRUE(params$polarization_score %||% TRUE)
   if (polarization) {
-    pol_markers <- adapt_marker_case(
-      list(
-        M1 = c("CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"),
-        M2 = c("CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2")
-      ),
-      organism = organism,
-      available_genes = rownames(sub)
+    default_pol <- list(
+      M1 = c("CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"),
+      M2 = c("CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2")
     )
-    if (length(pol_markers$M1) > 0L) sub <- AddModuleScore(sub, features = list(pol_markers$M1), name = "M1_score")
-    if (length(pol_markers$M2) > 0L) sub <- AddModuleScore(sub, features = list(pol_markers$M2), name = "M2_score")
-    pol_cols <- intersect(c("M1_score1", "M2_score1"), colnames(sub@meta.data))
+    raw_pol <- params$polarization_markers
+    if (!is.null(raw_pol) && length(raw_pol) > 0L) {
+      raw_pol <- lapply(raw_pol, function(g) as.character(unlist(g, use.names = FALSE)))
+      raw_pol <- raw_pol[vapply(raw_pol, function(g) length(g) > 0L, logical(1))]
+      if (length(raw_pol) == 0L) raw_pol <- default_pol
+    } else {
+      raw_pol <- default_pol
+    }
+    pol_markers <- adapt_marker_case(raw_pol, organism = organism, available_genes = rownames(sub))
+    pol_cols <- character(0)
+    pol_labels <- character(0)
+    for (pm in names(pol_markers)) {
+      if (length(pol_markers[[pm]]) > 0L) {
+        safe_pm <- paste0(gsub("[^A-Za-z0-9_]", "_", pm), "_score")
+        sub <- AddModuleScore(sub, features = list(pol_markers[[pm]]), name = safe_pm)
+        col_nm <- paste0(safe_pm, "1")
+        if (col_nm %in% colnames(sub@meta.data)) {
+          pol_cols <- c(pol_cols, col_nm)
+          pol_labels <- c(pol_labels, pm)
+        }
+      }
+    }
     if (length(pol_cols) > 0L) {
       pol_df <- sub@meta.data |>
         group_by(group) |>
@@ -90,8 +114,11 @@ tryCatch({
       save_csv(pol_df, pid, "11_mac_polarization.csv")
 
       tryCatch({
-        long_rows <- lapply(pol_cols, function(col) {
-          lbl <- if (col == "M1_score1") "M1 (Pro-inflammatory)" else "M2 (Anti-inflammatory)"
+        long_rows <- lapply(seq_along(pol_cols), function(i) {
+          col <- pol_cols[i]
+          lbl <- pol_labels[i]
+          if (lbl == "M1") lbl <- "M1 (Pro-inflammatory)"
+          if (lbl == "M2") lbl <- "M2 (Anti-inflammatory)"
           data.frame(
             group = as.character(sub@meta.data$group),
             axis  = lbl,
@@ -120,12 +147,12 @@ tryCatch({
           facet_wrap(~ axis, scales = "free_y") +
           labs(
             x = NULL, y = "Module score",
-            title = "Macrophage M1 / M2 Polarization Scores",
+            title = "Macrophage Functional / Polarization Scores",
             subtitle = sub_txt
           ) +
           theme_bw() +
           theme(legend.position = "none")
-        save_plot(p_pol, pid, "11_mac_polarization", width = 10, height = 5)
+        save_plot(p_pol, pid, "11_mac_polarization", width = max(10, length(pol_cols) * 4.5), height = 5)
       }, error = function(e) message("Polarization plot skipped: ", conditionMessage(e)))
     }
   }
@@ -133,9 +160,11 @@ tryCatch({
   save_seurat(sub, pid, "11_mac_subtype.rds")
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      subtype_resolution = sub_res,
-      polarization_score = polarization,
-      organism           = organism
+      subtype_resolution    = sub_res,
+      polarization_score    = polarization,
+      organism              = organism,
+      subtype_marker_source = marker_src,
+      target_cell_types     = as.list(target_types)
     ),
     stats = list(
       n_subtypes       = length(unique(sub$mac_subtype)),

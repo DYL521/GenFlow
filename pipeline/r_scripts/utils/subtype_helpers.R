@@ -1,7 +1,23 @@
 # Shared helpers for subtype re-clustering (Steps 9, 10, 11).
-# Provides mouse gene-case adaptation, sub-cluster Harmony batch integration,
-# column z-scored module-score annotation, canonical marker DotPlots, and
-# donor-level speckle::propeller proportion tests.
+# Provides backend-injected marker resolution, mouse gene-case adaptation,
+# sub-cluster Harmony batch integration, column z-scored module-score annotation,
+# canonical marker DotPlots, and donor-level speckle::propeller proportion tests.
+
+resolve_subtype_markers <- function(params, fallback_markers) {
+  sm <- params$subtype_markers
+  if (!is.null(sm) && length(sm) > 0L) {
+    parsed <- lapply(sm, function(g) as.character(unlist(g, use.names = FALSE)))
+    parsed <- parsed[vapply(parsed, function(g) length(g) > 0L, logical(1))]
+    if (length(parsed) > 0L) return(parsed)
+  }
+  fallback_markers
+}
+
+resolve_target_cell_types <- function(params, fallback_types) {
+  tt <- unlist(params$target_cell_types, use.names = FALSE)
+  tt <- as.character(tt[nzchar(as.character(tt))])
+  if (length(tt) > 0L) tt else fallback_types
+}
 
 adapt_marker_case <- function(marker_list, organism = "human", available_genes = NULL) {
   is_mouse <- identical(tolower(organism %||% "human"), "mouse")
