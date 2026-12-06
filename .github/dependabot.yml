@@ -8,6 +8,10 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # TypeScript 7.x major bump is not yet compatible with Next.js 16 / ESLint tooling
+      - dependency-name: typescript
+        versions: [">= 7.0.0"]
   - package-ecosystem: uv
     directory: /backend
     schedule:
