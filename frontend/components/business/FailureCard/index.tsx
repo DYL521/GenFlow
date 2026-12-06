@@ -1,6 +1,7 @@
 'use client'
-import { AlertTriangle, RotateCcw, Settings, Upload } from 'lucide-react'
+import { AlertTriangle, Lightbulb, RotateCcw, Settings, Upload } from 'lucide-react'
 import { Button } from '@/components/primitives/Button'
+import { diagnoseStepError } from '@/lib/error-diagnosis'
 import { useLang } from '@/lib/i18n'
 import { PIPELINE } from '@/lib/pipeline-steps'
 import styles from './styles.module.css'
@@ -17,6 +18,7 @@ interface Props {
 export function FailureCard({ step, error, onRetry, onEdit, onReupload, retrying }: Props) {
   const { lang } = useLang()
   const stepDef = PIPELINE.find((s) => s.num === step)
+  const diagnosis = diagnoseStepError(error)
   return (
     <div className={styles.card} role="alert">
       <div className={styles.head}>
@@ -35,6 +37,22 @@ export function FailureCard({ step, error, onRetry, onEdit, onReupload, retrying
           ? '该步骤执行中断。已完成的步骤无需重新运行 —— 你可以使用已保存参数重试，或查看运行日志定位原因。'
           : 'This step was interrupted. Completed steps will not re-run — retry with saved parameters or inspect the logs to diagnose the cause.'}
       </p>
+      {diagnosis && (
+        <div className={styles.diagnosis}>
+          <div className={styles.diagnosisHead}>
+            <Lightbulb size={14} />
+            <span>
+              {lang === 'zh' ? '智能诊断：' : 'Diagnosis: '}
+              {diagnosis.title[lang]}
+            </span>
+          </div>
+          <p className={styles.diagnosisText}>{diagnosis.cause[lang]}</p>
+          <p className={styles.diagnosisTip}>
+            <strong>{lang === 'zh' ? '建议处理：' : 'Suggested fix: '}</strong>
+            {diagnosis.suggestion[lang]}
+          </p>
+        </div>
+      )}
       {error && <pre className={styles.err}>{error}</pre>}
       <div className={styles.actions}>
         {onReupload && (

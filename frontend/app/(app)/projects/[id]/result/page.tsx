@@ -711,7 +711,15 @@ export default function ResultPage() {
               )}
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
-            <GeneExplorer projectId={id} lang={lang} />
+            <GeneExplorer
+              projectId={id}
+              lang={lang}
+              tissuePreset={project?.tissue_preset}
+              organism={(() => {
+                const org = realSummary?.step_params?.find((s) => s.step === 1)?.params?.organism
+                return typeof org === 'string' ? org : undefined
+              })()}
+            />
           </section>
         )}
 

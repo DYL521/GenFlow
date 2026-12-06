@@ -98,6 +98,20 @@ def _default_step_states(proj: Project) -> List[StepState]:
     ]
 
 
+def get_downstream_steps(step_num: int) -> list[int]:
+    """Return steps that depend on ``step_num``.
+
+    Steps 1–6 form a linear backbone; once Step 6 annotation is complete,
+    Steps 7 (CellChat), 8 (DEG/enrichment), and 9–11 (subtypes) are mutually
+    independent and only feed into Step 12 (report generation).
+    """
+    if step_num <= 6:
+        return list(range(step_num + 1, 13))
+    if step_num in (7, 8, 9, 10, 11):
+        return [12]
+    return []
+
+
 # ── POST /runs — create a run ────────────────────────────────────────────────
 
 @router.post(
@@ -162,11 +176,12 @@ async def create_run(
         if not runnable and not body.force:
             raise HTTPException(400, f"步骤 {body.step} 当前状态 ({cache.status}) 不可运行")
 
-    # Stale propagation (before run starts)
+    # Smart stale propagation (before run starts): only mark true downstream steps
     if body.run_type == "step" and body.step:
+        downstream = set(get_downstream_steps(body.step))
         stale_changed = False
         for c in proj.step_cache:
-            if c.step > body.step and c.status in ("done", "stale"):
+            if c.step in downstream and c.status in ("done", "stale"):
                 c.status = "stale"
                 c.stale = True
                 stale_changed = True

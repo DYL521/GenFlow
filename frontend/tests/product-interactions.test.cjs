@@ -436,3 +436,36 @@ test('BibTeX citation generator omits CellChat only when skipped', () => {
   assert.ok(noCc.includes('@article{robinson2010edger'))
   assert.ok(!noCc.includes('@article{jin2021cellchat'))
 })
+
+test('sample table import parses CSV and Excel TSV with aliases and stem matching', () => {
+  const load = loader()
+  const { previewSampleImport, buildSampleTableTemplate } = load('lib/sample-table-import.ts')
+  const samples = [
+    { id: 'S1', name: 'Ctrl_01.h5ad', group: 'disease', donorId: '', batch: '' },
+    { id: 'S2', name: 'LC_02', group: 'control', donorId: '', batch: '' },
+  ]
+  const csv = '\uFEFFsample,group,donor_id,batch\nCtrl_01,对照组,D1,B1\nLC_02,disease,D2,B2\nGhost_99,control,D9,B9\n'
+  const res = previewSampleImport(csv, samples)
+  assert.equal(res.totalRows, 3)
+  assert.equal(res.matched.length, 2)
+  assert.deepEqual(Array.from(res.unmatched), ['Ghost_99'])
+  assert.deepEqual({ ...res.matched[0].patch }, { group: 'control', donorId: 'D1', batch: 'B1' })
+  assert.deepEqual({ ...res.matched[1].patch }, { group: 'disease', donorId: 'D2', batch: 'B2' })
+
+  const tsv = 'sample_name\tcondition\tpatient\tlane\nLC_02\texclude\tP8\tL3\n'
+  const tsvRes = previewSampleImport(tsv, samples)
+  assert.equal(tsvRes.matched.length, 1)
+  assert.deepEqual({ ...tsvRes.matched[0].patch }, { group: 'exclude', donorId: 'P8', batch: 'L3' })
+
+  const tpl = buildSampleTableTemplate(samples)
+  assert.ok(tpl.startsWith('sample,group,donor_id,batch\nCtrl_01.h5ad,'))
+})
+
+test('error diagnosis identifies OOM, too-few-cells, missing-package, and returns null for unknown errors', () => {
+  const load = loader()
+  const { diagnoseStepError } = load('lib/error-diagnosis.ts')
+  assert.equal(diagnoseStepError('Process terminated with exit code 137 (Killed)')?.code, 'oom')
+  assert.equal(diagnoseStepError('Error: No cells remain after filtering invalid UMI counts')?.code, 'too_few_cells')
+  assert.equal(diagnoseStepError('Error in library(MAST): there is no package called MAST')?.code, 'missing_package')
+  assert.equal(diagnoseStepError('completely custom unknown error'), null)
+})
