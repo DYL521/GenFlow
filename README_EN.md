@@ -19,6 +19,21 @@
 
 ---
 
+## Interface Preview
+
+| Interactive Report (Light Mode · 86,251-Cell Cohort) | Dark Mode · Online `GeneExplorer` |
+|:---:|:---:|
+| ![GenFlow Report Light](docs/images/report-light.png) | ![GenFlow GeneExplorer Dark](docs/images/gene-explorer-dark.png) |
+
+<details>
+<summary>More screenshots: 13-Lineage Marker Gene Library (JSON / GMT Import & Export)</summary>
+
+![GenFlow Marker Library](docs/images/markers-light.png)
+
+</details>
+
+---
+
 ## Why GenFlow?
 
 Most scRNA-seq web tools stop at basic clustering and static plots, leaving multi-sample clinical cohorts vulnerable to common peer-review pitfalls. **GenFlow** is engineered around **statistical rigor, human curation, and full analytical provenance**:

@@ -425,3 +425,14 @@ test('Materials & Methods generator uses recorded audit params and omits missing
   assert.ok(en.includes('clusterProfiler'))
   assert.ok(!en.includes('decontX'))
 })
+
+test('BibTeX citation generator omits CellChat only when skipped', () => {
+  const load = loader()
+  const { generateBibtexCitations } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const full = generateBibtexCitations({ cellchat_skipped: false })
+  assert.ok(full.includes('@article{hao2024seurat'))
+  assert.ok(full.includes('@article{jin2021cellchat'))
+  const noCc = generateBibtexCitations({ cellchat_skipped: true })
+  assert.ok(noCc.includes('@article{robinson2010edger'))
+  assert.ok(!noCc.includes('@article{jin2021cellchat'))
+})

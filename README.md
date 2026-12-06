@@ -19,6 +19,21 @@
 
 ---
 
+## 界面预览
+
+| 交互式分析报告（日间模式 · 86,251 细胞真实队列） | 暗色模式 · 在线基因查询（`GeneExplorer`） |
+|:---:|:---:|
+| ![GenFlow Report Light](docs/images/report-light.png) | ![GenFlow GeneExplorer Dark](docs/images/gene-explorer-dark.png) |
+
+<details>
+<summary>查看更多界面：13 类 Marker 基因库编辑器（支持 JSON / GMT 导入导出）</summary>
+
+![GenFlow Marker Library](docs/images/markers-light.png)
+
+</details>
+
+---
+
 ## 为什么选择 GenFlow？
 
 多数单细胞 Web 工具停留在“跑通基础聚类并出几张静态图”，却在真实多样本临床队列中频频踩中同行评审（*Nature* / *Cell* / *Hepatology*）的统计红线。**GenFlow** 围绕**统计严谨性、人工审核闭环与分析溯源**构建：
