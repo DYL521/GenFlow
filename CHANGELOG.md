@@ -4,6 +4,22 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-12
+
+### Added
+- **Step 02 & Step 04 QC & Integration Hardening (`scater` + Dissociation Stress + `iLISI`/`cLISI` + `fastMNN`)**:
+  - Added per-sample enzymatic dissociation stress scoring (`FOS`/`JUN`/`HSP`, `02_dissociation_stress.png`, `02_dissociation_summary.csv`) with automated over-digestion warning in `02_qc_warnings.json`, plus `scater::isOutlier` multivariate MAD QC mode (`qc_method = "scater_mad"`).
+  - Added optional `batchelor::fastMNN` batch integration (`integration_method = "fastmnn"`) with automatic Harmony fallback, plus before/after **iLISI / cLISI** batch mixing & biological preservation metrics (`04_batch_metrics.csv`, `04_lisi_comparison.png`).
+- **Step 06 / `06b` Cluster-Free Neighborhood Differential Abundance (`miloR`)**:
+  - Added `pipeline/r_scripts/utils/milo_helpers.R` executing donor-level kNN neighborhood DA testing (`~ batch + group` when non-collinear) complementary to `speckle::propeller`, outputting `06_milo_da_results.csv`, `06_milo_beeswarm.png`, and `06_milo_nhood_graph.png`, and refreshing automatically after `06b_apply_overrides.R` human review edits.
+- **Declarative Community Tissue Preset Registry & Generalized Subtype Slots**:
+  - Extracted `TISSUE_PRESETS` into standalone JSON definitions under `backend/config/tissue_presets/` (`liver`, `pbmc`, `tme`, `lung`, `brain`, `kidney`, `generic`) loaded by `backend/models/tissue_registry.py`.
+  - Generalized Steps 09–11 into configurable subtype slots (`utils/subtype_runner.R`) supporting arbitrary Step 06 `target_cell_types`, custom `slot_label`, and per-slot `module_markers` while preserving liver defaults and legacy output filenames.
+- **Subtype Robust Module Scoring & Pseudotime Trajectories (`UCell` + `slingshot`)**:
+  - Upgraded subtype and functional/polarization module scoring to dataset-independent rank-based **`UCell`** (`module_score_method = "ucell"`, with automatic `AddModuleScore` fallback).
+  - Added built-in **`slingshot`** pseudotime trajectory inference (`trajectory_enable`, `trajectory_start_cluster`, optional `CytoTRACE2` root inference with transcriptional-complexity fallback), generating trajectory UMAP, group density, dynamic-gene heatmap, and `*_trajectory_genes.csv` / `*_pseudotime_summary.csv`.
+- **Report, Bilingual *Materials & Methods*, BibTeX & Quarto Sync**: Surfaced all `v1.2.0` figures/tables conditionally in `/result`, extended `/markers` for interactive target cell-type selection and custom slot naming, and added audit-backed citations for `scater`, `fastMNN`, `miloR`, `UCell`, and `slingshot`.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

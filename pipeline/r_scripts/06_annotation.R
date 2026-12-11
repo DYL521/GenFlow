@@ -3,7 +3,7 @@ suppressPackageStartupMessages({
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
-source("utils/annotation_render.R")
+source("utils/milo_helpers.R"); source("utils/annotation_render.R")
 has_speckle <- requireNamespace("speckle", quietly = TRUE)
 STEP <- 6; STEP_NAME <- "细胞类型注释"
 STEP_START <- Sys.time()
@@ -248,9 +248,10 @@ tryCatch({
 
   # Render all cell_type-dependent figures + tables (shared with 06b so a
   # post-override re-render stays consistent with the final labels).
-  render_annotation_outputs(seurat, all_markers, pid, params,
-                            top_n_markers = top_n_markers, has_speckle = has_speckle,
-                            step = STEP, step_name = STEP_NAME)
+  render_res <- render_annotation_outputs(seurat, all_markers, pid, params,
+                                          top_n_markers = top_n_markers, has_speckle = has_speckle,
+                                          step = STEP, step_name = STEP_NAME)
+  milo_stats <- if (is.list(render_res)) render_res$milo else list(used = FALSE)
 
   save_seurat(seurat, pid, "06_annotated.rds")
 
@@ -385,7 +386,11 @@ tryCatch({
       top_markers_per_cluster = top_n_markers,
       confidence_min          = confidence_min,
       singler_enable          = singler_enable,
-      singler_ref             = singler_ref_used %||% (params$singler_ref %||% "auto")
+      singler_ref             = singler_ref_used %||% (params$singler_ref %||% "auto"),
+      milo_enable             = isTRUE(params$milo_enable %||% TRUE),
+      milo_k                  = as.integer(params$milo_k %||% 30L),
+      milo_prop               = as.numeric(params$milo_prop %||% 0.1),
+      milo_fdr                = as.numeric(params$milo_fdr %||% 0.1)
     ),
     stats = list(
       n_cell_types      = length(unique(seurat$cell_type)),
@@ -396,10 +401,17 @@ tryCatch({
         round(100 * mean(consensus_map[consensus_map %in% c("agree", "conflict")] == "agree"), 1)
       } else {
         NULL
-      }
+      },
+      milo_used         = isTRUE(milo_stats$used),
+      milo_n_nhoods     = milo_stats$n_nhoods %||% NULL,
+      milo_n_sig        = milo_stats$n_sig_nhoods %||% NULL,
+      milo_design       = milo_stats$design_formula %||% NULL
     ),
     started_at = STEP_START,
-    extra_pkgs = c(if (singler_used) c("SingleR", "celldex"))
+    extra_pkgs = c(
+      if (singler_used) c("SingleR", "celldex"),
+      if (isTRUE(milo_stats$used)) "miloR"
+    )
   )
   log_done(STEP, STEP_NAME, sprintf("%d cell types annotated: %s.",
            length(ct_counts), paste(names(ct_counts), collapse=", ")))

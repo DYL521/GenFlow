@@ -262,16 +262,21 @@ export const resetMarkers = (id: string) =>
 export type SubtypeStepConfig = {
   step: number
   label: { zh: string; en: string }
+  slot_label?: string | null
   markers: MarkerLibrary
   default: MarkerLibrary
   target_cell_types: string[]
   default_target_cell_types: string[]
+  module_markers?: MarkerLibrary
+  default_module_markers?: MarkerLibrary
   is_custom: boolean
   polarization_markers?: MarkerLibrary
   default_polarization_markers?: MarkerLibrary
 }
 export type SubtypeMarkersResponse = {
   project_id: string
+  tissue_preset?: string
+  available_cell_types?: string[]
   steps: Record<string, SubtypeStepConfig>
 }
 export const getSubtypeMarkers = (id: string) =>
@@ -279,7 +284,13 @@ export const getSubtypeMarkers = (id: string) =>
 export const saveSubtypeMarkers = (
   id: string,
   step: number,
-  payload: { markers?: MarkerLibrary; target_cell_types?: string[]; polarization_markers?: MarkerLibrary },
+  payload: {
+    markers?: MarkerLibrary
+    target_cell_types?: string[]
+    slot_label?: string | null
+    module_markers?: MarkerLibrary
+    polarization_markers?: MarkerLibrary
+  },
 ) =>
   api.put<SubtypeStepConfig>(
     `/api/projects/${id}/annotation/subtype-markers/${step}`, payload).then(r => r.data)
@@ -299,6 +310,7 @@ export const uploadComplete = (project_id: string, sample_name: string, sample_i
 export type TissuePreset = {
   id: string
   label: { zh: string; en: string }
+  description?: { zh: string; en: string }
   /** Subtype steps (9-11) enabled by default for this tissue. */
   subtype_steps: number[]
   /** Step-8 DEG cell types; empty = most abundant annotated types. */

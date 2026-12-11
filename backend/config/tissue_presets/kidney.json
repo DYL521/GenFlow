@@ -1,0 +1,68 @@
+{
+  "id": "kidney",
+  "order": 6,
+  "label": { "zh": "肾脏 (Kidney)", "en": "Kidney" },
+  "description": {
+    "zh": "肾单位各节段上皮（近端小管/髓袢/远曲小管/集合管）、足细胞、内皮与免疫细胞图谱",
+    "en": "Nephron segment epithelium (PT/LOH/DCT/CD), podocyte, vascular, and immune atlas"
+  },
+  "markers": {
+    "PT":                   ["LRP2", "CUBN", "SLC34A1", "ALDOB", "MIOX", "PDZK1"],
+    "LOH":                  ["UMOD", "SLC12A1", "CLDN16", "KCNJ1"],
+    "DCT":                  ["SLC12A3", "TRPM6", "PVALB", "CALB1"],
+    "CD_PC":                ["AQP2", "AQP3", "SCNN1G", "FXYD4"],
+    "CD_IC":                ["ATP6V1G3", "ATP6V0D2", "SLC4A1", "SLC26A4"],
+    "Podocyte":             ["NPHS1", "NPHS2", "PODXL", "WT1", "SYNPO"],
+    "EC":                   ["PECAM1", "EMCN", "KDR", "PLVAP", "EHD3", "VWF"],
+    "Mesangial_Fibroblast": ["PDGFRB", "COL1A1", "COL1A2", "DCN", "LUM", "ACTA2", "REN"],
+    "Macrophage":           ["CD68", "CD163", "C1QA", "C1QB", "LYZ", "AIF1"],
+    "T_cell":               ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD8A"],
+    "B_cell":               ["MS4A1", "CD79A", "CD79B", "CD19"]
+  },
+  "subtype_steps": [9, 11],
+  "deg_cell_types": ["PT", "Macrophage", "EC"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "近端小管损伤修复亚群 (Slot 1)", "en": "Proximal Tubule Injury/Repair Subtypes (Slot 1)" },
+      "target_cell_types": ["PT"],
+      "markers": {
+        "Healthy PT-S1/S2": ["SLC5A2", "SLC34A1", "LRP2", "CUBN", "ALDOB"],
+        "PT-S3":            ["SLC22A6", "SLC7A13", "NAT8", "AGXT2"],
+        "Injured PT":       ["HAVCR1", "LCN2", "SPP1", "KRT20", "SOX9"],
+        "Failed-Repair PT": ["VCAM1", "DCDC2", "TPM1", "CCL2", "NFKB1"]
+      },
+      "module_markers": {
+        "Tubular_Injury": ["HAVCR1", "LCN2", "SPP1", "VCAM1", "SOX9", "CCL2"],
+        "Metabolic_PT":   ["SLC34A1", "ALDOB", "PCK1", "ACSM2A", "CUBN"]
+      }
+    },
+    "10": {
+      "label": { "zh": "肾血管内皮亚群 (Slot 2)", "en": "Renal EC Subtypes (Slot 2)" },
+      "target_cell_types": ["EC"],
+      "markers": {
+        "Glomerular EC": ["EHD3", "SOST", "EMCN", "KDR"],
+        "Peritubular EC":["PLVAP", "RGCC", "CA4", "DNASE1L3"],
+        "Arteriolar EC": ["GJA5", "FBLN5", "SOX17", "CXCL12"],
+        "Venous EC":     ["ACKR1", "VWF", "NR2F2"]
+      }
+    },
+    "11": {
+      "label": { "zh": "肾脏巨噬细胞亚群 (Slot 3)", "en": "Renal Macrophage Subtypes (Slot 3)" },
+      "target_cell_types": ["Macrophage"],
+      "markers": {
+        "Resident Mac":     ["C1QA", "C1QB", "CD81", "FOLR2", "MRC1"],
+        "Infiltrating Mono":["CD14", "S100A8", "S100A9", "FCN1", "VCAN"],
+        "Inflammatory Mac": ["IL1B", "TNF", "CCL3", "CXCL8"],
+        "Profibrotic Mac":  ["SPP1", "FN1", "TREM2", "MMP9"]
+      },
+      "polarization_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"]
+      },
+      "module_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"]
+      }
+    }
+  }
+}

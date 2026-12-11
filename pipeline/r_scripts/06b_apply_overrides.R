@@ -16,7 +16,7 @@ suppressPackageStartupMessages({
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
-source("utils/annotation_render.R")
+source("utils/milo_helpers.R"); source("utils/annotation_render.R")
 # Use STEP=0 so the audit writes to `step_00_audit.json` and does NOT
 # overwrite step 6's real audit. Matches the pipeline.py call which also
 # passes step_num=0 to mark this as a "virtual" pre-step-7 phase.

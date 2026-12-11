@@ -16,7 +16,8 @@
       "decontx_enable": true,
       "doublet_enable": true,
       "qc_method": "fixed",
-      "qc_nmads": 3
+      "qc_nmads": 3,
+      "dissociation_score": true
     },
     "3": {
       "method": "LogNormalize",
@@ -32,7 +33,8 @@
       "enable_harmony": true,
       "batch_key": "orig.ident",
       "theta": 2,
-      "max_iter": 20
+      "max_iter": 20,
+      "compute_lisi": true
     },
     "5": {
       "n_pcs": 30,
@@ -48,7 +50,11 @@
       "confidence_min": 0.3,
       "proportion_test": true,
       "singler_enable": true,
-      "singler_ref": "auto"
+      "singler_ref": "auto",
+      "milo_enable": true,
+      "milo_k": 30,
+      "milo_prop": 0.1,
+      "milo_fdr": 0.1
     },
     "7": {
       "min_cells": 10,
@@ -76,16 +82,25 @@
     },
     "9": {
       "subtype_resolution": 0.4,
-      "enabled": true
+      "enabled": true,
+      "module_score_method": "ucell",
+      "trajectory_enable": true,
+      "trajectory_start_cluster": ""
     },
     "10": {
       "subtype_resolution": 0.4,
-      "enabled": true
+      "enabled": true,
+      "module_score_method": "ucell",
+      "trajectory_enable": true,
+      "trajectory_start_cluster": ""
     },
     "11": {
       "subtype_resolution": 0.5,
       "enabled": true,
-      "polarization_score": true
+      "polarization_score": true,
+      "module_score_method": "ucell",
+      "trajectory_enable": true,
+      "trajectory_start_cluster": ""
     },
     "12": {
       "title": ""

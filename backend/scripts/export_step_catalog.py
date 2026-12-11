@@ -58,6 +58,7 @@ def build_catalog() -> dict:
             {
                 "id": key,
                 "label": preset["label"],
+                "description": preset.get("description") or {"zh": "", "en": ""},
                 "subtype_steps": preset["subtype_steps"],
                 "deg_cell_types": preset["deg_cell_types"],
             }

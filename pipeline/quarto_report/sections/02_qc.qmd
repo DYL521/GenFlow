@@ -52,6 +52,20 @@ fig("02_qc_postfilter")
 fig("02_qc_scatter")
 ```
 
+### 解离应激评估
+
+同步评估各样本的酶解解离应激转录本（`FOS`、`JUN`、`HSP` 等），并支持 `scater` 多维 MAD 离群检测 [@mccarthy2017scater]。
+
+::: {layout-ncol=2}
+```{r}
+fig("02_dissociation_stress", caption = "各样本解离应激转录本占比分布")
+```
+
+```{r}
+tbl("02_dissociation_summary", caption = "各样本解离应激统计汇总")
+```
+:::
+
 ### 高变基因选择
 
 ```{r}
@@ -61,7 +75,7 @@ fig("03_variable_features")
 
 ### 批次校正与整合
 
-使用 **Harmony** 对样本批次效应进行校正，在 PCA 降维空间对齐各样本。
+使用 **Harmony** 或 **fastMNN** (`batchelor`) [@haghverdi2018fastmnn] 对样本批次效应进行校正，并通过整合前后 **iLISI / cLISI** 量化批次混合度与生物学结构保持度。
 
 ::: {layout-ncol=2}
 ```{r}
@@ -70,8 +84,18 @@ fig("04_elbow_plot")
 ```
 
 ```{r}
-#| fig-cap: "Harmony 整合后 UMAP（按样本着色）"
+#| fig-cap: "批次整合后 UMAP（按样本着色）"
 fig("04_batch_umap")
+```
+:::
+
+::: {layout-ncol=2}
+```{r}
+fig("04_lisi_comparison", caption = "整合前后 iLISI / cLISI 分布对比")
+```
+
+```{r}
+tbl("04_batch_metrics", caption = "批次混合度与 LISI 定量指标")
 ```
 :::
 

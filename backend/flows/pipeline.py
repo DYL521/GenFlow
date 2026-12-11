@@ -135,17 +135,28 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
         defaults["custom_markers"] = proj.get_celltype_markers()
         defaults["marker_source"] = "custom" if proj.has_custom_markers() else "builtin"
     # Steps 9-11 (subtype analysis): inject authoritative subtype marker panels,
-    # target cell types, and (for step 11) polarization modules from backend SOT.
+    # target cell types, custom slot label, and functional module panels from SOT.
     if step_num in (9, 10, 11):
         sub_cfg = proj.get_subtype_config(step_num)
         defaults["subtype_markers"] = sub_cfg["markers"]
         defaults["target_cell_types"] = sub_cfg["target_cell_types"]
         defaults["subtype_marker_source"] = "custom" if sub_cfg["is_custom"] else "builtin"
-        if step_num == 11 and "polarization_markers" in sub_cfg:
+        if sub_cfg.get("slot_label"):
+            defaults["slot_label"] = sub_cfg["slot_label"]
+        elif isinstance(sub_cfg.get("label"), dict):
+            defaults["slot_label"] = sub_cfg["label"].get("zh") or sub_cfg["label"].get("en")
+        if sub_cfg.get("module_markers"):
+            defaults["module_markers"] = sub_cfg["module_markers"]
+        if step_num == 11 and sub_cfg.get("polarization_markers"):
             defaults["polarization_markers"] = sub_cfg["polarization_markers"]
     # The virtual override step (step_num == 0, 06b_apply_overrides.R) reads
-    # the override list straight off the project doc — it's the only consumer.
+    # the override list straight off the project doc — plus Step 6's miloR settings
+    # so post-override re-renders match Step 6.
     if step_num == 0:
+        step6_p = proj.get_step_params(6)
+        for k in ("top_markers_per_cluster", "milo_enable", "milo_k", "milo_prop", "milo_fdr"):
+            if k in step6_p:
+                defaults[k] = step6_p[k]
         defaults["custom_markers"] = proj.get_celltype_markers()
         defaults["annotation_overrides"] = list(proj.annotation_overrides or [])
     return defaults

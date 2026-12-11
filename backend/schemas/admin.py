@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 class TissuePresetOut(BaseModel):
     id: str = Field(description="预设 ID")
     label: Dict[str, str] = Field(description="显示名称 {zh, en}")
+    description: Dict[str, str] = Field(default_factory=dict, description="预设简介 {zh, en}")
     subtype_steps: List[int] = Field(description="默认启用的亚群分析步骤（9-11）")
     deg_cell_types: List[str] = Field(description="步骤 8 默认分析的细胞类型；空表示自动选取数量最多的类型")
 

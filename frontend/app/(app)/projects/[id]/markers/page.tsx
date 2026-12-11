@@ -143,6 +143,11 @@ export default function MarkersPage() {
   const [scope, setScope] = useState<ScopeId>('step6')
   const [step6Data, setStep6Data] = useState<{ markers: MarkerLibrary; default: MarkerLibrary; isCustom: boolean } | null>(null)
   const [subtypeSteps, setSubtypeSteps] = useState<Record<string, SubtypeStepConfig>>({})
+  const [availableCellTypes, setAvailableCellTypes] = useState<string[]>([])
+  const [targetCellTypes, setTargetCellTypes] = useState<string[]>([])
+  const [savedTargetTypes, setSavedTargetTypes] = useState<string[]>([])
+  const [slotLabel, setSlotLabel] = useState('')
+  const [savedSlotLabel, setSavedSlotLabel] = useState('')
 
   const [rows, setRows] = useState<Row[]>([])
   const [savedLib, setSavedLib] = useState<MarkerLibrary>({})
@@ -164,7 +169,10 @@ export default function MarkersPage() {
       .then((p) => setIsRunning(p.display_status === 'running'))
       .catch(() => { /* best-effort lock check */ })
     getSubtypeMarkers(projectId)
-      .then((res) => setSubtypeSteps(res.steps ?? {}))
+      .then((res) => {
+        setSubtypeSteps(res.steps ?? {})
+        setAvailableCellTypes(res.available_cell_types ?? [])
+      })
       .catch(() => { /* Subtype tabs degrade gracefully if unavailable */ })
     getMarkers(projectId)
       .then((r) => {
@@ -205,7 +213,12 @@ export default function MarkersPage() {
   }, [projectId])
 
   const currentLib = useMemo(() => rowsToLib(mode === 'text' ? textToRows(bulkText) : rows), [rows, mode, bulkText])
-  const dirty = useMemo(() => !libEqual(currentLib, savedLib), [currentLib, savedLib])
+  const targetsDirty = useMemo(() => {
+    if (scope === 'step6' || scope === 'step11_pol') return false
+    if (targetCellTypes.length !== savedTargetTypes.length) return true
+    return targetCellTypes.some((t, i) => t !== savedTargetTypes[i]) || slotLabel.trim() !== savedSlotLabel.trim()
+  }, [scope, targetCellTypes, savedTargetTypes, slotLabel, savedSlotLabel])
+  const dirty = useMemo(() => !libEqual(currentLib, savedLib) || targetsDirty, [currentLib, savedLib, targetsDirty])
   const totalGenes = useMemo(() => rows.reduce((s, r) => s + r.genes.length, 0), [rows])
   const isDefault = useMemo(() => libEqual(currentLib, defaultLib), [currentLib, defaultLib])
 
@@ -277,18 +290,26 @@ export default function MarkersPage() {
       setSavedLib(step6Data.markers)
       setDefaultLib(step6Data.default)
       setIsCustom(step6Data.isCustom)
+      setTargetCellTypes([])
+      setSavedTargetTypes([])
+      setSlotLabel('')
+      setSavedSlotLabel('')
       setMode('grid')
       return
     }
     const stepKey = next === 'step9' ? '9' : next === 'step10' ? '10' : '11'
     const cfg = subtypeSteps[stepKey]
     if (!cfg) return
-    const lib = next === 'step11_pol' ? (cfg.polarization_markers ?? {}) : cfg.markers
-    const def = next === 'step11_pol' ? (cfg.default_polarization_markers ?? {}) : cfg.default
+    const lib = next === 'step11_pol' ? (cfg.polarization_markers ?? cfg.module_markers ?? {}) : cfg.markers
+    const def = next === 'step11_pol' ? (cfg.default_polarization_markers ?? cfg.default_module_markers ?? {}) : cfg.default
     setScope(next)
     setRows(libToRows(lib))
     setSavedLib(lib)
     setDefaultLib(def)
+    setTargetCellTypes(cfg.target_cell_types ?? [])
+    setSavedTargetTypes(cfg.target_cell_types ?? [])
+    setSlotLabel(cfg.slot_label ?? '')
+    setSavedSlotLabel(cfg.slot_label ?? '')
     setIsCustom(cfg.is_custom)
     setMode('grid')
   }
@@ -328,12 +349,22 @@ export default function MarkersPage() {
         toastBus.emit({ type: 'success', message: zh ? `已保存 ${r.n_types} 种细胞类型的 marker 库` : `Saved marker library (${r.n_types} types)` })
       } else {
         const stepNum = activeScopeMeta.step
-        const payload = scope === 'step11_pol' ? { polarization_markers: lib } : { markers: lib }
+        const payload = scope === 'step11_pol'
+          ? { polarization_markers: lib, module_markers: lib }
+          : {
+              markers: lib,
+              target_cell_types: targetCellTypes.length > 0 ? targetCellTypes : undefined,
+              slot_label: slotLabel.trim() || null,
+            }
         const updated = await saveSubtypeMarkers(projectId, stepNum, payload)
         setSubtypeSteps((prev) => ({ ...prev, [String(stepNum)]: updated }))
-        const nextLib = scope === 'step11_pol' ? (updated.polarization_markers ?? lib) : updated.markers
+        const nextLib = scope === 'step11_pol' ? (updated.polarization_markers ?? updated.module_markers ?? lib) : updated.markers
         setRows(libToRows(nextLib))
         setSavedLib(nextLib)
+        setTargetCellTypes(updated.target_cell_types ?? [])
+        setSavedTargetTypes(updated.target_cell_types ?? [])
+        setSlotLabel(updated.slot_label ?? '')
+        setSavedSlotLabel(updated.slot_label ?? '')
         setIsCustom(updated.is_custom)
         setMode('grid')
         toastBus.emit({
@@ -366,9 +397,13 @@ export default function MarkersPage() {
         const stepNum = activeScopeMeta.step
         const updated = await resetSubtypeMarkers(projectId, stepNum)
         setSubtypeSteps((prev) => ({ ...prev, [String(stepNum)]: updated }))
-        const nextLib = scope === 'step11_pol' ? (updated.polarization_markers ?? {}) : updated.markers
+        const nextLib = scope === 'step11_pol' ? (updated.polarization_markers ?? updated.module_markers ?? {}) : updated.markers
         setRows(libToRows(nextLib))
         setSavedLib(nextLib)
+        setTargetCellTypes(updated.target_cell_types ?? [])
+        setSavedTargetTypes(updated.target_cell_types ?? [])
+        setSlotLabel(updated.slot_label ?? '')
+        setSavedSlotLabel(updated.slot_label ?? '')
         setIsCustom(false)
         setMode('grid')
         toastBus.emit({ type: 'success', message: zh ? `已恢复 Step ${stepNum} 默认亚群库` : `Reverted Step ${stepNum} to default` })
@@ -454,7 +489,11 @@ export default function MarkersPage() {
             <div className={styles.scopeTabs} role="tablist" aria-label={zh ? '切换标记基因库范围' : 'Switch marker library scope'}>
               {SCOPES.map((s) => {
                 const stepKey = s.id === 'step9' ? '9' : s.id === 'step10' ? '10' : '11'
-                const hasCustom = s.id === 'step6' ? Boolean(step6Data?.isCustom) : Boolean(subtypeSteps[stepKey]?.is_custom)
+                const cfg = s.id === 'step6' ? undefined : subtypeSteps[stepKey]
+                const hasCustom = s.id === 'step6' ? Boolean(step6Data?.isCustom) : Boolean(cfg?.is_custom)
+                const tabText = s.id === 'step6' || s.id === 'step11_pol'
+                  ? (zh ? s.zh : s.en)
+                  : (cfg?.slot_label || (zh ? cfg?.label?.zh : cfg?.label?.en) || (zh ? s.zh : s.en))
                 return (
                   <button
                     key={s.id}
@@ -464,19 +503,58 @@ export default function MarkersPage() {
                     className={`${styles.scopeTab} ${scope === s.id ? styles.scopeTabActive : ''}`}
                     onClick={() => selectScope(s.id)}
                   >
-                    {zh ? s.zh : s.en}
+                    {tabText}
                     {hasCustom && <span className={styles.scopeDot} title={zh ? '已自定义' : 'Customized'} />}
                   </button>
                 )
               })}
             </div>
           )}
-          {activeSubtypeCfg && activeSubtypeCfg.target_cell_types.length > 0 && (
-            <div className={styles.targetBar}>
-              <span>{zh ? '输入细胞大类：' : 'Input major cell types:'}</span>
-              {activeSubtypeCfg.target_cell_types.map((ct) => (
-                <span key={ct} className={styles.targetChip}>{ct}</span>
-              ))}
+          {activeSubtypeCfg && scope !== 'step11_pol' && (
+            <div className={styles.targetBar} style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span>{zh ? '输入细胞大类（点击切换）：' : 'Target cell types (click to toggle):'}</span>
+              {Array.from(new Set([...targetCellTypes, ...availableCellTypes])).map((ct) => {
+                const selected = targetCellTypes.includes(ct)
+                return (
+                  <button
+                    key={ct}
+                    type="button"
+                    className={styles.targetChip}
+                    disabled={isRunning}
+                    style={{
+                      cursor: isRunning ? 'not-allowed' : 'pointer',
+                      opacity: selected ? 1 : 0.45,
+                      border: selected ? '1px solid var(--stain-indigo)' : '1px dashed var(--line-2)',
+                    }}
+                    onClick={() => {
+                      setTargetCellTypes((prev) =>
+                        prev.includes(ct)
+                          ? (prev.length > 1 ? prev.filter((x) => x !== ct) : prev)
+                          : [...prev, ct],
+                      )
+                    }}
+                  >
+                    {ct}
+                  </button>
+                )
+              })}
+              <input
+                type="text"
+                value={slotLabel}
+                disabled={isRunning}
+                onChange={(e) => setSlotLabel(e.target.value)}
+                placeholder={zh ? '自定义槽位名称（可选）' : 'Custom slot label (optional)'}
+                style={{
+                  marginLeft: 'auto',
+                  padding: '2px 8px',
+                  fontSize: 12,
+                  borderRadius: 6,
+                  border: '1px solid var(--line-2)',
+                  background: 'var(--bg-1)',
+                  color: 'var(--ink-1)',
+                  minWidth: 160,
+                }}
+              />
             </div>
           )}
         </div>

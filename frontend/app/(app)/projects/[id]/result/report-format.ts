@@ -84,9 +84,14 @@ export function captionForTable(filename: string, lang: 'zh' | 'en') {
   if (base.startsWith('08_gsea_go_')) return lang === 'zh' ? `${clean} GSEA GO-BP 结果表` : `${clean} GSEA GO-BP table`
   if (base.startsWith('08_progeny_')) return lang === 'zh' ? `${clean} PROGENy 信号通路活性表` : `${clean} PROGENy pathway activity table`
   if (base.startsWith('08_tf_activity_')) return lang === 'zh' ? `${clean} CollecTRI 转录因子活性表` : `${clean} CollecTRI TF activity table`
+  if (base === '02_dissociation_summary') return lang === 'zh' ? '各样本解离应激汇总表' : 'Per-sample dissociation stress summary'
   if (base === '05_cluster_quality') return lang === 'zh' ? '聚类轮廓系数与纯度质量表' : 'Cluster silhouette & purity quality table'
   if (base === '06_singler_scores') return lang === 'zh' ? 'SingleR 参考图谱交叉验证表' : 'SingleR reference cross-check table'
+  if (base === '06_milo_da_results') return lang === 'zh' ? 'miloR 邻域差异丰度检验表' : 'miloR neighborhood differential abundance table'
   if (base === '06_all_markers_wilcox') return lang === 'zh' ? '全部聚类 Marker 基因表' : 'All cluster marker genes'
+  if (base.endsWith('_trajectory_genes')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 拟时序动态基因表` : `${base.replaceAll('_', ' ')} trajectory dynamic genes`
+  if (base.endsWith('_pseudotime_summary')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 拟时序汇总表` : `${base.replaceAll('_', ' ')} pseudotime summary`
+  if (base.endsWith('_modules')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 功能模块评分表` : `${base.replaceAll('_', ' ')} functional module scores`
   if (base.includes('proportion')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 比例结果表` : `${base.replaceAll('_', ' ')} proportion table`
   if (base.includes('cellchat')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} 通讯结果表` : `${base.replaceAll('_', ' ')} communication table`
   if (base.includes('markers')) return lang === 'zh' ? `${base.replaceAll('_', ' ')} marker 表` : `${base.replaceAll('_', ' ')} marker table`
@@ -180,6 +185,9 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
   const p6 = byStep.get(6)
   const p7 = byStep.get(7)
   const p8 = byStep.get(8)
+  const subtypeParams = [byStep.get(9), byStep.get(10), byStep.get(11)].filter(Boolean) as Record<string, unknown>[]
+  const anyUcell = subtypeParams.some((p) => p.module_score_method === 'ucell')
+  const anySlingshot = subtypeParams.some((p) => p.trajectory_enable === true)
 
   const parts: string[] = []
   if (lang === 'zh') {
@@ -189,6 +197,8 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     if (p2?.max_mt_pct != null) qcBits.push(`过滤线粒体基因占比高于 ${p2.max_mt_pct}% 的细胞`)
     if (p2?.doublet_removal) qcBits.push('使用 scDblFinder 识别并去除双细胞')
     if (p2?.ambient_rna_removal) qcBits.push('使用 decontX 校正环境游离 RNA 污染')
+    if (p2?.qc_method === 'scater_mad') qcBits.push('使用 scater 多维 MAD 算法按样本自动识别离群细胞')
+    if (p2?.dissociation_score === true) qcBits.push('计算 FOS/JUN/HSP 解离应激转录本占比以监控消化伪影')
     if (summary.gene_harmonization?.harmonized) {
       qcBits.push(`跨样本基因矩阵经 Ensembl ID 统一映射（共 ${summary.gene_harmonization.n_genes_common?.toLocaleString() ?? '—'} 个共同基因）`)
     }
@@ -201,9 +211,14 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     const normBits: string[] = []
     if (p3?.method) normBits.push(`采用 Seurat ${String(p3.method)} 进行表达矩阵标准化`)
     if (p3?.n_variable_features != null) normBits.push(`筛选前 ${p3.n_variable_features} 个高变基因用于主成分分析`)
-    if (p4?.enable_harmony) {
+    if (p4?.integration_method === 'fastmnn') {
+      normBits.push('利用 batchelor::fastMNN 互近邻算法消除样本间批次效应')
+    } else if (p4?.enable_harmony || p4?.integration_method === 'harmony') {
       const theta = p4.theta != null ? `（theta = ${p4.theta}）` : ''
       normBits.push(`利用 Harmony${theta} 消除样本间批次效应`)
+    }
+    if (p4?.compute_lisi === true) {
+      normBits.push('通过整合前后 iLISI / cLISI 指标定量评估批次混合度与生物学结构保持度')
     }
     if (p5?.n_pcs != null) normBits.push(`基于前 ${p5.n_pcs} 个主成分构建近邻图并进行 UMAP 降维`)
     if (p5?.resolution != null) {
@@ -219,6 +234,9 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
       annBits.push(`差异标志基因筛选阈值为 min.pct = ${p6.min_pct}、avg_log2FC ≥ ${p6.min_logfc}`)
     }
     annBits.push('组间细胞比例变化采用 speckle::propeller（arcsin 平方根变换）进行统计检验')
+    if (p6?.milo_enable === true) {
+      annBits.push('同步使用 miloR 在 kNN 邻域图上以供体为生物学重复执行无聚类偏差差异丰度检验（SpatialFDR 校正）')
+    }
     parts.push(`细胞类型注释与比例分析：${annBits.join('；')}。`)
 
     const degBits: string[] = []
@@ -233,6 +251,12 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
       const db = p7?.database ? `（${String(p7.database)} 数据库）` : ''
       degBits.push(`细胞间配体-受体通讯推断采用 CellChat${db}`)
     }
+    if (anyUcell) {
+      degBits.push('亚群功能模块活性采用无数据集依赖的 UCell 秩统计打分')
+    }
+    if (anySlingshot) {
+      degBits.push('亚群演化轨迹与动态基因采用 slingshot 拟时序主曲线推断')
+    }
     parts.push(`差异表达、通路富集与细胞通讯：${degBits.join('；')}。`)
   } else {
     const qcBits: string[] = []
@@ -241,6 +265,8 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     if (p2?.max_mt_pct != null) qcBits.push(`cells with >${p2.max_mt_pct}% mitochondrial transcripts were excluded`)
     if (p2?.doublet_removal) qcBits.push('doublets were removed with scDblFinder')
     if (p2?.ambient_rna_removal) qcBits.push('ambient RNA contamination was corrected using decontX')
+    if (p2?.qc_method === 'scater_mad') qcBits.push('per-sample multivariate MAD outliers were detected with scater')
+    if (p2?.dissociation_score === true) qcBits.push('FOS/JUN/HSP dissociation stress scores were quantified per sample')
     if (summary.gene_harmonization?.harmonized) {
       qcBits.push(`cross-sample feature matrices were harmonized by Ensembl gene ID (${summary.gene_harmonization.n_genes_common?.toLocaleString() ?? '—'} shared genes)`)
     }
@@ -253,9 +279,14 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     const normBits: string[] = []
     if (p3?.method) normBits.push(`Counts were normalized using Seurat ${String(p3.method)}`)
     if (p3?.n_variable_features != null) normBits.push(`top ${p3.n_variable_features} highly variable genes were selected for PCA`)
-    if (p4?.enable_harmony) {
+    if (p4?.integration_method === 'fastmnn') {
+      normBits.push('batch effects across samples were corrected with batchelor::fastMNN')
+    } else if (p4?.enable_harmony || p4?.integration_method === 'harmony') {
       const theta = p4.theta != null ? ` (theta = ${p4.theta})` : ''
       normBits.push(`batch effects across samples were corrected with Harmony${theta}`)
+    }
+    if (p4?.compute_lisi === true) {
+      normBits.push('integration quality was quantified before and after correction using iLISI and cLISI')
     }
     if (p5?.n_pcs != null) normBits.push(`the top ${p5.n_pcs} principal components were used for neighbor graph construction and UMAP embedding`)
     if (p5?.resolution != null) {
@@ -275,6 +306,9 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
       annBits.push(`cluster identities were cross-checked against a celldex reference atlas using SingleR${refName}`)
     }
     annBits.push('cell-type proportion shifts across groups were tested using speckle::propeller with arcsin square-root transformation')
+    if (p6?.milo_enable === true) {
+      annBits.push('cluster-free kNN neighborhood differential abundance was tested across donors with miloR (SpatialFDR-adjusted)')
+    }
     parts.push(`Cell-type annotation and composition testing. ${annBits.join('; ')}.`)
 
     const degBits: string[] = []
@@ -291,6 +325,12 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     if (!summary.cellchat_skipped) {
       const db = p7?.database ? ` (${String(p7.database)} database)` : ''
       degBits.push(`intercellular ligand-receptor signaling was inferred using CellChat${db}`)
+    }
+    if (anyUcell) {
+      degBits.push('subtype functional module scores were computed with rank-based UCell')
+    }
+    if (anySlingshot) {
+      degBits.push('subtype pseudotime trajectories and dynamic genes were inferred using slingshot')
     }
     parts.push(`Differential expression, enrichment, and cell-cell communication. ${degBits.join('; ')}.`)
   }
@@ -350,8 +390,33 @@ export function generateBibtexCitations(summary?: MethodsSummaryInput): string {
   pages   = {1088}
 }`)
   }
+  const p2 = summary?.step_params?.find((s) => s.step === 2)?.params
+  const p4 = summary?.step_params?.find((s) => s.step === 4)?.params
   const p6 = summary?.step_params?.find((s) => s.step === 6)?.params
   const p8 = summary?.step_params?.find((s) => s.step === 8)?.params
+  const subP = [9, 10, 11]
+    .map((n) => summary?.step_params?.find((s) => s.step === n)?.params)
+    .filter(Boolean) as Record<string, unknown>[]
+  if (p2?.qc_method === 'scater_mad') {
+    entries.push(`@article{mccarthy2017scater,
+  title   = {Scater: pre-processing, quality control, normalization and visualization of single-cell RNA-seq data in R},
+  author  = {McCarthy, Davis J. and Campbell, Kieran R. and Lun, Aaron T. L. and Wills, Quin F.},
+  journal = {Bioinformatics},
+  year    = {2017},
+  volume  = {33},
+  pages   = {1179--1186}
+}`)
+  }
+  if (p4?.integration_method === 'fastmnn') {
+    entries.push(`@article{haghverdi2018fastmnn,
+  title   = {Batch effects in single-cell RNA-sequencing data are corrected by matching mutual nearest neighbors},
+  author  = {Haghverdi, Laleh and Lun, Aaron T. L. and Morgan, Michael D. and Marioni, John C.},
+  journal = {Nature Biotechnology},
+  year    = {2018},
+  volume  = {36},
+  pages   = {421--427}
+}`)
+  }
   if (p6?.singler_enable === true) {
     entries.push(`@article{aran2019singler,
   title   = {Reference-based analysis of lung single-cell sequencing reveals a transitional profibrotic macrophage},
@@ -362,6 +427,16 @@ export function generateBibtexCitations(summary?: MethodsSummaryInput): string {
   pages   = {163--172}
 }`)
   }
+  if (p6?.milo_enable === true) {
+    entries.push(`@article{dann2022milor,
+  title   = {Differential abundance testing on single-cell data using k-nearest neighbor graphs},
+  author  = {Dann, Emma and Henderson, Neil C. and Teichmann, Sarah A. and Morgan, Michael D. and Marioni, John C.},
+  journal = {Nature Biotechnology},
+  year    = {2022},
+  volume  = {40},
+  pages   = {245--253}
+}`)
+  }
   if (p8?.decoupler_enable === true) {
     entries.push(`@article{badiaimompel2022decoupler,
   title   = {decoupleR: ensemble of computational methods to infer biological activities from omics data},
@@ -370,6 +445,26 @@ export function generateBibtexCitations(summary?: MethodsSummaryInput): string {
   year    = {2022},
   volume  = {2},
   pages   = {vbac016}
+}`)
+  }
+  if (subP.some((p) => p.module_score_method === 'ucell')) {
+    entries.push(`@article{andreatta2021ucell,
+  title   = {UCell: Robust and scalable single-cell gene signature scoring},
+  author  = {Andreatta, Massimo and Carmona, Santiago J.},
+  journal = {Computational and Structural Biotechnology Journal},
+  year    = {2021},
+  volume  = {19},
+  pages   = {3796--3798}
+}`)
+  }
+  if (subP.some((p) => p.trajectory_enable === true)) {
+    entries.push(`@article{street2018slingshot,
+  title   = {Slingshot: cell lineage and pseudotime inference for single-cell transcriptomics},
+  author  = {Street, Kelly and Risso, Davide and Fletcher, Russell B. and Das, Diya and Ngai, John and Yosef, Nir and Purdom, Elizabeth and Dudoit, Sandrine},
+  journal = {BMC Genomics},
+  year    = {2018},
+  volume  = {19},
+  pages   = {477}
 }`)
   }
   return entries.join('\n\n') + '\n'

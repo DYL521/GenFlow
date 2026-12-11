@@ -1,0 +1,71 @@
+{
+  "id": "lung",
+  "order": 4,
+  "label": { "zh": "肺组织 (Lung)", "en": "Lung" },
+  "description": {
+    "zh": "肺泡与气道上皮、肺泡巨噬细胞、内皮及成纤维细胞图谱",
+    "en": "Alveolar & airway epithelium, alveolar macrophage, vascular, and fibroblast atlas"
+  },
+  "markers": {
+    "AT1":          ["AGER", "PDPN", "CLIC5", "RTKN2", "CAV1"],
+    "AT2":          ["SFTPC", "SFTPB", "SFTPA1", "NAPSA", "ABCA3", "LAMP3"],
+    "Ciliated":     ["FOXJ1", "TPPP3", "PIFO", "CAPS", "RSPH1"],
+    "Club_Goblet":  ["SCGB1A1", "SCGB3A2", "MUC5B", "MUC5AC", "BPIFB1"],
+    "Basal":        ["KRT5", "TP63", "KRT17", "NGFR", "DST"],
+    "EC":           ["PECAM1", "CDH5", "CLDN5", "VWF", "EDNRB", "CA4"],
+    "Fibroblast":   ["COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA", "ACTA2"],
+    "Alveolar_Mac": ["MARCO", "FABP4", "PPARG", "MCEMP1", "CD68", "C1QA"],
+    "Monocyte":     ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+    "T_cell":       ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD8A"],
+    "NK_cell":      ["GNLY", "NKG7", "KLRD1", "PRF1"],
+    "B_cell":       ["MS4A1", "CD79A", "CD79B", "CD19"],
+    "Plasma_cell":  ["JCHAIN", "MZB1", "SDC1", "TNFRSF17"]
+  },
+  "subtype_steps": [9, 11],
+  "deg_cell_types": ["AT2", "Alveolar_Mac", "EC"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "肺泡上皮亚群 (Slot 1)", "en": "Alveolar Epithelial Subtypes (Slot 1)" },
+      "target_cell_types": ["AT1", "AT2"],
+      "markers": {
+        "Homeostatic AT2":  ["SFTPC", "SFTPB", "ABCA3", "NAPSA"],
+        "Transitional KRT8+":["KRT8", "CLDN4", "SFN", "CDKN1A", "KRT17"],
+        "Mature AT1":       ["AGER", "CLIC5", "RTKN2", "HOPX"],
+        "Proliferating AT2":["MKI67", "TOP2A", "STMN1", "SFTPC"]
+      },
+      "module_markers": {
+        "Surfactant": ["SFTPC", "SFTPB", "SFTPA1", "SFTPD", "ABCA3"],
+        "Senescence": ["CDKN1A", "CDKN2A", "TP53", "GDF15", "IL6"]
+      }
+    },
+    "10": {
+      "label": { "zh": "肺血管内皮亚群 (Slot 2)", "en": "Pulmonary EC Subtypes (Slot 2)" },
+      "target_cell_types": ["EC"],
+      "markers": {
+        "gCap":     ["CA4", "IL7R", "GPIHBP1", "BTNL9"],
+        "aCap":     ["EDNRB", "HPGD", "SOSTDC1", "TBX2"],
+        "Artery EC":["GJA5", "DKK2", "FBLN2", "CXCL12"],
+        "Vein EC":  ["ACKR1", "VWF", "PLVAP", "CPE"],
+        "Lymph EC": ["PROX1", "CCL21", "PDPN", "LYVE1"]
+      }
+    },
+    "11": {
+      "label": { "zh": "肺巨噬/单核亚群 (Slot 3)", "en": "Lung Macrophage Subtypes (Slot 3)" },
+      "target_cell_types": ["Alveolar_Mac", "Monocyte"],
+      "markers": {
+        "Tissue-Res AM": ["FABP4", "MARCO", "PPARG", "MCEMP1"],
+        "Profibrotic Mac":["SPP1", "MMP9", "CHIT1", "LGMN", "GPNMB"],
+        "Interstitial Mac":["C1QA", "C1QB", "FOLR2", "STAB1"],
+        "Monocyte":      ["FCN1", "S100A8", "S100A9", "VCAN", "CD14"]
+      },
+      "polarization_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "SPP1"]
+      },
+      "module_markers": {
+        "Profibrotic": ["SPP1", "FN1", "MMP9", "TGFB1", "GPNMB"],
+        "Phagocytosis":["MARCO", "CD163", "MERTK", "C1QA", "C1QB"]
+      }
+    }
+  }
+}

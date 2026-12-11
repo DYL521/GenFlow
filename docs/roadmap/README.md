@@ -35,7 +35,8 @@ flowchart LR
 | 目标版本 | 专项文档 | 核心演进方向 | 当前状态 |
 |---|---|---|---|
 | **v1.1.0** | [04-v1.1-annotation-and-regulatory-depth.md](./04-v1.1-annotation-and-regulatory-depth.md) | Step 05 原生 Leiden + `bluster` 轮廓系数；Step 06 `SingleR + celldex` 双引擎参考图谱交叉验证；Step 08 `decoupleR`（PROGENy 通路活性 + CollecTRI 转录因子活性） | **已实现**（`v1.1.0`） |
-| **v1.2.0 – v2.0.0** | [05-v1.x-to-v2.0-open-source-evolution.md](./05-v1.x-to-v2.0-open-source-evolution.md) | `miloR` 邻域丰度、`slingshot`/`UCell` 轨迹与动态亚群泛化；DAG 并行提速、`.h5ad` 导出、S3/MinIO 与审稿只读分享；WebGL 交互 UMAP、`BPCells` 百万细胞、插件 SDK 与可审计 AI/MCP | **规划中** |
+| **v1.2.0** | [05-v1.x-to-v2.0-open-source-evolution.md](./05-v1.x-to-v2.0-open-source-evolution.md) | Step 02 解离应激 + `scater` 多维 MAD；Step 04 iLISI/cLISI + `fastMNN`；Step 06 `miloR` 邻域差异丰度；声明式 7 组织预设注册表与通用动态亚群槽位；`UCell` 模块打分 + `slingshot` 拟时序轨迹 | **已实现**（`v1.2.0`） |
+| **v1.3.0 – v2.0.0** | [05-v1.x-to-v2.0-open-source-evolution.md](./05-v1.x-to-v2.0-open-source-evolution.md) | DAG 并行提速、`.h5ad` 导出、S3/MinIO 与审稿只读分享；WebGL 交互 UMAP、`BPCells` 百万细胞、插件 SDK 与可审计 AI/MCP | **规划中** |
 
 ---
 

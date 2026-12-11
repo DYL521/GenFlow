@@ -218,6 +218,12 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
     }, error = function(e) message("proportion test skipped: ", conditionMessage(e)))
   }
 
+  # Cluster-free kNN neighborhood differential abundance (miloR, v1.2.0).
+  milo_res <- list(used = FALSE, skip_reason = "helper_not_loaded")
+  if (exists("run_milo_da", mode = "function")) {
+    milo_res <- run_milo_da(seurat, pid, params)
+  }
+
   # Lightweight gene expression index (per gene x cell_type x group) for
   # interactive online gene lookup in /result.
   tryCatch({
@@ -254,5 +260,5 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
     }
   }, error = function(e) message("gene expression index skipped: ", conditionMessage(e)))
 
-  invisible(NULL)
+  invisible(list(milo = milo_res))
 }

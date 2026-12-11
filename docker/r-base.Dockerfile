@@ -13,6 +13,7 @@ ARG CELLCHAT_REF="main"
 ARG PRESTO_REF="master"
 ARG SEURATDISK_REF="master"
 ARG DOUBLETFINDER_REF="master"
+ARG LISI_REF="master"
 
 # System libraries needed by R packages
 RUN if [ -n "$APT_MIRROR" ]; then \
@@ -88,8 +89,15 @@ RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
     'enrichplot','DOSE','ReactomePA', \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
     'celda','scDblFinder','edgeR','limma','speckle', \
-    'bluster','SingleR','celldex','decoupleR','OmnipathR' \
+    'bluster','SingleR','celldex','decoupleR','OmnipathR', \
+    'scater','batchelor','miloR','UCell','slingshot' \
   ), ask=FALSE, update=FALSE)"
+
+# scater       — multivariate MAD outlier QC metrics (step 2).
+# batchelor    — fastMNN mutual-nearest-neighbor batch integration (step 4).
+# miloR        — cluster-free kNN neighborhood differential abundance (step 6).
+# UCell        — rank-based, dataset-independent gene signature scoring (steps 9-11).
+# slingshot    — principal-curve pseudotime trajectory inference (steps 9-11).
 
 # celda        — decontX ambient-RNA decontamination (works on filtered matrices;
 #                SoupX needs raw droplets we don't have).
@@ -114,6 +122,14 @@ RUN R -e "options(timeout=600); \
 # more memory. Step 6 (cell-type annotation) OOMs on real datasets at 2-4 GB
 # pod limits without presto.
 RUN R -e "remotes::install_github('immunogenomics/presto', ref='${PRESTO_REF}', upgrade='never')"
+
+# ── Layer 6c: lisi (optional iLISI/cLISI batch integration metrics) ───────────
+# Soft-install so transient GitHub rate limits never break the build;
+# 04_batch_correct.R has an exact BiocNeighbors-based LISI fallback.
+RUN R -e "tryCatch( \
+    remotes::install_github('immunogenomics/lisi', ref='${LISI_REF}', upgrade='never'), \
+    error=function(e) message('lisi skipped (built-in fallback active): ', e$message) \
+  )"
 
 # ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
 RUN R -e "tryCatch( \

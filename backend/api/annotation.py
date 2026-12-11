@@ -262,29 +262,51 @@ def _validate_subtype_step(step_num: int) -> str:
     return str(step_num)
 
 
+def _available_cell_types_for_project(project_id: str, proj: Project) -> list[str]:
+    """Return annotated cell types from Step 6 output if available, else preset markers."""
+    try:
+        raw = get_storage().read_bytes(f"projects/{project_id}/results/06_cluster_summary.json")
+        clusters = json.loads(raw.decode("utf-8"))
+        seen: list[str] = []
+        for item in clusters:
+            ct = str(item.get("suggested_type") or "").strip()
+            if ct and ct not in seen:
+                seen.append(ct)
+        if seen:
+            return seen
+    except Exception:
+        pass
+    return list(proj.get_celltype_markers().keys())
+
+
 def _subtype_step_payload(proj: Project, step_num: int) -> dict:
     key = str(step_num)
-    base = DEFAULT_SUBTYPE_CONFIGS[key]
+    preset_slots = (proj.get_preset().get("subtype_configs") or {})
+    base = preset_slots.get(key) or DEFAULT_SUBTYPE_CONFIGS[key]
     cfg = proj.get_subtype_config(step_num)
+    default_modules = base.get("module_markers") or base.get("polarization_markers") or {}
     out = {
         "step": step_num,
-        "label": base["label"],
+        "label": cfg["label"],
+        "slot_label": cfg.get("slot_label"),
         "markers": cfg["markers"],
         "default": base["markers"],
         "target_cell_types": cfg["target_cell_types"],
         "default_target_cell_types": base["target_cell_types"],
+        "module_markers": cfg.get("module_markers") or {},
+        "default_module_markers": default_modules,
         "is_custom": cfg["is_custom"],
     }
     if step_num == 11:
-        out["polarization_markers"] = cfg.get("polarization_markers") or base["polarization_markers"]
-        out["default_polarization_markers"] = base["polarization_markers"]
+        out["polarization_markers"] = cfg.get("polarization_markers") or default_modules
+        out["default_polarization_markers"] = base.get("polarization_markers") or default_modules
     return out
 
 
 @router.get(
     "/{project_id}/annotation/subtype-markers",
     summary="获取亚群标记基因库 (Steps 9-11)",
-    response_description="Step 9/10/11 的生效亚群标记库、极化模块与内置默认",
+    response_description="Step 9/10/11 的生效亚群标记库、通用功能模块与可选目标细胞类型",
 )
 async def get_subtype_markers(
     project_id: str = PathParam(description="项目 ID"),
@@ -293,6 +315,8 @@ async def get_subtype_markers(
     proj = await get_owned_project(project_id, user)
     return {
         "project_id": project_id,
+        "tissue_preset": proj.tissue_preset,
+        "available_cell_types": _available_cell_types_for_project(project_id, proj),
         "steps": {str(s): _subtype_step_payload(proj, s) for s in (9, 10, 11)},
     }
 
@@ -328,14 +352,33 @@ async def update_subtype_markers(
             raise HTTPException(400, "target_cell_types 至少需要一个目标细胞类型")
         proj.step_params[key]["target_cell_types"] = list(dict.fromkeys(cleaned_targets))
         updated = True
+    if "slot_label" in body:
+        val = body["slot_label"]
+        if val is None or (isinstance(val, str) and not val.strip()):
+            proj.step_params[key].pop("slot_label", None)
+        elif isinstance(val, str):
+            proj.step_params[key]["slot_label"] = val.strip()[:80]
+        else:
+            raise HTTPException(400, "slot_label 必须是字符串")
+        updated = True
+    if "module_markers" in body and body["module_markers"] is not None:
+        if not isinstance(body["module_markers"], dict):
+            raise HTTPException(400, "module_markers 必须是模块名称到基因列表的映射")
+        cleaned_mod = _clean_markers(body["module_markers"]) if body["module_markers"] else {}
+        proj.step_params[key]["module_markers"] = cleaned_mod
+        if step_num == 11:
+            proj.step_params[key]["polarization_markers"] = cleaned_mod
+        updated = True
     if step_num == 11 and "polarization_markers" in body and body["polarization_markers"] is not None:
         if not isinstance(body["polarization_markers"], dict):
             raise HTTPException(400, "polarization_markers 必须是模块名称到基因列表的映射")
-        proj.step_params[key]["polarization_markers"] = _clean_markers(body["polarization_markers"])
+        cleaned_pol = _clean_markers(body["polarization_markers"])
+        proj.step_params[key]["polarization_markers"] = cleaned_pol
+        proj.step_params[key]["module_markers"] = cleaned_pol
         updated = True
 
     if not updated:
-        raise HTTPException(400, "请至少提供 markers、target_cell_types 或 polarization_markers 中的一项")
+        raise HTTPException(400, "请至少提供 markers、target_cell_types、slot_label、module_markers 或 polarization_markers 中的一项")
 
     _mark_step_stale(proj, step_num)
     proj.updated_at = datetime.now(timezone.utc)
@@ -358,7 +401,7 @@ async def reset_subtype_markers(
     if await active_run(project_id):
         raise HTTPException(400, "分析正在运行中，请等待完成后再修改亚群 marker 库")
     if key in proj.step_params:
-        for field in ("subtype_markers", "target_cell_types", "polarization_markers"):
+        for field in ("subtype_markers", "target_cell_types", "slot_label", "module_markers", "polarization_markers"):
             proj.step_params[key].pop(field, None)
         _mark_step_stale(proj, step_num)
         proj.updated_at = datetime.now(timezone.utc)

@@ -1,0 +1,68 @@
+{
+  "id": "pbmc",
+  "order": 2,
+  "label": { "zh": "外周血 (PBMC)", "en": "Blood (PBMC)" },
+  "description": {
+    "zh": "外周血单个核细胞免疫图谱，覆盖 T/NK/B/浆细胞、CD14+/CD16+ 单核与树突状细胞",
+    "en": "Peripheral blood mononuclear cell atlas covering T, NK, B, Plasma, Monocyte, and DC lineages"
+  },
+  "markers": {
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD2"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "KLRF1", "PRF1", "NCAM1"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "TNFRSF17", "XBP1"],
+    "CD14_Monocyte": ["CD14", "LYZ", "S100A8", "S100A9", "VCAN", "FCN1"],
+    "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
+    "DC":            ["FCER1A", "CD1C", "CLEC10A"],
+    "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1"]
+  },
+  "subtype_steps": [],
+  "deg_cell_types": ["T_cell", "CD14_Monocyte", "B_cell"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "T 细胞亚群 (Slot 1)", "en": "T-cell Subtypes (Slot 1)" },
+      "target_cell_types": ["T_cell"],
+      "markers": {
+        "CD4 Naive":    ["CCR7", "LEF1", "TCF7", "SELL", "IL7R"],
+        "CD4 Memory":   ["IL7R", "S100A4", "AQP3", "CD4"],
+        "Treg":         ["FOXP3", "IL2RA", "CTLA4", "TIGIT", "IKZF2"],
+        "CD8 Naive":    ["CD8A", "CD8B", "CCR7", "LEF1", "TCF7"],
+        "CD8 Effector": ["CD8A", "GZMB", "PRF1", "NKG7", "FGFBP2"],
+        "MAIT":         ["SLC4A10", "KLRB1", "ZBTB16", "TRAV1-2"]
+      },
+      "module_markers": {
+        "Cytotoxicity": ["GZMA", "GZMB", "PRF1", "GNLY", "NKG7", "IFNG"],
+        "Naive_Memory": ["CCR7", "TCF7", "LEF1", "SELL", "IL7R"]
+      }
+    },
+    "10": {
+      "label": { "zh": "髓系单核/DC 亚群 (Slot 2)", "en": "Myeloid / Monocyte Subtypes (Slot 2)" },
+      "target_cell_types": ["CD14_Monocyte", "CD16_Monocyte", "DC"],
+      "markers": {
+        "Classical Mono":    ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+        "Non-classical Mono":["FCGR3A", "MS4A7", "CDKN1C", "LST1"],
+        "ISG Mono":          ["ISG15", "IFIT1", "IFIT3", "MX1", "OAS1"],
+        "cDC2":              ["CD1C", "FCER1A", "CLEC10A", "HLA-DQA1"]
+      },
+      "module_markers": {
+        "IFN_Response": ["ISG15", "IFIT1", "IFIT3", "MX1", "STAT1"],
+        "Inflammation": ["IL1B", "TNF", "S100A8", "S100A9", "CXCL8"]
+      }
+    },
+    "11": {
+      "label": { "zh": "B / 浆细胞亚群 (Slot 3)", "en": "B / Plasma Subtypes (Slot 3)" },
+      "target_cell_types": ["B_cell", "Plasma_cell"],
+      "markers": {
+        "Naive B":  ["TCL1A", "IGHD", "IGHM", "FCER2", "IL4R"],
+        "Memory B": ["CD27", "AIM2", "TNFRSF13B", "SSPN"],
+        "Atypical B":["ITGAX", "TBX21", "FCRL5", "ZEB2"],
+        "Plasma":   ["MZB1", "JCHAIN", "SDC1", "XBP1", "PRDM1"]
+      },
+      "module_markers": {
+        "Activation": ["CD69", "CD83", "CD86", "MYC", "NFKBIA"],
+        "Secretory":  ["MZB1", "XBP1", "JCHAIN", "PRDM1", "SSR4"]
+      }
+    }
+  }
+}

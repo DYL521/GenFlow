@@ -23,8 +23,28 @@ fig("09_ec_proportion")
 ```
 :::
 
-### EC 亚群标志基因
+### EC 亚群标志基因、功能模块与拟时序轨迹
+
+亚群功能模块活性采用秩统计 `UCell` [@andreatta2021ucell] 评估，亚群演化轨迹采用 `slingshot` [@street2018slingshot] 推断。
 
 ```{r}
-tbl("09_ec_subtype_markers", caption = "EC 各亚群 Top Marker 基因")
+tbl("09_ec_subtype_markers", caption = "亚群 Top Marker 基因")
+```
+
+::: {layout-ncol=2}
+```{r}
+fig("09_ec_trajectory_umap", caption = "slingshot 拟时序轨迹 UMAP")
+```
+
+```{r}
+fig("09_ec_trajectory_density", caption = "各实验组沿拟时序密度分布")
+```
+:::
+
+```{r}
+fig("09_ec_trajectory_heatmap", caption = "沿拟时序变化的 Top 动态基因热图")
+```
+
+```{r}
+tbl("09_ec_trajectory_genes", caption = "拟时序动态基因表")
 ```

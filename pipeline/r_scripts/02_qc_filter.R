@@ -11,6 +11,8 @@ STEP_START <- Sys.time()
 has_scdbl   <- requireNamespace("scDblFinder", quietly = TRUE) &&
                requireNamespace("SingleCellExperiment", quietly = TRUE)
 has_decontx <- requireNamespace("celda", quietly = TRUE)
+has_scater  <- requireNamespace("scater", quietly = TRUE) &&
+               requireNamespace("SingleCellExperiment", quietly = TRUE)
 
 tryCatch({
   args <- parse_args(); pid <- args$project_id; params <- load_params(args$params)
@@ -95,6 +97,25 @@ tryCatch({
   seurat[["percent.mt"]]   <- PercentageFeatureSet(seurat, pattern = mt_pattern)
   seurat[["percent.hb"]]   <- PercentageFeatureSet(seurat, pattern = hb_pattern)
 
+  # ── Dissociation stress gene score (v1.2.0) ─────────────────────────────────
+  # Enzymatic tissue dissociation induces immediate-early (FOS/JUN/ATF3/EGR1)
+  # and heat-shock (HSPA1A/HSP90AA1) stress transcripts. Quantifying this per
+  # cell flags over-digested samples without silently dropping cells.
+  dissoc_enable <- isTRUE(params$dissociation_score %||% TRUE)
+  dissoc_genes_human <- c(
+    "FOS", "FOSB", "JUN", "JUNB", "JUND", "ATF3", "EGR1",
+    "HSPA1A", "HSPA1B", "HSP90AA1", "HSP90AB1", "DUSP1",
+    "IER2", "ZFP36", "BTG2", "NR4A1"
+  )
+  to_title <- function(x) paste0(toupper(substring(x, 1L, 1L)), tolower(substring(x, 2L)))
+  dissoc_candidates <- if (org == "mouse") to_title(dissoc_genes_human) else dissoc_genes_human
+  dissoc_genes <- intersect(dissoc_candidates, rownames(seurat))
+  dissoc_computed <- FALSE
+  if (dissoc_enable && length(dissoc_genes) >= 3L) {
+    seurat[["percent.stress"]] <- PercentageFeatureSet(seurat, features = dissoc_genes)
+    dissoc_computed <- TRUE
+  }
+
   # Pre-filter violin plots
   p_pre <- VlnPlot(seurat, features = c("nFeature_RNA","nCount_RNA","percent.mt"),
                    group.by = "sample", ncol = 3, pt.size = 0) &
@@ -128,7 +149,48 @@ tryCatch({
     flag
   }
 
-  if (qc_method == "adaptive") {
+  scater_used <- FALSE
+  if (qc_method == "scater_mad") {
+    if (has_scater) {
+      log_step(
+        STEP, STEP_NAME, 60,
+        sprintf("Multivariate MAD QC via scater::isOutlier (nmads=%.1f); hb_pct=%.1f%%...", nmads, hb_thr)
+      )
+      bad <- tryCatch({
+        batch_vec <- as.character(seurat$sample)
+        low_feat_out <- as.logical(scater::isOutlier(
+          seurat$nFeature_RNA, nmads = nmads, type = "lower", log = TRUE, batch = batch_vec
+        ))
+        low_cnt_out  <- as.logical(scater::isOutlier(
+          seurat$nCount_RNA, nmads = nmads, type = "lower", log = TRUE, batch = batch_vec
+        ))
+        high_mt_out  <- as.logical(scater::isOutlier(
+          seurat$percent.mt, nmads = nmads, type = "higher", log = FALSE, batch = batch_vec
+        ))
+        scater_used <<- TRUE
+        low_feat_out | low_cnt_out | high_mt_out | (seurat$nCount_RNA <= 0) | (seurat$percent.hb > hb_thr)
+      }, error = function(e) {
+        message("scater::isOutlier failed (", conditionMessage(e), ") — falling back to built-in per-sample MAD.")
+        per_sample_out("nFeature_RNA", "lower",  TRUE) |
+          per_sample_out("nCount_RNA",   "lower",  TRUE) |
+          per_sample_out("percent.mt",   "higher", FALSE) |
+          (seurat$nCount_RNA <= 0) |
+          (seurat$percent.hb  > hb_thr)
+      })
+      seurat <- seurat[, !bad]
+    } else {
+      log_step(
+        STEP, STEP_NAME, 60,
+        sprintf("scater not installed — falling back to per-sample MAD (nmads=%.1f)...", nmads)
+      )
+      bad <- per_sample_out("nFeature_RNA", "lower",  TRUE) |
+             per_sample_out("nCount_RNA",   "lower",  TRUE) |
+             per_sample_out("percent.mt",   "higher", FALSE) |
+             (seurat$nCount_RNA <= 0) |
+             (seurat$percent.hb  > hb_thr)
+      seurat <- seurat[, !bad]
+    }
+  } else if (qc_method == "adaptive") {
     log_step(STEP, STEP_NAME, 60, sprintf("Adaptive QC (per-sample MAD, nmads=%.1f); hb_pct=%.1f%%...", nmads, hb_thr))
     bad <- per_sample_out("nFeature_RNA", "lower",  TRUE) |
            per_sample_out("nCount_RNA",   "lower",  TRUE) |
@@ -187,7 +249,39 @@ tryCatch({
     stringsAsFactors = FALSE
   )
   qc_summary$pct_retained <- round(100 * qc_summary$n_postfilter / qc_summary$n_prefilter, 1)
+  if (dissoc_computed && "percent.stress" %in% colnames(qc_post_md)) {
+    qc_summary$median_pct_stress_post <- vapply(
+      samples_all, function(s) med(qc_post_md, "percent.stress", s), numeric(1)
+    )
+  }
   save_csv(qc_summary, pid, "02_qc_summary.csv")
+
+  dissoc_summary <- NULL
+  if (dissoc_computed && "percent.stress" %in% colnames(seurat@meta.data) && ncol(seurat) > 0) {
+    tryCatch({
+      p_stress <- VlnPlot(seurat, features = "percent.stress", group.by = "sample", pt.size = 0) +
+        geom_hline(yintercept = 5, linetype = "dashed", color = "#DC2626", linewidth = 0.5) +
+        theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "none") +
+        ggtitle("Dissociation Stress Transcripts (FOS/JUN/HSP %)")
+      save_plot(p_stress, pid, "02_dissociation_stress", width = 12, height = 5)
+
+      dissoc_summary <- data.frame(
+        sample             = samples_all,
+        n_cells            = vapply(samples_all, function(s) cnt(qc_post_md, s), integer(1)),
+        median_pct_stress  = vapply(samples_all, function(s) med(qc_post_md, "percent.stress", s), numeric(1)),
+        mean_pct_stress    = vapply(samples_all, function(s) {
+          round(mean(qc_post_md$percent.stress[qc_post_md$sample == s], na.rm = TRUE), 2)
+        }, numeric(1)),
+        high_stress_pct    = vapply(samples_all, function(s) {
+          v <- qc_post_md$percent.stress[qc_post_md$sample == s]
+          if (length(v) == 0) return(0)
+          round(100 * mean(v > 5, na.rm = TRUE), 1)
+        }, numeric(1)),
+        stringsAsFactors = FALSE
+      )
+      save_csv(dissoc_summary, pid, "02_dissociation_summary.csv")
+    }, error = function(e) message("Dissociation stress summary skipped: ", conditionMessage(e)))
+  }
 
   # Automated per-sample QC outlier guardrails (P0).
   qc_warnings <- list()
@@ -242,6 +336,20 @@ tryCatch({
       )
     }
   }
+  if (!is.null(dissoc_summary)) {
+    high_stress <- dissoc_summary$sample[!is.na(dissoc_summary$high_stress_pct) & dissoc_summary$high_stress_pct > 20]
+    if (length(high_stress) > 0) {
+      qc_warnings[["dissociation_stress"]] <- list(
+        severity = "medium",
+        title    = "检测到较高解离应激信号样本",
+        samples  = as.list(high_stress),
+        message  = sprintf(
+          "样本 %s 中超过 20%% 细胞的解离应激基因（FOS/JUN/HSP 等）占比 >5%%，提示酶解消化时间偏长，解读差异表达时请留意应激基因伪信号。",
+          paste(high_stress, collapse = "、")
+        )
+      )
+    }
+  }
   if (length(qc_warnings) > 0) {
     qw_tmp <- file.path(tempdir(), "02_qc_warnings.json")
     writeLines(jsonlite::toJSON(qc_warnings, auto_unbox = TRUE, pretty = TRUE), qw_tmp)
@@ -253,14 +361,15 @@ tryCatch({
 
   write_audit(pid, STEP, STEP_NAME,
     params_used = list(
-      qc_method      = qc_method,
-      qc_nmads       = nmads,
-      min_genes      = params$min_genes,
-      max_genes      = params$max_genes,
-      mt_pct         = mt_thr,
-      hb_pct         = hb_thr,
-      doublet_enable = doublet_enable,
-      decontx_enable = decontx_enable
+      qc_method          = qc_method,
+      qc_nmads           = nmads,
+      min_genes          = params$min_genes,
+      max_genes          = params$max_genes,
+      mt_pct             = mt_thr,
+      hb_pct             = hb_thr,
+      doublet_enable     = doublet_enable,
+      decontx_enable     = decontx_enable,
+      dissociation_score = dissoc_enable
     ),
     stats = list(
       cells_before         = n_initial,
@@ -268,9 +377,13 @@ tryCatch({
       cells_after          = n_after,
       retention_pct        = round(n_after / n_initial * 100, 1),
       doublets             = doublet_stats,
-      decontx              = contam_stats
+      decontx              = contam_stats,
+      scater_used          = scater_used,
+      dissociation_genes_n = length(dissoc_genes),
+      dissociation_scored  = dissoc_computed
     ),
-    started_at = STEP_START
+    started_at = STEP_START,
+    extra_pkgs = c(if (scater_used) "scater")
   )
   log_done(STEP, STEP_NAME, sprintf("Filtered: %d → %d cells (removed %d, %.1f%% retained).",
            n_initial, n_after, n_initial - n_after, n_after / n_initial * 100))

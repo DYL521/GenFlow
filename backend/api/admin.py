@@ -20,8 +20,8 @@ async def get_system_config():
         "registration_enabled": settings.allow_registration,
         "sms_login_enabled": settings.sms_enabled(),
         "tissue_presets": [
-            {"id": k, "label": v["label"], "subtype_steps": v["subtype_steps"],
-             "deg_cell_types": v["deg_cell_types"]}
+            {"id": k, "label": v["label"], "description": v.get("description") or {},
+             "subtype_steps": v["subtype_steps"], "deg_cell_types": v["deg_cell_types"]}
             for k, v in TISSUE_PRESETS.items()
         ],
     }

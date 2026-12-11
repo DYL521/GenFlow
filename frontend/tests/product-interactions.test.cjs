@@ -493,3 +493,51 @@ test('v1.1 Materials & Methods and BibTeX include SingleR and decoupleR only whe
   assert.ok(!bibOff.includes('aran2019singler'))
   assert.ok(!bibOff.includes('badiaimompel2022decoupler'))
 })
+
+test('v1.2 Materials & Methods, BibTeX and table captions reflect miloR, scater, fastMNN, UCell, and slingshot', () => {
+  const load = loader()
+  const { generateMaterialsMethods, generateBibtexCitations, captionForTable } = load('app/(app)/projects/[id]/result/report-format.ts')
+  const withV12 = {
+    samples: 6,
+    total_cells: 12000,
+    cell_types: 9,
+    cellchat_skipped: true,
+    step_params: [
+      { step: 2, params: { qc_method: 'scater_mad', dissociation_score: true } },
+      { step: 4, params: { integration_method: 'fastmnn', compute_lisi: true } },
+      { step: 6, params: { milo_enable: true } },
+      { step: 9, params: { module_score_method: 'ucell', trajectory_enable: true } },
+    ],
+  }
+  const en = generateMaterialsMethods(withV12, 'en')
+  assert.ok(en.includes('scater'))
+  assert.ok(en.includes('dissociation stress'))
+  assert.ok(en.includes('fastMNN'))
+  assert.ok(en.includes('iLISI and cLISI'))
+  assert.ok(en.includes('miloR'))
+  assert.ok(en.includes('UCell'))
+  assert.ok(en.includes('slingshot'))
+
+  const zh = generateMaterialsMethods(withV12, 'zh')
+  assert.ok(zh.includes('scater'))
+  assert.ok(zh.includes('fastMNN'))
+  assert.ok(zh.includes('miloR'))
+  assert.ok(zh.includes('UCell'))
+  assert.ok(zh.includes('slingshot'))
+
+  const bib = generateBibtexCitations(withV12)
+  assert.ok(bib.includes('@article{mccarthy2017scater'))
+  assert.ok(bib.includes('@article{haghverdi2018fastmnn'))
+  assert.ok(bib.includes('@article{dann2022milor'))
+  assert.ok(bib.includes('@article{andreatta2021ucell'))
+  assert.ok(bib.includes('@article{street2018slingshot'))
+
+  const bibOff = generateBibtexCitations({ cell_types: 9, cellchat_skipped: true, step_params: [] })
+  assert.ok(!bibOff.includes('dann2022milor'))
+  assert.ok(!bibOff.includes('andreatta2021ucell'))
+  assert.ok(!bibOff.includes('street2018slingshot'))
+
+  assert.ok(captionForTable('06_milo_da_results.csv', 'zh').includes('miloR'))
+  assert.ok(captionForTable('02_dissociation_summary.csv', 'en').toLowerCase().includes('dissociation'))
+  assert.ok(captionForTable('09_ec_trajectory_genes.csv', 'en').toLowerCase().includes('trajectory'))
+})

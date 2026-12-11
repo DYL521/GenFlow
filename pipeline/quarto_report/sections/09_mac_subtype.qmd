@@ -23,8 +23,34 @@ fig("11_mac_proportion")
 ```
 :::
 
-### 巨噬细胞亚群标志基因
+### 巨噬细胞亚群标志基因、功能模块与拟时序轨迹
+
+极化与功能模块评分采用无数据集依赖的 `UCell` [@andreatta2021ucell] 秩统计方法，拟时序轨迹采用 `slingshot` [@street2018slingshot] 推断。
 
 ```{r}
-tbl("11_mac_subtype_markers", caption = "巨噬细胞各亚群 Top Marker 基因")
+tbl("11_mac_subtype_markers", caption = "亚群 Top Marker 基因")
+```
+
+::: {layout-ncol=2}
+```{r}
+fig("11_mac_polarization", caption = "功能/极化模块评分分布")
+```
+
+```{r}
+fig("11_mac_trajectory_umap", caption = "slingshot 拟时序轨迹 UMAP")
+```
+:::
+
+::: {layout-ncol=2}
+```{r}
+fig("11_mac_trajectory_density", caption = "各实验组沿拟时序密度分布")
+```
+
+```{r}
+fig("11_mac_trajectory_heatmap", caption = "沿拟时序变化的 Top 动态基因热图")
+```
+:::
+
+```{r}
+tbl("11_mac_trajectory_genes", caption = "拟时序动态基因表")
 ```
