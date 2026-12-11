@@ -4,6 +4,17 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-12
+
+### Added
+- **Prefect DAG Parallel Thread Budgeting**: Dynamically divides `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` / `MKL_NUM_THREADS` across concurrent post-annotation branch steps (Steps 7–11) based on `PIPELINE_BRANCH_CONCURRENCY`, preventing BLAS/OpenMP oversubscription while cutting end-to-end runtime.
+- **Standardized `.h5ad` (AnnData) Export**: Added Bioconductor `zellkonverter` (with `anndataR` fallback) via `pipeline/r_scripts/utils/h5ad_export.R` in Step 06 & `06b_apply_overrides.R` (`export_h5ad = True`), exporting raw counts, logcounts, UMAP/Harmony/PCA embeddings, and reviewed `cell_type`/donor metadata; exposed streaming download at `GET /api/projects/{id}/export/h5ad` and `/result` UI button.
+- **S3 / MinIO / R2 Object Storage Backend**: Implemented `S3Storage` via `boto3` for both the FastAPI API (`backend/services/storage.py`) and Prefect Worker (`backend/flows/storage.py`), sharing the unified `StorageBackend` contract with `LocalStorage` and Aliyun `OssStorage`.
+- **Shareable Read-Only Review Links (`/share/{token}`)**: Added `ShareLink` (SHA-256 hashed tokens, expiration, revocation, access counters), owner management endpoints (`/api/projects/{id}/shares`), public read-only reviewer endpoints (`/api/share/{token}/*`), `/result` share modal, and login-free `/share/[token]` review report page.
+- **Zero-Friction Open-Source Adoption**:
+  - Added `AUTH_MODE=local_single_user` for single-workstation login-free access (`POST /api/auth/local-session` + `AuthGuard` auto-session).
+  - Upgraded `.github/workflows/publish-ghcr.yml` with QEMU + multi-arch (`linux/amd64,linux/arm64`) builds for `backend` and `frontend` GHCR images.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

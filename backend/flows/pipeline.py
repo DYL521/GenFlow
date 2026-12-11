@@ -154,7 +154,7 @@ async def _get_merged_params(project_id: str, step_num: int) -> dict:
     # so post-override re-renders match Step 6.
     if step_num == 0:
         step6_p = proj.get_step_params(6)
-        for k in ("top_markers_per_cluster", "milo_enable", "milo_k", "milo_prop", "milo_fdr"):
+        for k in ("top_markers_per_cluster", "milo_enable", "milo_k", "milo_prop", "milo_fdr", "export_h5ad"):
             if k in step6_p:
                 defaults[k] = step6_p[k]
         defaults["custom_markers"] = proj.get_celltype_markers()
@@ -174,6 +174,19 @@ def _step_log_dir(project_id: str, step_num: int) -> Path:
     return get_storage().project_dir(project_id) / "logs" / f"step{step_num:02d}"
 
 
+def _compute_r_threads(active_concurrency: int = 1, total_threads: Optional[int] = None) -> int:
+    """Divide available R BLAS/OpenMP threads across concurrent branch steps to prevent oversubscription."""
+    if total_threads is None:
+        raw = os.environ.get("GENFLOW_R_THREADS", "").strip()
+        if raw.isdigit() and int(raw) > 0:
+            total = int(raw)
+        else:
+            total = min(4, max(1, os.cpu_count() or 2))
+    else:
+        total = max(1, int(total_threads))
+    return max(1, total // max(1, int(active_concurrency)))
+
+
 def _run_r_streaming(
     script_name: str,
     project_id: str,
@@ -181,6 +194,7 @@ def _run_r_streaming(
     params: dict,
     run_count: int,
     redis,
+    thread_budget: Optional[int] = None,
 ) -> tuple[bool, str, str]:
     script_path = R_SCRIPTS_DIR / script_name
     if not script_path.exists():
@@ -206,10 +220,14 @@ def _run_r_streaming(
 
     cmd = ["stdbuf", "-oL", "-eL", "Rscript", str(script_path),
            "--project_id", project_id, "--params", json.dumps(params)]
-    default_threads = os.environ.get("GENFLOW_R_THREADS") or str(min(4, max(1, os.cpu_count() or 2)))
+    threads_str = str(max(1, thread_budget)) if thread_budget is not None else str(_compute_r_threads(1))
     env = {**os.environ, "R_SCRIPTS_DIR": str(R_SCRIPTS_DIR)}
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
-        env.setdefault(var, default_threads)
+        if thread_budget is not None:
+            env[var] = threads_str
+        else:
+            env.setdefault(var, threads_str)
+    log_fh.write(f"=== BLAS/OMP threads: {threads_str} ===\n")
 
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -339,7 +357,7 @@ def _scan_outputs(project_id: str, step_num: int) -> list[FileRef]:
                 continue
             if f.name.startswith(nn_prefix) or f.name.startswith(step_prefix):
                 ext = f.suffix.lower().lstrip(".")
-                ftype = {"rds": "rds", "png": "png", "pdf": "pdf",
+                ftype = {"rds": "rds", "h5ad": "h5ad", "png": "png", "pdf": "pdf",
                          "csv": "csv", "tsv": "csv", "html": "html",
                          "json": "json"}.get(ext, "other")
                 refs.append(FileRef(key=str(f.relative_to(sr)),
@@ -357,6 +375,7 @@ async def execute_r_step(
     step_num: int,
     step_name: str,
     script: str,
+    thread_budget: Optional[int] = None,
 ) -> bool:
     """Run one R step, update PipelineRun + step_cache. Returns True on success."""
     from redis import Redis as SyncRedis
@@ -383,7 +402,9 @@ async def execute_r_step(
     # _run_r_streaming is synchronous (subprocess + threads); run in executor
     ok, output, log_key = await loop.run_in_executor(
         None,
-        lambda: _run_r_streaming(script, project_id, step_num, params, run_count, redis),
+        lambda: _run_r_streaming(
+            script, project_id, step_num, params, run_count, redis, thread_budget=thread_budget
+        ),
     )
 
     finished = datetime.now(timezone.utc)
@@ -433,6 +454,7 @@ async def _run_step_with_skip(
     script: str,
     logger,
     sem: Optional[asyncio.Semaphore] = None,
+    thread_budget: Optional[int] = None,
 ) -> bool:
     """Run one step, honoring the done/not-stale skip. Returns True on success
     OR skip (both are non-failures for the flow)."""
@@ -446,8 +468,12 @@ async def _run_step_with_skip(
 
     if sem is not None:
         async with sem:
-            return await execute_r_step(project_id, run_id, step_num, step_name, script)
-    return await execute_r_step(project_id, run_id, step_num, step_name, script)
+            return await execute_r_step(
+                project_id, run_id, step_num, step_name, script, thread_budget=thread_budget
+            )
+    return await execute_r_step(
+        project_id, run_id, step_num, step_name, script, thread_budget=thread_budget
+    )
 
 
 # ── State hooks (crash / cancel → sync MongoDB) ───────────────────────────────
@@ -549,13 +575,18 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
             # run them concurrently (memory-bounded by a semaphore), then step 12
             # (report) once they all succeed. This replaces iterating 7→12 here.
             if step_num == 7:
-                concurrency = int(os.environ.get("PIPELINE_BRANCH_CONCURRENCY", "2"))
-                sem = asyncio.Semaphore(max(1, concurrency))
+                concurrency = max(1, int(os.environ.get("PIPELINE_BRANCH_CONCURRENCY", "2")))
+                branch_threads = _compute_r_threads(concurrency)
+                sem = asyncio.Semaphore(concurrency)
                 branch_defs = [s for s in STEP_DEFINITIONS if s[0] in BRANCH_STEPS]
-                logger.info("Running branch steps %s with concurrency=%d",
-                            [s[0] for s in branch_defs], concurrency)
+                logger.info(
+                    "Running branch steps %s with concurrency=%d (threads/step=%d)",
+                    [s[0] for s in branch_defs], concurrency, branch_threads,
+                )
                 results = await asyncio.gather(*[
-                    _run_step_with_skip(project_id, run_id, n, nm, sc, logger, sem)
+                    _run_step_with_skip(
+                        project_id, run_id, n, nm, sc, logger, sem, thread_budget=branch_threads
+                    )
                     for n, nm, sc in branch_defs
                 ], return_exceptions=True)
 

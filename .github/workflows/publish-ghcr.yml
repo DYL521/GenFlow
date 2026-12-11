@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: docker/setup-qemu-action@v3
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -70,3 +72,29 @@ jobs:
           tags: |
             ${{ steps.n.outputs.prefix }}-worker:${{ steps.n.outputs.tag }}
             ${{ steps.n.outputs.prefix }}-worker:latest
+
+      - name: Build & push backend (multi-arch)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/backend.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.n.outputs.prefix }}-backend:${{ steps.n.outputs.tag }}
+            ${{ steps.n.outputs.prefix }}-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend (multi-arch)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/frontend.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.n.outputs.prefix }}-frontend:${{ steps.n.outputs.tag }}
+            ${{ steps.n.outputs.prefix }}-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

@@ -117,6 +117,6 @@ def test_owner_can_read_private_results_without_shared_caching(access_client, pa
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             assert b"private-figure" in archive.read("figures/figure.png")
     elif path == "assets":
-        assert response.json() == {"figures": ["figure.png"], "tables": ["table.csv"]}
+        assert response.json() == {"figures": ["figure.png"], "tables": ["table.csv"], "has_h5ad": False}
     else:
         assert b"private" in response.content.lower()

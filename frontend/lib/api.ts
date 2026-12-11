@@ -191,9 +191,36 @@ export const getProjectTable = (id: string, filename: string, limit = 80, offset
   api.get<ProjectTable>(`/api/projects/${id}/tables/${encodeURIComponent(filename)}`, {
     params: { limit, offset, q },
   }).then(r => r.data)
-export type ProjectAssets = { figures: string[]; tables: string[] }
+export type ProjectAssets = { figures: string[]; tables: string[]; has_h5ad?: boolean }
 export const getProjectAssets = (id: string) =>
   api.get<ProjectAssets>(`/api/projects/${id}/assets`).then(r => r.data)
+
+export type ShareLinkItem = {
+  id: string
+  project_id: string
+  token_prefix: string
+  label: string
+  expires_at: string
+  revoked: boolean
+  active: boolean
+  access_count: number
+  last_accessed_at?: string | null
+  created_at: string
+  token?: string
+  share_path?: string
+}
+
+export const listShareLinks = (projectId: string) =>
+  api.get<{ items: ShareLinkItem[] }>(`/api/projects/${projectId}/shares`).then(r => r.data)
+
+export const createShareLink = (projectId: string, payload: { label?: string; expires_days?: number }) =>
+  api.post<ShareLinkItem>(`/api/projects/${projectId}/shares`, payload).then(r => r.data)
+
+export const revokeShareLink = (projectId: string, shareId: string) =>
+  api.delete<ShareLinkItem>(`/api/projects/${projectId}/shares/${shareId}`).then(r => r.data)
+
+export const createLocalSession = () =>
+  api.post<{ access_token: string; token_type: string }>('/api/auth/local-session').then(r => r.data)
 
 export type GeneQueryRecord = {
   gene: string
@@ -325,6 +352,7 @@ export type SystemConfig = {
   registration_enabled?: boolean
   /** SMS one-time-code login available (Aliyun SMS configured, or SMS_MOCK in dev). */
   sms_login_enabled?: boolean
+  auth_mode?: 'multi_user' | 'local_single_user'
   tissue_presets?: TissuePreset[]
 }
 export const getSystemConfig = () => api.get<SystemConfig>('/api/admin/config').then(r => r.data)

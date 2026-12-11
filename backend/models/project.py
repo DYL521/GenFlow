@@ -247,7 +247,8 @@ STEP_DEFAULT_PARAMS: dict = {
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
         "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True,
         "singler_enable": True, "singler_ref": "auto",
-        "milo_enable": True, "milo_k": 30, "milo_prop": 0.1, "milo_fdr": 0.1},
+        "milo_enable": True, "milo_k": 30, "milo_prop": 0.1, "milo_fdr": 0.1,
+        "export_h5ad": True},
     # database (step 7) / organism (step 8) are injected per-run from the
     # project-level organism on step 1 — not stored here, to avoid showing a
     # stale species in the report.
@@ -339,6 +340,7 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "milo_k",      "label": "miloR kNN 近邻数", "label_en": "miloR kNN neighbors", "type": "int", "desc": "构建邻域图的近邻数 (默认 30)", "desc_en": "Number of nearest neighbors for Milo kNN graph (default 30)"},
         {"key": "milo_prop",   "label": "miloR 邻域采样比例", "label_en": "miloR sampling proportion", "type": "float", "desc": "索引细胞采样比例 (0.05-0.3)", "desc_en": "Proportion of cells sampled as neighborhood indices (0.05–0.3)"},
         {"key": "milo_fdr",    "label": "miloR SpatialFDR 阈值", "label_en": "miloR SpatialFDR cutoff", "type": "float", "desc": "显著差异丰度邻域的 SpatialFDR 阈值", "desc_en": "SpatialFDR significance threshold for differential neighborhoods"},
+        {"key": "export_h5ad", "label": "导出标准化 .h5ad (AnnData)", "label_en": "Export standard .h5ad (AnnData)", "type": "bool", "desc": "使用 zellkonverter 导出含 counts/UMAP/注释元数据的 .h5ad 文件，便于衔接 Scanpy 与 CELLxGENE", "desc_en": "Export counts, UMAP, and reviewed cell_type metadata to .h5ad for Scanpy / CELLxGENE"},
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "label_en": "CellChat database", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库", "desc_en": "Species-matched ligand-receptor database"},

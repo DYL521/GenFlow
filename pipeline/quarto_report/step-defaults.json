@@ -54,7 +54,8 @@
       "milo_enable": true,
       "milo_k": 30,
       "milo_prop": 0.1,
-      "milo_fdr": 0.1
+      "milo_fdr": 0.1,
+      "export_h5ad": true
     },
     "7": {
       "min_cells": 10,

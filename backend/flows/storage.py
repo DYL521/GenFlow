@@ -200,6 +200,113 @@ class OSSStorage:
             shutil.rmtree(d, ignore_errors=True)
 
 
+class S3Storage:
+    """Worker-side S3 / MinIO / R2 storage syncing local project dirs at step boundaries."""
+
+    def __init__(
+        self,
+        *,
+        bucket: str,
+        work_dir: str,
+        endpoint_url: str = "",
+        access_key: str = "",
+        secret_key: str = "",
+        region: str = "us-east-1",
+        force_path_style: bool = True,
+    ):
+        import boto3
+        from botocore.config import Config as BotoConfig
+
+        if not bucket:
+            raise ValueError("S3Storage requires bucket")
+        cfg = BotoConfig(
+            signature_version="s3v4",
+            s3={"addressing_style": "path" if force_path_style else "virtual"},
+        )
+        kwargs: dict = {"region_name": region or "us-east-1", "config": cfg}
+        if endpoint_url:
+            kwargs["endpoint_url"] = endpoint_url
+        if access_key and secret_key:
+            kwargs["aws_access_key_id"] = access_key
+            kwargs["aws_secret_access_key"] = secret_key
+        self._client = boto3.client("s3", **kwargs)
+        self._bucket = bucket
+        self._work_dir = Path(work_dir)
+        self._work_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def local_root(self) -> Path:
+        return self._work_dir
+
+    def project_dir(self, project_id: str) -> Path:
+        d = self._work_dir / "projects" / project_id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _project_prefix(self, project_id: str) -> str:
+        return f"projects/{project_id}/"
+
+    def sync_step_inputs(self, project_id: str, step_num: int) -> None:
+        dest = self.project_dir(project_id)
+        prefix = self._project_prefix(project_id)
+        token = None
+        while True:
+            kwargs: dict = {"Bucket": self._bucket, "Prefix": prefix}
+            if token:
+                kwargs["ContinuationToken"] = token
+            resp = self._client.list_objects_v2(**kwargs)
+            for obj in resp.get("Contents") or []:
+                key = obj["Key"]
+                if key.endswith("/"):
+                    continue
+                rel = key[len(prefix):]
+                local_path = dest / rel
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                self._client.download_file(self._bucket, key, str(local_path))
+            if not resp.get("IsTruncated"):
+                break
+            token = resp.get("NextContinuationToken")
+            if not token:
+                break
+
+    def sync_step_outputs(self, project_id: str, step_num: int) -> None:
+        project_local = self.project_dir(project_id)
+        step_tag = f"step{step_num:02d}"
+        nn_prefix = f"{step_num:02d}_"
+        prefix = self._project_prefix(project_id)
+        for sub in ("results", "figures", "tables"):
+            d = project_local / sub
+            if not d.exists():
+                continue
+            for f in d.iterdir():
+                if not f.is_file():
+                    continue
+                if f.name.startswith(nn_prefix) or f.name.startswith(f"{step_tag}_"):
+                    self._client.upload_file(str(f), self._bucket, f"{prefix}{sub}/{f.name}")
+        log_dir = project_local / "logs" / step_tag
+        if log_dir.exists():
+            for f in log_dir.iterdir():
+                if f.is_file() and not f.is_symlink():
+                    self._client.upload_file(str(f), self._bucket, f"{prefix}logs/{step_tag}/{f.name}")
+        if step_num == 12:
+            report_dir = project_local / "report"
+            if report_dir.exists():
+                for f in report_dir.rglob("*"):
+                    if f.is_file():
+                        rel = f.relative_to(report_dir).as_posix()
+                        self._client.upload_file(str(f), self._bucket, f"{prefix}report/{rel}")
+
+    def signed_url(self, key: str, expires_s: int = 3600) -> str:
+        return self._client.generate_presigned_url(
+            "get_object", Params={"Bucket": self._bucket, "Key": key}, ExpiresIn=expires_s
+        )
+
+    def cleanup_project_workspace(self, project_id: str) -> None:
+        d = self._work_dir / "projects" / project_id
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+
+
 # ── Factory ───────────────────────────────────────────────────────────────────
 
 _singleton: Storage | None = None
@@ -210,9 +317,14 @@ def get_storage() -> Storage:
     if _singleton is not None:
         return _singleton
 
-    backend = os.environ.get("STORAGE_BACKEND", "").lower()
-    if not backend:
-        backend = "oss" if settings.oss_access_key_id else "local"
+    backend = (os.environ.get("STORAGE_BACKEND") or settings.storage_backend or "").strip().lower()
+    if not backend or backend == "auto":
+        if settings.oss_access_key_id:
+            backend = "oss"
+        elif settings.s3_bucket and (settings.s3_access_key_id or settings.s3_endpoint_url):
+            backend = "s3"
+        else:
+            backend = "local"
 
     if backend == "local":
         _singleton = LocalStorage(settings.local_storage_root)
@@ -226,8 +338,20 @@ def get_storage() -> Storage:
             secret_key=settings.oss_access_key_secret,
             work_dir=work_dir,
         )
+    elif backend == "s3":
+        work_dir = os.environ.get("STORAGE_WORK_DIR") or settings.local_storage_root \
+                   or "/tmp/genflow-work"
+        _singleton = S3Storage(
+            bucket=settings.s3_bucket,
+            endpoint_url=settings.s3_endpoint_url,
+            access_key=settings.s3_access_key_id,
+            secret_key=settings.s3_secret_access_key,
+            region=settings.s3_region,
+            force_path_style=settings.s3_force_path_style,
+            work_dir=work_dir,
+        )
     else:
-        raise ValueError(f"Unknown STORAGE_BACKEND: {backend!r} (expected 'local' or 'oss')")
+        raise ValueError(f"Unknown STORAGE_BACKEND: {backend!r} (expected 'local', 'oss', or 's3')")
 
     return _singleton
 

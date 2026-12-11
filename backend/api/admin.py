@@ -19,6 +19,7 @@ async def get_system_config():
         "max_files_per_upload": settings.max_files_per_upload,
         "registration_enabled": settings.allow_registration,
         "sms_login_enabled": settings.sms_enabled(),
+        "auth_mode": (settings.auth_mode or "multi_user").strip().lower(),
         "tissue_presets": [
             {"id": k, "label": v["label"], "description": v.get("description") or {},
              "subtype_steps": v["subtype_steps"], "deg_cell_types": v["deg_cell_types"]}

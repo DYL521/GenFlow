@@ -3,7 +3,7 @@ suppressPackageStartupMessages({
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
-source("utils/milo_helpers.R"); source("utils/annotation_render.R")
+source("utils/milo_helpers.R"); source("utils/h5ad_export.R"); source("utils/annotation_render.R")
 has_speckle <- requireNamespace("speckle", quietly = TRUE)
 STEP <- 6; STEP_NAME <- "细胞类型注释"
 STEP_START <- Sys.time()
@@ -254,6 +254,7 @@ tryCatch({
   milo_stats <- if (is.list(render_res)) render_res$milo else list(used = FALSE)
 
   save_seurat(seurat, pid, "06_annotated.rds")
+  h5ad_stats <- export_annotated_h5ad(seurat, pid, params)
 
   # Per-cluster summary JSON consumed by AnnotationReview UI.
   # Frontend pulls this to show real cluster list (instead of MOCK_CLUSTERS),
@@ -390,7 +391,8 @@ tryCatch({
       milo_enable             = isTRUE(params$milo_enable %||% TRUE),
       milo_k                  = as.integer(params$milo_k %||% 30L),
       milo_prop               = as.numeric(params$milo_prop %||% 0.1),
-      milo_fdr                = as.numeric(params$milo_fdr %||% 0.1)
+      milo_fdr                = as.numeric(params$milo_fdr %||% 0.1),
+      export_h5ad             = isTRUE(params$export_h5ad %||% TRUE)
     ),
     stats = list(
       n_cell_types      = length(unique(seurat$cell_type)),
@@ -405,7 +407,9 @@ tryCatch({
       milo_used         = isTRUE(milo_stats$used),
       milo_n_nhoods     = milo_stats$n_nhoods %||% NULL,
       milo_n_sig        = milo_stats$n_sig_nhoods %||% NULL,
-      milo_design       = milo_stats$design_formula %||% NULL
+      milo_design       = milo_stats$design_formula %||% NULL,
+      h5ad_exported     = isTRUE(h5ad_stats$exported),
+      h5ad_backend      = h5ad_stats$backend %||% NULL
     ),
     started_at = STEP_START,
     extra_pkgs = c(

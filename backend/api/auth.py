@@ -22,7 +22,12 @@ from schemas.auth import (
 )
 from schemas.common import TokenOut
 from services import rate_limit
-from services.jwt_service import create_token, get_current_user
+from services.jwt_service import (
+    create_token,
+    get_current_user,
+    get_or_create_local_user,
+    is_local_single_user_mode,
+)
 from services.password import hash_password, verify_password
 from services.sms_service import send_otp, verify_otp
 from services.storage import try_get_storage
@@ -321,3 +326,16 @@ async def change_password(body: ChangePasswordIn, user: User = Depends(get_curre
     user.password_hash = hash_password(body.new_password)
     await user.save()
     return ChangePasswordOut(status="ok")
+
+
+@router.post(
+    "/local-session",
+    summary="单机工作站免登录会话",
+    response_description="仅当 AUTH_MODE=local_single_user 时签发本地工作站 JWT",
+    response_model=TokenOut,
+)
+async def local_single_user_session():
+    if not is_local_single_user_mode():
+        raise HTTPException(status_code=404, detail="Single-user local mode is not enabled")
+    user = await get_or_create_local_user()
+    return _token_resp(user)

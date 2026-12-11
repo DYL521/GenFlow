@@ -18,4 +18,5 @@ class SystemConfigOut(BaseModel):
     max_files_per_upload: int = Field(description="单次上传最大文件数")
     registration_enabled: bool = Field(default=True, description="是否开放自助注册")
     sms_login_enabled: bool = Field(default=False, description="是否启用短信验证码登录")
+    auth_mode: str = Field(default="multi_user", description="鉴权模式：multi_user | local_single_user")
     tissue_presets: List[TissuePresetOut] = Field(default=[], description="可选的组织预设")

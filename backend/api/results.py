@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from api.project_common import active_run, aware_iso, get_owned_project
 from config import settings
-from models.project import STEP_DEFINITIONS
+from models.project import STEP_DEFINITIONS, Project
 from models.user import User
 from schemas.project import (
     AssetsOut,
@@ -361,8 +361,17 @@ def _clear_summary_cache() -> None:
     _SUMMARY_CACHE.clear()
 
 
-async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
-    proj = await get_owned_project(project_id, user)
+def _validate_asset_name(filename: str, allowed_exts: tuple[str, ...]) -> str:
+    """Validate a single-segment figure/table filename against allowed extensions."""
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(400, "非法文件名")
+    if not any(filename.lower().endswith(ext) for ext in allowed_exts):
+        raise HTTPException(400, f"不支持的文件类型（允许：{', '.join(allowed_exts)}）")
+    return filename
+
+
+async def _build_result_zip_for_project(proj: Project, extra_manifest: Optional[dict] = None):
+    project_id = str(proj.id)
     if await active_run(project_id):
         raise HTTPException(409, "Analysis is running; export after it finishes")
     try:
@@ -427,6 +436,11 @@ async def _build_result_zip(project_id: str, user: User, extra_manifest: Optiona
     )
 
 
+async def _build_result_zip(project_id: str, user: User, extra_manifest: Optional[dict] = None):
+    proj = await get_owned_project(project_id, user)
+    return await _build_result_zip_for_project(proj, extra_manifest=extra_manifest)
+
+
 @router.get(
     "/{project_id}/result.zip",
     summary="下载结果资源 zip 包",
@@ -478,6 +492,12 @@ async def get_project_summary(
     step hasn't run yet — frontend should fall back to its placeholders."""
     proj = await get_owned_project(project_id, user)
     response.headers["Cache-Control"] = "private, no-store"
+    return await build_project_summary(proj)
+
+
+async def build_project_summary(proj: Project) -> dict:
+    """Compute (or return cached) headline summary & audit payload for `proj`."""
+    project_id = str(proj.id)
     if not (settings.local_storage_root and not settings.oss_access_key_id):
         return {}
     import json as _json
@@ -796,9 +816,38 @@ async def get_project_assets(
             for o in storage.list_objects(f"projects/{project_id}/tables/")
             if o.key.endswith(".csv")
         )
-        return {"figures": figs, "tables": tabs}
+        has_h5ad = storage.exists(f"projects/{project_id}/results/06_annotated.h5ad")
+        return {"figures": figs, "tables": tabs, "has_h5ad": has_h5ad}
 
     return await asyncio.to_thread(_list_assets)
+
+
+@router.get(
+    "/{project_id}/export/h5ad",
+    summary="下载标准化 .h5ad (AnnData) 文件",
+    response_description="含原始 counts、归一化层、UMAP 与审核后注释元数据的 .h5ad 文件",
+)
+async def export_project_h5ad(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    proj = await get_owned_project(project_id, user)
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+
+    key = f"projects/{project_id}/results/06_annotated.h5ad"
+    if not await asyncio.to_thread(storage.exists, key):
+        raise HTTPException(404, "尚未生成 .h5ad 导出文件，请开启 Step 6 的 export_h5ad 并重跑注释步骤")
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", proj.name or project_id).strip("_") or project_id
+    return await serve_storage_file(
+        storage,
+        key,
+        filename=f"{safe_name}_annotated.h5ad",
+        media_type="application/octet-stream",
+        inline=False,
+    )
 
 
 def _parse_float(val: object) -> Optional[float]:

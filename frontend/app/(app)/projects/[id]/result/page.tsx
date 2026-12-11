@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Link2, Printer, Sliders, Workflow } from 'lucide-react'
+import { ShareReviewModal } from '@/components/business/ShareReviewModal/ShareReviewModal'
 import { Button } from '@/components/primitives/Button'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { fetchProjectAsset } from '@/lib/protected-assets'
@@ -97,6 +98,7 @@ export default function ResultPage() {
     macProp: fig('11_mac_proportion.png'),
   }
   const [openCustomize, setOpenCustomize] = useState(false)
+  const [openShare, setOpenShare] = useState(false)
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
   const [downloadingBundle, setDownloadingBundle] = useState(false)
   const [preparingPrint, setPreparingPrint] = useState(false)
@@ -532,6 +534,39 @@ export default function ResultPage() {
             >
               {lang === 'zh' ? '流程 / 重新运行' : 'Pipeline / Re-run'}
             </Button>
+            <Button
+              variant="outline"
+              leading={<Link2 size={14} />}
+              onClick={() => setOpenShare(true)}
+            >
+              {lang === 'zh' ? '分享审稿链接' : 'Share review link'}
+            </Button>
+            {assets?.has_h5ad && (
+              <Button
+                variant="outline"
+                leading={<Download size={14} />}
+                onClick={async () => {
+                  try {
+                    const token = localStorage.getItem('token') || ''
+                    const res = await fetch(`/api/projects/${id}/export/h5ad`, {
+                      headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    })
+                    if (!res.ok) throw new Error('Download failed')
+                    const blob = await res.blob()
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `${reportName || id}_annotated.h5ad`
+                    a.click()
+                    URL.revokeObjectURL(url)
+                  } catch {
+                    toastBus.emit({ type: 'error', message: lang === 'zh' ? '下载 .h5ad 失败' : 'Failed to download .h5ad' })
+                  }
+                }}
+              >
+                {lang === 'zh' ? '导出 .h5ad' : 'Export .h5ad'}
+              </Button>
+            )}
             <Button
               variant="outline"
               leading={<Download size={14} />}
@@ -1100,6 +1135,12 @@ export default function ResultPage() {
         projectId={id}
         config={config}
         onChange={setConfig}
+      />
+      <ShareReviewModal
+        projectId={id}
+        open={openShare}
+        lang={lang}
+        onClose={() => setOpenShare(false)}
       />
     </div>
     </ChartCfgContext.Provider>

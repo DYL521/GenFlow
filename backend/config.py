@@ -25,6 +25,17 @@ class Settings(BaseSettings):
     oss_endpoint: str = "https://oss-cn-hangzhou.aliyuncs.com"
     oss_region: str = "cn-hangzhou"
 
+    # S3 / MinIO / Cloudflare R2 / Ceph 兼容对象存储（v1.3.0）
+    s3_endpoint_url: str = ""
+    s3_bucket: str = ""
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_region: str = "us-east-1"
+    s3_force_path_style: bool = True
+
+    # 鉴权模式：multi_user（默认多用户 JWT）| local_single_user（单机工作站免登录）
+    auth_mode: str = "multi_user"
+
     sms_access_key_id: str = ""
     sms_access_key_secret: str = ""
     sms_sign_name: str = "GenFlow"
@@ -37,7 +48,7 @@ class Settings(BaseSettings):
     sms_mock: bool = False
 
     local_storage_root: str = ""
-    # 存储后端：auto（有 OSS 凭据优先 OSS，否则本地）| local | oss | s3（预留接口）
+    # 存储后端：auto（有 OSS/S3 凭据优先对象存储，否则本地）| local | oss | s3
     storage_backend: str = "auto"
     prefect_api_url: str = "http://localhost:4200/api"
 

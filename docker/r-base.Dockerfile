@@ -90,7 +90,7 @@ RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
     'celda','scDblFinder','edgeR','limma','speckle', \
     'bluster','SingleR','celldex','decoupleR','OmnipathR', \
-    'scater','batchelor','miloR','UCell','slingshot' \
+    'scater','batchelor','miloR','UCell','slingshot','zellkonverter' \
   ), ask=FALSE, update=FALSE)"
 
 # scater       — multivariate MAD outlier QC metrics (step 2).

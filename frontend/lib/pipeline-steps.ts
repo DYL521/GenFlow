@@ -326,6 +326,10 @@ export const PIPELINE: Step[] = [
       { id: 'milo_fdr', type: 'number', advanced: true,
         label: { zh: 'miloR SpatialFDR 阈值', en: 'miloR SpatialFDR cutoff' },
         default: 0.1, min: 0.01, max: 0.25, step: 0.01 },
+      { id: 'export_h5ad', type: 'boolean', advanced: true,
+        label: { zh: '导出标准 .h5ad (AnnData)', en: 'Export standard .h5ad (AnnData)' },
+        hint: { zh: '输出含 counts、UMAP 与审核后注释的 .h5ad，兼容 Scanpy / CELLxGENE。', en: 'Write counts, UMAP, and reviewed labels to .h5ad for Scanpy / CELLxGENE.' },
+        default: true },
     ],
   },
   {

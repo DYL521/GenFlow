@@ -16,7 +16,7 @@ suppressPackageStartupMessages({
 })
 source("utils/params.R"); source("utils/progress.R"); source("utils/oss_io.R")
 source("utils/audit.R"); source("utils/seurat_compat.R"); source("utils/palette.R")
-source("utils/milo_helpers.R"); source("utils/annotation_render.R")
+source("utils/milo_helpers.R"); source("utils/h5ad_export.R"); source("utils/annotation_render.R")
 # Use STEP=0 so the audit writes to `step_00_audit.json` and does NOT
 # overwrite step 6's real audit. Matches the pipeline.py call which also
 # passes step_num=0 to mark this as a "virtual" pre-step-7 phase.
@@ -109,6 +109,7 @@ tryCatch({
 
   log_step(STEP, STEP_NAME, 80, "Saving updated Seurat object...")
   save_seurat(seurat, pid, "06_annotated.rds")
+  export_annotated_h5ad(seurat, pid, params)
 
   # Re-render the FULL set of Step-6 figures + tables from the override-applied
   # object. Previously only the RDS and per-group proportion CSV were rewritten,
