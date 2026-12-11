@@ -19,6 +19,7 @@ import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, gen
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import { GeneExplorer } from '@/components/business/GeneExplorer'
+import { UmapExplorer } from '@/components/business/UmapExplorer/UmapExplorer'
 import styles from './styles.module.css'
 
 const ACCENT_MAP: Record<AccentName, string> = {
@@ -281,7 +282,7 @@ export default function ResultPage() {
     '02_qc_summary.csv', '02_doublet_rate.csv', '02_dissociation_summary.csv', '03_variable_features.csv',
     '04_pca_variance.csv', '04_batch_metrics.csv', '05_cluster_composition.csv', '05_cluster_quality.csv',
     '05_cell_cluster_assignment.csv', '06_cell_annotation.csv', '06_singler_scores.csv',
-    '06_milo_da_results.csv', '06_celltype_proportion.csv',
+    '06_milo_da_results.csv', '06_celltype_proportion.csv', '06_umap_coords.csv',
     '06_proportion_test.csv',
     ...degTables,
     ...enrichmentTables,
@@ -795,6 +796,9 @@ export default function ResultPage() {
                 return typeof org === 'string' ? org : undefined
               })()}
             />
+            {tableNames.includes('06_umap_coords.csv') && (
+              <UmapExplorer projectId={id} lang={lang} colors={config.chartPalette} />
+            )}
           </section>
         )}
 

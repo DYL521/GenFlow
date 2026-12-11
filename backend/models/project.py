@@ -234,7 +234,7 @@ class Project(Document):
 PARAM_DEFAULTS_VERSION = 2
 
 STEP_DEFAULT_PARAMS: dict = {
-    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True},
+    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True, "bpcells_mode": "auto"},
     2:  {"min_genes": 200, "max_genes": 5000, "max_mt_pct": 20, "max_percent_hb": 5,
         "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3,
         "dissociation_score": True},
@@ -254,7 +254,7 @@ STEP_DEFAULT_PARAMS: dict = {
     # stale species in the report.
     7:  {"min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"],
-        "focus_cell_type": ""},
+        "focus_cell_type": "", "liana_consensus": True},
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
@@ -284,11 +284,13 @@ LEGACY_DEFAULT_OVERRIDES: dict = {
 
 # Backend parameters without a control in the web UI, and why.
 BACKEND_ONLY_PARAMS: dict = {
-    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"},
+    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples",
+         "bpcells_mode": "auto enables BPCells on-disk sparse matrices for >100k-cell cohorts"},
     4:  {"enable_harmony": "legacy switch; integration_method decides"},
     6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
          "proportion_test": "always on; no UI control yet"},
-    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"},
+    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift",
+         "liana_consensus": "optional multi-method consensus verification via liana when installed"},
     8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
          "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)",
          "filter_housekeeping": "filters MT/ribo/housekeeping genes before ORA/GSEA (default: true)"},

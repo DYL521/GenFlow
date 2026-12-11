@@ -407,3 +407,18 @@ async def reset_subtype_markers(
         proj.updated_at = datetime.now(timezone.utc)
         await proj.save()
     return _subtype_step_payload(proj, step_num)
+
+
+@router.get(
+    "/{project_id}/annotation/suggestions",
+    summary="获取基于证据的 Step 6 注释 Copilot 建议",
+    response_description="综合 Marker 打分与 SingleR 结果的带依据簇注释建议（人工审核仍保留最终决定权）",
+)
+async def get_annotation_suggestions(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    await get_owned_project(project_id, user)
+    from services.grounded_copilot import build_annotation_suggestions
+    storage = get_storage()
+    return await asyncio.to_thread(build_annotation_suggestions, storage, project_id)

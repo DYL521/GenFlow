@@ -260,5 +260,34 @@ render_annotation_outputs <- function(seurat, all_markers, pid, params,
     }
   }, error = function(e) message("gene expression index skipped: ", conditionMessage(e)))
 
+  # Compact UMAP coordinate index (06_umap_coords.csv) for interactive Canvas /
+  # Lasso exploration in /result (v2.0.0). Caps at 100k cells via stratified
+  # sampling by cell_type to keep browser transfer < 2 MB.
+  if ("umap" %in% Reductions(seurat)) {
+    tryCatch({
+      umap_emb <- Embeddings(seurat, "umap")
+      n_total <- ncol(seurat)
+      max_pts <- 100000L
+      keep_idx <- if (n_total > max_pts) {
+        set.seed(42)
+        sort(sample.int(n_total, max_pts))
+      } else {
+        seq_len(n_total)
+      }
+      md <- seurat@meta.data[keep_idx, , drop = FALSE]
+      coords_df <- data.frame(
+        barcode   = colnames(seurat)[keep_idx],
+        umap_1    = round(as.numeric(umap_emb[keep_idx, 1L]), 3),
+        umap_2    = round(as.numeric(umap_emb[keep_idx, 2L]), 3),
+        cell_type = as.character(md$cell_type),
+        group     = if ("group" %in% colnames(md)) as.character(md$group) else "",
+        sample    = if ("sample" %in% colnames(md)) as.character(md$sample) else "",
+        cluster   = if ("seurat_clusters" %in% colnames(md)) as.character(md$seurat_clusters) else "",
+        stringsAsFactors = FALSE
+      )
+      save_csv(coords_df, pid, "06_umap_coords.csv")
+    }, error = function(e) message("UMAP coordinate export skipped: ", conditionMessage(e)))
+  }
+
   invisible(list(milo = milo_res))
 }

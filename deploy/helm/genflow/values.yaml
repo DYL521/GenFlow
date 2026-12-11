@@ -168,3 +168,9 @@ storage:
     enabled: true
     storageSize: 50Gi
     accessMode: ReadWriteMany   # ACK: nas storageclass supports RWX; Docker Desktop: use RWO
+
+# Optional Prefect Kubernetes Work Pool for elastic per-step Job execution (v2.0.0)
+k8sWorkPool:
+  enabled: false
+  defaultCpuLimit: "4"
+  defaultMemoryLimit: "32Gi"

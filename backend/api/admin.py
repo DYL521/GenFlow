@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from plugins.registry import list_step_plugins
 
 from config import settings
 from models.project import TISSUE_PRESETS
@@ -26,3 +27,12 @@ async def get_system_config():
             for k, v in TISSUE_PRESETS.items()
         ],
     }
+
+
+@router.get(
+    "/plugins",
+    summary="列出已注册的 Step 插件清单",
+    response_description="符合 GenFlow Step Plugin SDK 契约的插件列表",
+)
+async def get_step_plugins():
+    return {"plugins": list_step_plugins()}

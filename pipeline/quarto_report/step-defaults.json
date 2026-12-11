@@ -6,7 +6,8 @@
       "min_cells": 3,
       "min_features": 200,
       "organism": "human",
-      "gene_id_harmonize": true
+      "gene_id_harmonize": true,
+      "bpcells_mode": "auto"
     },
     "2": {
       "min_genes": 200,
@@ -65,7 +66,8 @@
         "ECM-Receptor",
         "Cell-Cell Contact"
       ],
-      "focus_cell_type": ""
+      "focus_cell_type": "",
+      "liana_consensus": true
     },
     "8": {
       "deg_method": "pseudobulk",

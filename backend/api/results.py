@@ -850,6 +850,165 @@ async def export_project_h5ad(
     )
 
 
+def _point_in_polygon(px: float, py: float, poly: List[List[float]]) -> bool:
+    inside = False
+    n = len(poly)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i][0], poly[i][1]
+        xj, yj = poly[j][0], poly[j][1]
+        intersect = ((yi > py) != (yj > py)) and (
+            px < (xj - xi) * (py - yi) / ((yj - yi) or 1e-12) + xi
+        )
+        if intersect:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _load_umap_coords_sync(storage: StorageBackend, project_id: str) -> dict:
+    key = f"projects/{project_id}/tables/06_umap_coords.csv"
+    raw = storage.read_text(key)
+    reader = csv.DictReader(io.StringIO(raw))
+    x_list: List[float] = []
+    y_list: List[float] = []
+    barcodes: List[str] = []
+    ct_map: dict[str, int] = {}
+    grp_map: dict[str, int] = {}
+    smp_map: dict[str, int] = {}
+    ct_idx: List[int] = []
+    grp_idx: List[int] = []
+    smp_idx: List[int] = []
+
+    def _intern(m: dict[str, int], val: str) -> int:
+        if val not in m:
+            m[val] = len(m)
+        return m[val]
+
+    for row in reader:
+        try:
+            xv = float(row.get("umap_1", ""))
+            yv = float(row.get("umap_2", ""))
+        except (ValueError, TypeError):
+            continue
+        x_list.append(xv)
+        y_list.append(yv)
+        barcodes.append(str(row.get("barcode") or ""))
+        ct_idx.append(_intern(ct_map, str(row.get("cell_type") or "Unknown")))
+        grp_idx.append(_intern(grp_map, str(row.get("group") or "")))
+        smp_idx.append(_intern(smp_map, str(row.get("sample") or "")))
+
+    return {
+        "n_cells": len(x_list),
+        "x": x_list,
+        "y": y_list,
+        "barcodes": barcodes,
+        "cell_types": list(ct_map.keys()),
+        "ct_idx": ct_idx,
+        "groups": list(grp_map.keys()),
+        "grp_idx": grp_idx,
+        "samples": list(smp_map.keys()),
+        "smp_idx": smp_idx,
+    }
+
+
+@router.get(
+    "/{project_id}/umap-coords",
+    summary="获取交互式 UMAP 压缩坐标索引",
+)
+async def get_umap_coords(
+    response: Response,
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    await get_owned_project(project_id, user)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    try:
+        return await asyncio.to_thread(_load_umap_coords_sync, storage, project_id)
+    except FileNotFoundError:
+        raise HTTPException(404, "尚未生成交互式 UMAP 坐标索引 (06_umap_coords.csv)") from None
+
+
+@router.post(
+    "/{project_id}/umap-lasso-summary",
+    summary="统计套索 (Lasso) 框选细胞群的组成",
+)
+async def summarize_umap_lasso(
+    project_id: str = PathParam(description="项目 ID"),
+    body: dict = Body(description="包含 polygon ([[x,y], ...]) 或 barcodes 列表"),
+    user: User = Depends(get_current_user),
+):
+    await get_owned_project(project_id, user)
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    try:
+        coords = await asyncio.to_thread(_load_umap_coords_sync, storage, project_id)
+    except FileNotFoundError:
+        raise HTTPException(404, "尚未生成交互式 UMAP 坐标索引") from None
+
+    poly = body.get("polygon")
+    bc_filter = set(body.get("barcodes") or [])
+    ct_counts: dict[str, int] = {}
+    grp_counts: dict[str, int] = {}
+    selected_barcodes: List[str] = []
+
+    for i in range(coords["n_cells"]):
+        matched = False
+        if isinstance(poly, list) and len(poly) >= 3:
+            matched = _point_in_polygon(coords["x"][i], coords["y"][i], poly)
+        elif bc_filter:
+            matched = coords["barcodes"][i] in bc_filter
+        if matched:
+            selected_barcodes.append(coords["barcodes"][i])
+            ct = coords["cell_types"][coords["ct_idx"][i]]
+            grp = coords["groups"][coords["grp_idx"][i]]
+            ct_counts[ct] = ct_counts.get(ct, 0) + 1
+            if grp:
+                grp_counts[grp] = grp_counts.get(grp, 0) + 1
+
+    total = len(selected_barcodes)
+    return {
+        "selected_cells": total,
+        "total_cells": coords["n_cells"],
+        "pct_of_total": round(100 * total / coords["n_cells"], 2) if coords["n_cells"] else 0.0,
+        "by_cell_type": sorted(
+            [{"label": k, "count": v, "pct": round(100 * v / total, 1) if total else 0.0} for k, v in ct_counts.items()],
+            key=lambda x: -x["count"],
+        ),
+        "by_group": sorted(
+            [{"label": k, "count": v, "pct": round(100 * v / total, 1) if total else 0.0} for k, v in grp_counts.items()],
+            key=lambda x: -x["count"],
+        ),
+        "barcodes": selected_barcodes[:5000],
+    }
+
+
+@router.get(
+    "/{project_id}/grounded-summary",
+    summary="生成严格基于审计证据的双语 Results 解读草稿",
+    response_description="附带数据文件溯源的双语结果解读草稿，零统计编造",
+)
+async def get_grounded_summary(
+    project_id: str = PathParam(description="项目 ID"),
+    user: User = Depends(get_current_user),
+):
+    proj = await get_owned_project(project_id, user)
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    from services.grounded_copilot import build_grounded_results_summary
+    return await asyncio.to_thread(build_grounded_results_summary, storage, project_id, proj.name)
+
+
 def _parse_float(val: object) -> Optional[float]:
     if val is None or val == "":
         return None

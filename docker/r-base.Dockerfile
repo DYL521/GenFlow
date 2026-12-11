@@ -131,6 +131,17 @@ RUN R -e "tryCatch( \
     error=function(e) message('lisi skipped (built-in fallback active): ', e$message) \
   )"
 
+# ── Layer 6d: BPCells & liana (optional v2.0 scale & communication consensus) ─
+# Soft-installed so optional million-cell disk matrices (BPCells) and
+# multi-method ligand-receptor consensus (liana) never block image builds.
+RUN R -e "tryCatch( \
+    remotes::install_github('bnprks/BPCells/r', upgrade='never'), \
+    error=function(e) message('BPCells skipped: ', e$message) \
+  ); tryCatch( \
+    remotes::install_github('saezlab/liana', upgrade='never'), \
+    error=function(e) message('liana skipped: ', e$message) \
+  )"
+
 # ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
 RUN R -e "tryCatch( \
     remotes::install_github('mojaveazure/seurat-disk', ref='${SEURATDISK_REF}', upgrade='never'), \

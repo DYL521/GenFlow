@@ -10,7 +10,8 @@
         "min_cells": 3,
         "min_features": 200,
         "organism": "human",
-        "gene_id_harmonize": true
+        "gene_id_harmonize": true,
+        "bpcells_mode": "auto"
       },
       "options": {
         "genome": [
@@ -19,7 +20,8 @@
         ]
       },
       "backend_only": {
-        "gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"
+        "gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples",
+        "bpcells_mode": "auto enables BPCells on-disk sparse matrices for >100k-cell cohorts"
       }
     },
     {
@@ -165,7 +167,8 @@
           "ECM-Receptor",
           "Cell-Cell Contact"
         ],
-        "focus_cell_type": ""
+        "focus_cell_type": "",
+        "liana_consensus": true
       },
       "options": {
         "database": [
@@ -179,7 +182,8 @@
         ]
       },
       "backend_only": {
-        "focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"
+        "focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift",
+        "liana_consensus": "optional multi-method consensus verification via liana when installed"
       }
     },
     {

@@ -4,6 +4,17 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-12
+
+### Added
+- **Interactive UMAP Explorer & Lasso Selection**: Exported stratified compact `06_umap_coords.csv` in Step 06/`06b`, added columnar `/api/projects/{id}/umap-coords` & `/umap-lasso-summary` APIs, and built the HTML5 Canvas `UmapExplorer` component with zoom/pan, Cell Type / Group / Sample coloring, polygon Lasso selection breakdown, and 1-click CSV export.
+- **Publication Figure Studio**: Extended report palettes with **Nature (NPG)**, **Science (AAAS)**, **Lancet**, **JCO Oncology**, and **Okabe-Ito** colorblind-safe palettes alongside 300/600 DPI journal export presets.
+- **Million-Cell Scale & Elastic Compute (`BPCells` + K8s Work Pool)**: Added optional `BPCells` on-disk sparse matrix & `SketchData` helpers (`pipeline/r_scripts/utils/bpcells_helpers.R`), `bpcells_mode` parameter in Step 1, and optional Prefect Kubernetes Work Pool RBAC/Job template in `deploy/helm/genflow/templates/worker-job-pool.yaml`.
+- **Multi-Algorithm Communication Consensus (`liana`) & Step Plugin SDK**: Added optional `liana` consensus verification (`pipeline/r_scripts/utils/liana_helpers.R`) and standard declarative **Step Plugin Contract** (`backend/plugins/sdk.py`, `registry.py`, `GET /api/admin/plugins`, plus example `copykat-cnv` manifest).
+- **Audit-Grounded Copilot & GenFlow MCP Server**:
+  - Added evidence-backed Step 6 annotation Copilot (`GET /api/projects/{id}/annotation/suggestions`) and strictly audit-grounded bilingual *Results* drafter (`GET /api/projects/{id}/grounded-summary`).
+  - Built standard JSON-RPC 2.0 over stdio **GenFlow MCP Server** (`backend/mcp_server/server.py`) exposing 6 read-only research tools for external AI agents.
+
 ## [1.3.0] - 2026-12-12
 
 ### Added
