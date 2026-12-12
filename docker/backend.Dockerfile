@@ -1,6 +1,6 @@
 # Build context: repository root (.)
 #   docker build -f docker/backend.Dockerfile -t genflow-backend:latest .
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 ARG APT_MIRROR=""
 ARG UV_INDEX_URL=""
