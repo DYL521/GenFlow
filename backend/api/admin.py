@@ -1,8 +1,8 @@
 from fastapi import APIRouter
-from plugins.registry import list_step_plugins
 
 from config import settings
 from models.project import TISSUE_PRESETS
+from plugins.registry import list_step_plugins
 from schemas.admin import SystemConfigOut
 
 router = APIRouter()

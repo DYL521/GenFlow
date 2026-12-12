@@ -59,4 +59,4 @@ ignore = [
 "tests/*" = ["B011"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["api", "config", "flows", "models", "schemas", "services"]
+known-first-party = ["api", "config", "flows", "mcp_server", "models", "plugins", "schemas", "services"]
