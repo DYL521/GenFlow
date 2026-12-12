@@ -40,6 +40,12 @@ jobs:
               volumes: !override
                 - ./data:/data/analysis
             worker:
+              deploy:
+                resources:
+                  limits:
+                    cpus: "2"
+                  reservations:
+                    memory: 1G
               image: ghcr.io/dyl521/genflow-worker:$CANDIDATE
               volumes: !override
                 - ./data:/data/analysis
