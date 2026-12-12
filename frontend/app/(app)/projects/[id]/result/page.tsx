@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ReportAssistant } from './ReportAssistant'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Link2, Printer, Sliders, Workflow } from 'lucide-react'
@@ -318,7 +319,7 @@ export default function ResultPage() {
       slot.dataset.exportTable = section.dataset.exportTable
       section.replaceWith(slot)
     })
-    report.querySelectorAll('input, select').forEach(el => el.remove())
+    report.querySelectorAll('[data-report-assistant], input, select').forEach(el => el.remove())
     // Strip interactive chart controls (toggle + edit toolbar); the SVG chart
     // (ECharts SVG renderer, so it survives cloneNode/serialization) stays.
     report.querySelectorAll('[data-chart-ui]').forEach((el) => el.remove())
@@ -509,6 +510,7 @@ export default function ResultPage() {
               ? `本报告整合质控、降维聚类、细胞类型注释、差异表达、GO/KEGG/GSEA 富集、细胞通讯和关键亚群分析。当前分组比较为 ${comparisonSummary}；结果共识别 ${SUM.cell_types} 种主要细胞类型，汇总 ${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路/基因集记录${SUM.cellchat_skipped ? '，本次运行未生成 CellChat 通讯结果。' : `，并汇总 ${SUM.lr_pairs} 条配体-受体通讯记录。`}`
               : `This report combines QC, embedding and clustering, cell-type annotation, differential expression, GO/KEGG/GSEA enrichment, cell communication, and subtype analysis. The reported comparisons are ${comparisonSummary}; outputs summarize ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records, ${SUM.significant_pathways} pathway/gene-set records${SUM.cellchat_skipped ? ', with CellChat skipped in this run.' : `, and ${SUM.lr_pairs} ligand-receptor records.`}`}
           </p>
+          <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <div className={styles.coverByline}>
             <span>{t('res.published')} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>

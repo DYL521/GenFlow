@@ -36,6 +36,7 @@ if [ -x "$BACKEND_PY" ]; then
     tests/test_subtype_markers.py \
     tests/test_tissue_registry.py \
     tests/test_v13_features.py \
+    tests/test_report_assistant.py \
     tests/test_v20_features.py)
 else
   (cd "$ROOT/backend" && uv run ruff check . && uv run pytest -q)
