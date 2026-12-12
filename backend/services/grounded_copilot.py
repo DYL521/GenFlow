@@ -49,7 +49,7 @@ def build_annotation_suggestions(storage: StorageBackend, project_id: str) -> di
 
     suggestions: List[dict] = []
     for cl in clusters:
-        cid = str(cl.get("cluster_id") or "")
+        cid = str(cl["cluster_id"]) if cl.get("cluster_id") is not None else ""
         marker_lbl = str(cl.get("suggested_type") or "Unknown")
         conf = cl.get("confidence")
         top_markers = list(cl.get("top_markers") or [])[:5]
@@ -134,14 +134,16 @@ def build_grounded_results_summary(storage: StorageBackend, project_id: str, pro
     zh_blocks: List[str] = []
     en_blocks: List[str] = []
 
+    before = qc_stats.get("cells_before")
+    before_text = f"{before:,}" if isinstance(before, int) else "—"
     if qc_stats.get("cells_after") is not None:
         zh_blocks.append(
             f"质控与数据规模：质控后共保留 {int(qc_stats['cells_after']):,} 个高质量细胞"
-            f"（保留率 {qc_stats.get('retention_pct', '—')}%，原始 {int(qc_stats.get('cells_before', 0)):,} 个细胞）[依据: step_02_audit.json]。"
+            f"（保留率 {qc_stats.get('retention_pct', '—')}%，原始 {before_text} 个细胞）[依据: step_02_audit.json]。"
         )
         en_blocks.append(
             f"Quality control retained {int(qc_stats['cells_after']):,} high-quality cells "
-            f"({qc_stats.get('retention_pct', '—')}% of {int(qc_stats.get('cells_before', 0)):,} initial droplets) [source: step_02_audit.json]."
+            f"({qc_stats.get('retention_pct', '—')}% of {before_text} initial droplets) [source: step_02_audit.json]."
         )
 
     if ann_stats.get("n_cell_types") is not None:
@@ -156,11 +158,18 @@ def build_grounded_results_summary(storage: StorageBackend, project_id: str, pro
             f"{n_cl if n_cl is not None else '—'} clusters (predominant lineages: {top_t or '—'}) [source: step_05_audit.json, step_06_audit.json]."
         )
 
-    sig_props = [
-        r for r in prop_rows
-        if r.get("FDR") not in (None, "") and float(r["FDR"]) < 0.05
-    ]
-    if prop_rows:
+    valid_props = []
+    sig_props = []
+    for row in prop_rows:
+        try:
+            fdr = float(row.get("FDR", ""))
+        except (ValueError, TypeError):
+            continue
+        if 0 <= fdr <= 1:
+            valid_props.append(row)
+            if fdr < 0.05:
+                sig_props.append(row)
+    if valid_props:
         if sig_props:
             names = ", ".join(str(r.get("cell_type") or r.get("BaselineProp.clusters") or "") for r in sig_props[:5])
             zh_blocks.append(f"细胞比例变化：propeller 供体级检验发现 {len(sig_props)} 种细胞类型在组间显著变化（FDR < 0.05：{names}）[依据: 06_proportion_test.csv]。")
@@ -169,14 +178,18 @@ def build_grounded_results_summary(storage: StorageBackend, project_id: str, pro
             zh_blocks.append("细胞比例变化：propeller 供体级检验未发现 FDR < 0.05 的显著比例差异 [依据: 06_proportion_test.csv]。")
             en_blocks.append("Compositional testing (propeller) found no cell-type proportion shifts at FDR < 0.05 [source: 06_proportion_test.csv].")
 
+    if len(valid_props) < len(prop_rows):
+        zh_blocks.append("部分比例检验缺少有效 FDR，仅汇总可核验的记录。")
+        en_blocks.append("Some proportion tests lack valid FDR values. Only valid records are summarized.")
+
     if ann_stats.get("milo_used"):
         zh_blocks.append(
             f"无聚类偏差邻域丰度：miloR 在 {ann_stats.get('milo_n_nhoods', '—')} 个 kNN 邻域中检测到 "
-            f"{ann_stats.get('milo_n_sig', 0)} 个显著差异丰度邻域 [依据: step_06_audit.json, 06_milo_da_results.csv]。"
+            f"{ann_stats.get('milo_n_sig', '—')} 个显著差异丰度邻域 [依据: step_06_audit.json]。"
         )
         en_blocks.append(
-            f"Cluster-free neighborhood testing (miloR) detected {ann_stats.get('milo_n_sig', 0)} differentially abundant "
-            f"neighborhoods out of {ann_stats.get('milo_n_nhoods', '—')} tested [source: step_06_audit.json, 06_milo_da_results.csv]."
+            f"Cluster-free neighborhood testing (miloR) detected {ann_stats.get('milo_n_sig', '—')} differentially abundant "
+            f"neighborhoods out of {ann_stats.get('milo_n_nhoods', '—')} tested [source: step_06_audit.json]."
         )
 
     if warnings:

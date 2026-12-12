@@ -5,6 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _PLACEHOLDER_SECRETS = {"", "dev-secret", "change-me-in-production", "secret", "changeme"}
 
 class Settings(BaseSettings):
+    copilot_enabled: bool = False
+    copilot_model: str = "gpt-6.3-astra"
+    openai_api_key: str = ""
+
     mongo_uri: str = "mongodb://localhost:27017"
     mongo_db: str = "genflow"
     redis_url: str = "redis://localhost:6379/0"

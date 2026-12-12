@@ -46,6 +46,9 @@ jobs:
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
           echo "prefix=ghcr.io/${owner}/genflow" >> "$GITHUB_OUTPUT"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"; else echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+          fi
           if docker manifest inspect "ghcr.io/${owner}/genflow-r-base:${R_BASE_TAG}" >/dev/null 2>&1; then echo "rbase_exists=true" >> "$GITHUB_OUTPUT"; else echo "rbase_exists=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: Free disk space (r-base is ~6 GB)
@@ -71,7 +74,7 @@ jobs:
           build-args: R_BASE_IMAGE=${{ steps.n.outputs.prefix }}-r-base:${{ env.R_BASE_TAG }}
           tags: |
             ${{ steps.n.outputs.prefix }}-worker:${{ steps.n.outputs.tag }}
-            ${{ steps.n.outputs.prefix }}-worker:latest
+            ${{ steps.n.outputs.stable == 'true' && format('{0}-worker:latest', steps.n.outputs.prefix) || '' }}
 
       - name: Build & push backend (multi-arch)
         uses: docker/build-push-action@v7
@@ -82,7 +85,7 @@ jobs:
           push: true
           tags: |
             ${{ steps.n.outputs.prefix }}-backend:${{ steps.n.outputs.tag }}
-            ${{ steps.n.outputs.prefix }}-backend:latest
+            ${{ steps.n.outputs.stable == 'true' && format('{0}-backend:latest', steps.n.outputs.prefix) || '' }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
@@ -95,6 +98,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.n.outputs.prefix }}-frontend:${{ steps.n.outputs.tag }}
-            ${{ steps.n.outputs.prefix }}-frontend:latest
+            ${{ steps.n.outputs.stable == 'true' && format('{0}-frontend:latest', steps.n.outputs.prefix) || '' }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend

@@ -28,6 +28,7 @@ from schemas.project import (
     TablePreviewOut,
 )
 from services.jwt_service import get_current_user
+from services.report_assistant import Question, answer
 from services.report_params import read_report_params
 from services.report_snapshot import safe_archive_file, write_snapshot_tables
 from services.storage import (
@@ -1007,6 +1008,25 @@ async def get_grounded_summary(
         raise HTTPException(503, str(exc)) from None
     from services.grounded_copilot import build_grounded_results_summary
     return await asyncio.to_thread(build_grounded_results_summary, storage, project_id, proj.name)
+
+
+@router.post("/{project_id}/copilot", summary="按问题查询本项目的只读证据")
+async def ask_copilot(project_id: str, request: Question, user: User = Depends(get_current_user)):
+    project = await get_owned_project(project_id, user)
+    if await active_run(project_id) or any(step.stale for step in project.step_cache or []):
+        raise HTTPException(409, "Project results are updating or stale")
+    revision = _project_cache_signature(project)
+    try:
+        storage = get_storage()
+    except (StorageNotConfiguredError, NotImplementedError) as exc:
+        raise HTTPException(503, str(exc)) from None
+    result = await answer(request, storage, project_id)
+    latest = await get_owned_project(project_id, user)
+    if (latest.current_run_id != project.current_run_id
+            or _project_cache_signature(latest) != revision or await active_run(project_id)):
+        raise HTTPException(409, "Project results changed during the request")
+    return {**result, "run_id": str(project.current_run_id) if project.current_run_id else None,
+            "revision": revision}
 
 
 def _parse_float(val: object) -> Optional[float]:
