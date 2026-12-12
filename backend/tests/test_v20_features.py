@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import json
 
+from api.results import _load_umap_coords_sync, _point_in_polygon
 from mcp_server.server import handle_rpc_request
 from plugins.registry import list_step_plugins, load_step_plugins
-
-from api.results import _load_umap_coords_sync, _point_in_polygon
 from services.grounded_copilot import (
     build_annotation_suggestions,
     build_grounded_results_summary,

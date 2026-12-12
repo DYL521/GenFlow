@@ -228,7 +228,7 @@ async def test_user_override_beats_preset(client):
 @pytest.mark.asyncio
 async def test_unknown_preset_rejected(client):
     token = await _register_and_login(client)
-    r = await client.post("/api/projects", json={"name": "X", "tissue_preset": "brain"},
+    r = await client.post("/api/projects", json={"name": "X", "tissue_preset": "unknown-preset"},
                           headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 400
 
@@ -236,4 +236,4 @@ async def test_unknown_preset_rejected(client):
 @pytest.mark.asyncio
 async def test_system_config_lists_presets(client):
     body = (await client.get("/api/admin/config")).json()
-    assert {p["id"] for p in body["tissue_presets"]} == {"liver", "pbmc", "generic"}
+    assert {p["id"] for p in body["tissue_presets"]} == {"liver", "pbmc", "generic", "tme", "lung", "brain", "kidney"}

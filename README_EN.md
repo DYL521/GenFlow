@@ -15,6 +15,8 @@
 
 [🇨🇳 中文](README.md) · [🇺🇸 English](README_EN.md) · [🗺️ Roadmap](docs/roadmap/README.md) · [🚀 Quick Start](#-quick-start-docker-compose) · [📦 Kubernetes](#-kubernetes-deployment)
 
+[Read-only demo · GSE136103-mini human liver report and downloads](https://dyl521.github.io/GenFlow/)
+
 </div>
 
 ---

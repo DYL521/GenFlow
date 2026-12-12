@@ -15,6 +15,8 @@
 
 [🇨🇳 中文](README.md) · [🇺🇸 English](README_EN.md) · [🗺️ 演进路线图](docs/roadmap/README.md) · [🚀 快速开始](#-快速开始docker-compose) · [📦 Kubernetes 部署](#-kubernetes-部署)
 
+[公开只读演示 · GSE136103-mini 人肝报告与示例下载](https://dyl521.github.io/GenFlow/)
+
 </div>
 
 ---
