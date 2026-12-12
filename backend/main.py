@@ -67,6 +67,7 @@ from api.drafts import router as drafts_router
 from api.projects import router as projects_router
 from api.results import router as results_router
 from api.runs import router as runs_router
+from api.share import project_share_router, public_share_router
 from api.steps import router as steps_router
 from api.upload import router as upload_router
 from api.ws import router as ws_router
@@ -75,7 +76,9 @@ app.include_router(auth_router,     prefix="/api/auth",     tags=["auth"])
 app.include_router(projects_router,   prefix="/api/projects", tags=["projects"])
 app.include_router(drafts_router,     prefix="/api/projects", tags=["projects"])
 app.include_router(annotation_router, prefix="/api/projects", tags=["projects"])
-app.include_router(results_router,    prefix="/api/projects", tags=["projects"])
+app.include_router(results_router,       prefix="/api/projects", tags=["projects"])
+app.include_router(project_share_router, prefix="/api/projects", tags=["projects"])
+app.include_router(public_share_router,  prefix="/api/share",    tags=["projects"])
 app.include_router(steps_router,    prefix="/api/projects", tags=["steps"])
 app.include_router(runs_router,     prefix="/api/projects", tags=["runs"])
 app.include_router(upload_router,   prefix="/api/upload",   tags=["upload"])

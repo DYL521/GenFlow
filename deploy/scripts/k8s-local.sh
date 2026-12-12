@@ -95,9 +95,9 @@ build_images() {
     fi
   fi
   log "Building genflow-backend:$tag"
-  docker build -t "genflow-backend:$tag" "$ROOT/backend"
+  docker build -f "$ROOT/docker/backend.Dockerfile" -t "genflow-backend:$tag" "$ROOT"
   log "Building genflow-frontend:$tag"
-  docker build -t "genflow-frontend:$tag" "$ROOT/frontend"
+  docker build -f "$ROOT/docker/frontend.Dockerfile" -t "genflow-frontend:$tag" "$ROOT"
   log "Building genflow-worker:$tag"
   docker build -f "$ROOT/docker/worker.Dockerfile" --build-arg "R_BASE_IMAGE=$R_BASE_IMAGE" \
     -t "genflow-worker:$tag" "$ROOT"

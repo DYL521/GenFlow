@@ -67,6 +67,24 @@ tbl("06_proportion_test", caption = "细胞比例组间差异检验（propeller�
 ```
 :::
 
+### 无聚类偏差邻域差异丰度检验（miloR）
+
+与 `propeller` 互补，使用 `miloR` 在供体级 kNN 邻域图上执行无聚类分辨率依赖的差异丰度检验（SpatialFDR 校正）[@dann2022milor]。
+
+::: {layout-ncol=2}
+```{r}
+fig("06_milo_beeswarm", caption = "miloR 邻域差异丰度蜂群图")
+```
+
+```{r}
+fig("06_milo_nhood_graph", caption = "miloR 空间邻域网络图（UMAP）")
+```
+:::
+
+```{r}
+tbl("06_milo_da_results", caption = "miloR 邻域差异丰度检验结果")
+```
+
 ### 细胞周期
 
 ```{r}

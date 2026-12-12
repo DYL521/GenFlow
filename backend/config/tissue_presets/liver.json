@@ -1,0 +1,69 @@
+{
+  "id": "liver",
+  "order": 1,
+  "label": { "zh": "肝脏", "en": "Liver" },
+  "description": {
+    "zh": "肝脏主要实质与非实质细胞图谱，内置 EC / LSEC / 巨噬细胞亚群与 M1/M2 极化分析",
+    "en": "Hepatic parenchymal and non-parenchymal atlas with EC, LSEC, and Macrophage subtyping"
+  },
+  "markers": {
+    "Hepatocyte":    ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
+    "Cholangiocyte": ["KRT19", "KRT7", "EPCAM", "SOX9", "CFTR", "DCDC2", "KCNJ16", "ANXA4"],
+    "EC":            ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
+    "LSEC":          ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
+    "Macrophage":    ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
+    "Neutrophil":    ["FCGR3B", "CSF3R", "CXCR2", "S100A8", "S100A9", "CXCL8", "PROK2"],
+    "pDC":           ["LILRA4", "CLEC4C", "IL3RA", "IRF7", "TCF4", "LRRC26"],
+    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
+    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
+    "Plasma_cell":   ["JCHAIN", "MZB1", "SDC1", "TNFRSF17", "XBP1", "IGHG1", "IGHG3"],
+    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
+    "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2", "RGS5", "TAGLN", "MYL9"],
+    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1", "ITGA2B"]
+  },
+  "subtype_steps": [9, 10, 11],
+  "deg_cell_types": ["EC", "Macrophage"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "EC 内皮亚群 (Step 9)", "en": "EC Subtypes (Step 9)" },
+      "target_cell_types": ["EC", "LSEC"],
+      "markers": {
+        "Artery EC":    ["GJA5", "LTBP4", "FBLN2", "CXCL12", "EFNB2"],
+        "Capillary EC": ["CA4", "RGCC", "HPGD", "BTNL9", "PRX"],
+        "Vein EC":      ["ACKR1", "PLVAP", "IL6ST", "ADGRG6"],
+        "Tip EC":       ["ESM1", "APLN", "PGF", "ANGPT2"],
+        "Lymph EC":     ["PROX1", "LYVE1", "PDPN", "CCL21"],
+        "LSEC":         ["STAB1", "STAB2", "CLEC4G", "FCN2", "FCN3"]
+      }
+    },
+    "10": {
+      "label": { "zh": "LSEC 肝窦内皮亚群 (Step 10)", "en": "LSEC Subtypes (Step 10)" },
+      "target_cell_types": ["LSEC"],
+      "markers": {
+        "Zone 1 LSEC":    ["FCN2", "FCN3", "C1QB", "C1QC", "CLEC1B"],
+        "Zone 2 LSEC":    ["CLEC4G", "CLEC4M", "LYVE1", "STAB1"],
+        "Zone 3 LSEC":    ["STAB2", "CD14", "ICAM1", "VCAM1"],
+        "Activated LSEC": ["PECAM1", "CDH5", "VWF", "KDR", "NOS3"]
+      }
+    },
+    "11": {
+      "label": { "zh": "Macrophage 巨噬细胞亚群 (Step 11)", "en": "Macrophage Subtypes (Step 11)" },
+      "target_cell_types": ["Macrophage"],
+      "markers": {
+        "Kupffer Cell":      ["VSIG4", "TIMD4", "MARCO", "CD163", "CLEC4F"],
+        "Monocyte-derived":  ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+        "Inflammatory Mac":  ["IL1B", "TNF", "CXCL8", "CCL3", "CCL4"],
+        "Anti-inflam Mac":   ["MRC1", "CD163", "IL10", "TGFB1", "FOLR2"],
+        "Proliferating Mac": ["MKI67", "TOP2A", "PCNA", "STMN1"]
+      },
+      "polarization_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"]
+      },
+      "module_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2"]
+      }
+    }
+  }
+}

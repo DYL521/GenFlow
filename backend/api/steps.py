@@ -148,7 +148,7 @@ async def reset_step_params(
     if step_num == 6 and "custom_markers" in stored:
         kept["custom_markers"] = stored["custom_markers"]
     elif step_num in (9, 10, 11):
-        for k in ("subtype_markers", "target_cell_types", "polarization_markers"):
+        for k in ("subtype_markers", "target_cell_types", "slot_label", "module_markers", "polarization_markers"):
             if k in stored:
                 kept[k] = stored[k]
     col = Project.get_motor_collection()

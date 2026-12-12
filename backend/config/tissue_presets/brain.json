@@ -1,0 +1,65 @@
+{
+  "id": "brain",
+  "order": 5,
+  "label": { "zh": "脑 / 中枢神经 (Brain/CNS)", "en": "Brain / CNS" },
+  "description": {
+    "zh": "中枢神经系统神经元、星形胶质、少突胶质与小胶质细胞图谱，内置 DAM/反应性胶质评分",
+    "en": "CNS neuron, astrocyte, oligodendrocyte, and microglia atlas with DAM & reactive glia modules"
+  },
+  "markers": {
+    "Excitatory_Neuron": ["SLC17A7", "CAMK2A", "SATB2", "NRGN", "SYT1", "SNAP25"],
+    "Inhibitory_Neuron": ["GAD1", "GAD2", "SLC32A1", "PVALB", "SST", "VIP"],
+    "Astrocyte":         ["AQP4", "GFAP", "SLC1A2", "SLC1A3", "ALDH1L1", "SOX9"],
+    "Oligodendrocyte":   ["MBP", "MOG", "PLP1", "MAG", "MOBP", "OPALIN"],
+    "OPC":               ["PDGFRA", "CSPG4", "VCAN", "OLIG1", "OLIG2"],
+    "Microglia":         ["P2RY12", "TMEM119", "CX3CR1", "AIF1", "CSF1R", "C1QA", "TREM2"],
+    "EC":                ["CLDN5", "FLT1", "PECAM1", "VWF", "ABCB1"],
+    "Pericyte":          ["PDGFRB", "RGS5", "ACTA2", "NOTCH3", "ABCC9"]
+  },
+  "subtype_steps": [9, 11],
+  "deg_cell_types": ["Microglia", "Astrocyte", "Excitatory_Neuron"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "星形胶质亚群 (Slot 1)", "en": "Astrocyte Subtypes (Slot 1)" },
+      "target_cell_types": ["Astrocyte"],
+      "markers": {
+        "Homeostatic Astro": ["SLC1A2", "SLC1A3", "GLUL", "AQP4", "MFGE8"],
+        "Reactive A1-like":  ["GFAP", "C3", "SERPINA3", "OSMR", "CHI3L1"],
+        "Neuroprotective A2":["S100A10", "EMP1", "CD109", "PTX3"],
+        "White-matter Astro":["GFAP", "CD44", "VIM", "CRYAB"]
+      },
+      "module_markers": {
+        "Reactivity":  ["GFAP", "VIM", "C3", "SERPINA3", "CHI3L1", "CD44"],
+        "Homeostasis": ["SLC1A2", "SLC1A3", "GLUL", "AQP4", "ALDH1L1"]
+      }
+    },
+    "10": {
+      "label": { "zh": "少突胶质谱系 (Slot 2)", "en": "Oligodendrocyte Lineage (Slot 2)" },
+      "target_cell_types": ["OPC", "Oligodendrocyte"],
+      "markers": {
+        "OPC":        ["PDGFRA", "CSPG4", "VCAN", "SOX6"],
+        "COP":        ["GPR17", "BCAS1", "FYN", "BMP4"],
+        "Mature Oligo":["MBP", "MOG", "PLP1", "OPALIN", "MOBP"]
+      }
+    },
+    "11": {
+      "label": { "zh": "小胶质细胞亚群 (Slot 3)", "en": "Microglia Subtypes (Slot 3)" },
+      "target_cell_types": ["Microglia"],
+      "markers": {
+        "Homeostatic MG": ["P2RY12", "TMEM119", "CX3CR1", "SELPLG", "CSF1R"],
+        "DAM":            ["TREM2", "APOE", "LPL", "SPP1", "CST7", "ITGAX", "CLEC7A"],
+        "IFN-Response MG":["ISG15", "IFIT3", "MX1", "STAT1", "IRF7"],
+        "MHC-II MG":      ["HLA-DRA", "HLA-DRB1", "CD74", "CTSS"],
+        "Proliferating MG":["MKI67", "TOP2A", "STMN1"]
+      },
+      "polarization_markers": {
+        "Homeostatic": ["P2RY12", "TMEM119", "CX3CR1", "CSF1R", "P2RY13"],
+        "DAM":         ["TREM2", "APOE", "SPP1", "LPL", "ITGAX", "GPNMB"]
+      },
+      "module_markers": {
+        "Homeostatic": ["P2RY12", "TMEM119", "CX3CR1", "CSF1R", "P2RY13"],
+        "DAM":         ["TREM2", "APOE", "SPP1", "LPL", "ITGAX", "GPNMB"]
+      }
+    }
+  }
+}

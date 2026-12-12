@@ -4,6 +4,44 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-12
+
+### Added
+- **Interactive UMAP Explorer & Lasso Selection**: Exported stratified compact `06_umap_coords.csv` in Step 06/`06b`, added columnar `/api/projects/{id}/umap-coords` & `/umap-lasso-summary` APIs, and built the HTML5 Canvas `UmapExplorer` component with zoom/pan, Cell Type / Group / Sample coloring, polygon Lasso selection breakdown, and 1-click CSV export.
+- **Publication Figure Studio**: Extended report palettes with **Nature (NPG)**, **Science (AAAS)**, **Lancet**, **JCO Oncology**, and **Okabe-Ito** colorblind-safe palettes alongside 300/600 DPI journal export presets.
+- **Million-Cell Scale & Elastic Compute (`BPCells` + K8s Work Pool)**: Added optional `BPCells` on-disk sparse matrix & `SketchData` helpers (`pipeline/r_scripts/utils/bpcells_helpers.R`), `bpcells_mode` parameter in Step 1, and optional Prefect Kubernetes Work Pool RBAC/Job template in `deploy/helm/genflow/templates/worker-job-pool.yaml`.
+- **Multi-Algorithm Communication Consensus (`liana`) & Step Plugin SDK**: Added optional `liana` consensus verification (`pipeline/r_scripts/utils/liana_helpers.R`) and standard declarative **Step Plugin Contract** (`backend/plugins/sdk.py`, `registry.py`, `GET /api/admin/plugins`, plus example `copykat-cnv` manifest).
+- **Audit-Grounded Copilot & GenFlow MCP Server**:
+  - Added evidence-backed Step 6 annotation Copilot (`GET /api/projects/{id}/annotation/suggestions`) and strictly audit-grounded bilingual *Results* drafter (`GET /api/projects/{id}/grounded-summary`).
+  - Built standard JSON-RPC 2.0 over stdio **GenFlow MCP Server** (`backend/mcp_server/server.py`) exposing 6 read-only research tools for external AI agents.
+
+## [1.3.0] - 2026-12-12
+
+### Added
+- **Prefect DAG Parallel Thread Budgeting**: Dynamically divides `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` / `MKL_NUM_THREADS` across concurrent post-annotation branch steps (Steps 7–11) based on `PIPELINE_BRANCH_CONCURRENCY`, preventing BLAS/OpenMP oversubscription while cutting end-to-end runtime.
+- **Standardized `.h5ad` (AnnData) Export**: Added Bioconductor `zellkonverter` (with `anndataR` fallback) via `pipeline/r_scripts/utils/h5ad_export.R` in Step 06 & `06b_apply_overrides.R` (`export_h5ad = True`), exporting raw counts, logcounts, UMAP/Harmony/PCA embeddings, and reviewed `cell_type`/donor metadata; exposed streaming download at `GET /api/projects/{id}/export/h5ad` and `/result` UI button.
+- **S3 / MinIO / R2 Object Storage Backend**: Implemented `S3Storage` via `boto3` for both the FastAPI API (`backend/services/storage.py`) and Prefect Worker (`backend/flows/storage.py`), sharing the unified `StorageBackend` contract with `LocalStorage` and Aliyun `OssStorage`.
+- **Shareable Read-Only Review Links (`/share/{token}`)**: Added `ShareLink` (SHA-256 hashed tokens, expiration, revocation, access counters), owner management endpoints (`/api/projects/{id}/shares`), public read-only reviewer endpoints (`/api/share/{token}/*`), `/result` share modal, and login-free `/share/[token]` review report page.
+- **Zero-Friction Open-Source Adoption**:
+  - Added `AUTH_MODE=local_single_user` for single-workstation login-free access (`POST /api/auth/local-session` + `AuthGuard` auto-session).
+  - Upgraded `.github/workflows/publish-ghcr.yml` with QEMU + multi-arch (`linux/amd64,linux/arm64`) builds for `backend` and `frontend` GHCR images.
+
+## [1.2.0] - 2026-12-12
+
+### Added
+- **Step 02 & Step 04 QC & Integration Hardening (`scater` + Dissociation Stress + `iLISI`/`cLISI` + `fastMNN`)**:
+  - Added per-sample enzymatic dissociation stress scoring (`FOS`/`JUN`/`HSP`, `02_dissociation_stress.png`, `02_dissociation_summary.csv`) with automated over-digestion warning in `02_qc_warnings.json`, plus `scater::isOutlier` multivariate MAD QC mode (`qc_method = "scater_mad"`).
+  - Added optional `batchelor::fastMNN` batch integration (`integration_method = "fastmnn"`) with automatic Harmony fallback, plus before/after **iLISI / cLISI** batch mixing & biological preservation metrics (`04_batch_metrics.csv`, `04_lisi_comparison.png`).
+- **Step 06 / `06b` Cluster-Free Neighborhood Differential Abundance (`miloR`)**:
+  - Added `pipeline/r_scripts/utils/milo_helpers.R` executing donor-level kNN neighborhood DA testing (`~ batch + group` when non-collinear) complementary to `speckle::propeller`, outputting `06_milo_da_results.csv`, `06_milo_beeswarm.png`, and `06_milo_nhood_graph.png`, and refreshing automatically after `06b_apply_overrides.R` human review edits.
+- **Declarative Community Tissue Preset Registry & Generalized Subtype Slots**:
+  - Extracted `TISSUE_PRESETS` into standalone JSON definitions under `backend/config/tissue_presets/` (`liver`, `pbmc`, `tme`, `lung`, `brain`, `kidney`, `generic`) loaded by `backend/models/tissue_registry.py`.
+  - Generalized Steps 09–11 into configurable subtype slots (`utils/subtype_runner.R`) supporting arbitrary Step 06 `target_cell_types`, custom `slot_label`, and per-slot `module_markers` while preserving liver defaults and legacy output filenames.
+- **Subtype Robust Module Scoring & Pseudotime Trajectories (`UCell` + `slingshot`)**:
+  - Upgraded subtype and functional/polarization module scoring to dataset-independent rank-based **`UCell`** (`module_score_method = "ucell"`, with automatic `AddModuleScore` fallback).
+  - Added built-in **`slingshot`** pseudotime trajectory inference (`trajectory_enable`, `trajectory_start_cluster`, optional `CytoTRACE2` root inference with transcriptional-complexity fallback), generating trajectory UMAP, group density, dynamic-gene heatmap, and `*_trajectory_genes.csv` / `*_pseudotime_summary.csv`.
+- **Report, Bilingual *Materials & Methods*, BibTeX & Quarto Sync**: Surfaced all `v1.2.0` figures/tables conditionally in `/result`, extended `/markers` for interactive target cell-type selection and custom slot naming, and added audit-backed citations for `scater`, `fastMNN`, `miloR`, `UCell`, and `slingshot`.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

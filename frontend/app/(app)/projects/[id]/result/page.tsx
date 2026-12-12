@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
-import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Printer, Sliders, Workflow } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Link2, Printer, Sliders, Workflow } from 'lucide-react'
+import { ShareReviewModal } from '@/components/business/ShareReviewModal/ShareReviewModal'
 import { Button } from '@/components/primitives/Button'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { fetchProjectAsset } from '@/lib/protected-assets'
@@ -18,6 +19,7 @@ import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, gen
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import { GeneExplorer } from '@/components/business/GeneExplorer'
+import { UmapExplorer } from '@/components/business/UmapExplorer/UmapExplorer'
 import styles from './styles.module.css'
 
 const ACCENT_MAP: Record<AccentName, string> = {
@@ -97,6 +99,7 @@ export default function ResultPage() {
     macProp: fig('11_mac_proportion.png'),
   }
   const [openCustomize, setOpenCustomize] = useState(false)
+  const [openShare, setOpenShare] = useState(false)
   const [config, setConfig] = useState<ReportConfig>(DEFAULT_REPORT_CONFIG)
   const [downloadingBundle, setDownloadingBundle] = useState(false)
   const [preparingPrint, setPreparingPrint] = useState(false)
@@ -276,10 +279,10 @@ export default function ResultPage() {
     bubbleFull: pickFigures(/^07_cellchat_bubble_full(?:_|\.png)/),
   }
   const renderedTables = new Set([
-    '02_qc_summary.csv', '02_doublet_rate.csv', '03_variable_features.csv',
+    '02_qc_summary.csv', '02_doublet_rate.csv', '02_dissociation_summary.csv', '03_variable_features.csv',
     '04_pca_variance.csv', '04_batch_metrics.csv', '05_cluster_composition.csv', '05_cluster_quality.csv',
     '05_cell_cluster_assignment.csv', '06_cell_annotation.csv', '06_singler_scores.csv',
-    '06_celltype_proportion.csv',
+    '06_milo_da_results.csv', '06_celltype_proportion.csv', '06_umap_coords.csv',
     '06_proportion_test.csv',
     ...degTables,
     ...enrichmentTables,
@@ -288,13 +291,22 @@ export default function ResultPage() {
     '09_ec_proportion.csv',
     '09_ec_proportion_stats.csv',
     '09_ec_subtype_markers.csv',
+    '09_ec_modules.csv',
+    '09_ec_trajectory_genes.csv',
+    '09_ec_pseudotime_summary.csv',
     '10_lsec_proportion.csv',
     '10_lsec_proportion_stats.csv',
     '10_lsec_subtype_markers.csv',
+    '10_lsec_modules.csv',
+    '10_lsec_trajectory_genes.csv',
+    '10_lsec_pseudotime_summary.csv',
     '11_mac_proportion.csv',
     '11_mac_proportion_stats.csv',
     '11_mac_polarization.csv',
+    '11_mac_modules.csv',
     '11_mac_subtype_markers.csv',
+    '11_mac_trajectory_genes.csv',
+    '11_mac_pseudotime_summary.csv',
   ])
   const appendixTables = tableNames.filter((name) => !renderedTables.has(name))
   const buildReportHtml = async () => {
@@ -525,6 +537,39 @@ export default function ResultPage() {
             </Button>
             <Button
               variant="outline"
+              leading={<Link2 size={14} />}
+              onClick={() => setOpenShare(true)}
+            >
+              {lang === 'zh' ? '分享审稿链接' : 'Share review link'}
+            </Button>
+            {assets?.has_h5ad && (
+              <Button
+                variant="outline"
+                leading={<Download size={14} />}
+                onClick={async () => {
+                  try {
+                    const token = localStorage.getItem('token') || ''
+                    const res = await fetch(`/api/projects/${id}/export/h5ad`, {
+                      headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    })
+                    if (!res.ok) throw new Error('Download failed')
+                    const blob = await res.blob()
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `${reportName || id}_annotated.h5ad`
+                    a.click()
+                    URL.revokeObjectURL(url)
+                  } catch {
+                    toastBus.emit({ type: 'error', message: lang === 'zh' ? '下载 .h5ad 失败' : 'Failed to download .h5ad' })
+                  }
+                }}
+              >
+                {lang === 'zh' ? '导出 .h5ad' : 'Export .h5ad'}
+              </Button>
+            )}
+            <Button
+              variant="outline"
               leading={<Download size={14} />}
               onClick={downloadResultBundle}
               loading={downloadingBundle}
@@ -608,10 +653,16 @@ export default function ResultPage() {
               <ReportFigure src={FIGS.qcPre} alt="QC before filtering" caption={lang === 'zh' ? '过滤前质控指标分布。' : 'QC metrics before filtering.'} />
               <ReportFigure src={FIGS.qcPost} alt="QC after filtering" caption={lang === 'zh' ? '过滤后质控指标分布。' : 'QC metrics after filtering.'} />
               <ReportFigure src={FIGS.qcScatter} alt="QC scatter" caption={lang === 'zh' ? '质控指标散点关系。' : 'QC metric scatter relationships.'} height={280} />
+              {figureNames.includes('02_dissociation_stress.png') && (
+                <ReportFigure src={fig('02_dissociation_stress.png')} alt="Dissociation stress score" caption={lang === 'zh' ? '各样本解离应激转录本（FOS/JUN/HSP）占比分布，虚线为 5% 参考线。' : 'Per-sample dissociation stress transcript percentage (FOS/JUN/HSP); dashed line marks 5% reference.'} height={280} />
+              )}
             </div>
             <div id="step2-tables" className={styles.tableGrid}>
               <DataTable projectId={id} filename="02_qc_summary.csv" title={lang === 'zh' ? '各样本质控汇总' : 'Per-sample QC summary'} description={lang === 'zh' ? '每个样本过滤前后的细胞数、保留率与 nFeature / 线粒体比例中位数。' : 'Cells before/after filtering, retention, and median nFeature / mt% per sample.'} limit={config.tablePageSize} />
               <DataTable projectId={id} filename="02_doublet_rate.csv" title={lang === 'zh' ? '双细胞比例' : 'Doublet rate'} description={lang === 'zh' ? '各样本 scDblFinder 双细胞检出比例。' : 'Per-sample scDblFinder doublet fraction.'} limit={config.tablePageSize} />
+              {tableNames.includes('02_dissociation_summary.csv') && (
+                <DataTable projectId={id} filename="02_dissociation_summary.csv" title={lang === 'zh' ? '解离应激汇总 (FOS/JUN/HSP)' : 'Dissociation stress summary'} description={lang === 'zh' ? '各样本解离应激转录本中位数、均值与高应激（>5%）细胞占比。' : 'Per-sample median/mean dissociation stress % and fraction of high-stress (>5%) cells.'} limit={config.tablePageSize} />
+              )}
             </div>
           </section>
         )}
@@ -647,6 +698,9 @@ export default function ResultPage() {
             />
             <div id="step4-figures" className={styles.figureGrid2}>
               <ReportFigure src={FIGS.batch} alt="Batch correction UMAP" caption={lang === 'zh' ? '批次矫正前后 UMAP 对比（按样本 / 分组着色）。' : 'Before vs. after batch correction UMAP (colored by sample / group).'} height={360} />
+              {figureNames.includes('04_lisi_comparison.png') && (
+                <ReportFigure src={fig('04_lisi_comparison.png')} alt="iLISI and cLISI comparison" caption={lang === 'zh' ? '批次整合前后 iLISI（越高混合越充分）与 cLISI（越接近 1 生物学分组越保留）分布对比。' : 'Before vs. after integration iLISI (higher = better mixing) and cLISI (closer to 1 = biological preservation).'} height={360} />
+              )}
             </div>
             <div id="step4-tables" className={styles.tableGrid}>
               {tableNames.includes('04_batch_metrics.csv') && (
@@ -708,6 +762,12 @@ export default function ResultPage() {
               <ReportFigure src={FIGS.proportion} alt="Cell-type proportions" caption={lang === 'zh' ? '各组细胞类型比例。' : 'Cell-type proportions by group.'} height={300} />
               <ReportFigure src={FIGS.proportionSample} alt="Cell-type proportions by sample" caption={lang === 'zh' ? '各样本细胞类型比例。' : 'Cell-type proportions by sample.'} height={300} />
               <ReportFigure src={FIGS.proportionBox} alt="Cell-type proportion boxplot" caption={lang === 'zh' ? '细胞比例组间分布。' : 'Between-group cell proportion distribution.'} height={300} />
+              {figureNames.includes('06_milo_beeswarm.png') && (
+                <ReportFigure src={fig('06_milo_beeswarm.png')} alt="miloR differential abundance beeswarm" caption={lang === 'zh' ? 'miloR 无聚类偏差 kNN 邻域差异丰度蜂群图（SpatialFDR 高亮显著富集/耗竭邻域）。' : 'miloR cluster-free kNN neighborhood differential abundance beeswarm plot (colored by SpatialFDR).'} height={320} />
+              )}
+              {figureNames.includes('06_milo_nhood_graph.png') && (
+                <ReportFigure src={fig('06_milo_nhood_graph.png')} alt="miloR neighborhood graph" caption={lang === 'zh' ? 'miloR 邻域网络在 UMAP 空间的 logFC 分布（与 propeller 供体级检验互补）。' : 'miloR neighborhood graph overlaid on UMAP colored by logFC (complementary to propeller).'} height={320} />
+              )}
             </div>
             <ReportFigure src={FIGS.featureMarkers} alt="Feature marker plots" caption={lang === 'zh' ? '代表性 marker 在 UMAP 上的表达分布。' : 'Representative marker expression on UMAP.'} height={360} />
             <ReportFigure src={FIGS.dotMarkers} alt="Marker dot plot" caption={lang === 'zh' ? 'Marker 表达点图。点大小表示表达细胞比例，颜色表示平均表达水平。横向滚动查看基因，或打开大图。' : 'Marker dot plot. Size indicates expressing-cell fraction; color indicates mean expression. Scroll horizontally or open the full figure.'} height={300} wide />
@@ -722,6 +782,9 @@ export default function ResultPage() {
               {tableNames.includes('06_singler_scores.csv') && (
                 <DataTable projectId={id} filename="06_singler_scores.csv" title={lang === 'zh' ? 'SingleR 参考图谱交叉验证表' : 'SingleR reference cross-check'} description={lang === 'zh' ? 'Marker 自动注释与 SingleR 参考图谱预测结果及一致性状态。' : 'Marker-based labels compared against SingleR reference atlas predictions and consensus status.'} limit={config.tablePageSize} />
               )}
+              {tableNames.includes('06_milo_da_results.csv') && (
+                <DataTable projectId={id} filename="06_milo_da_results.csv" title={lang === 'zh' ? 'miloR 邻域差异丰度检验表' : 'miloR neighborhood DA results'} description={lang === 'zh' ? '按供体建图统计的 kNN 邻域 logFC、SpatialFDR 及所属主细胞类型。' : 'Donor-level kNN neighborhood logFC, SpatialFDR, and annotated cell type.'} limit={config.tablePageSize} />
+              )}
               <DataTable projectId={id} filename="06_cell_annotation.csv" title={lang === 'zh' ? '细胞-类型归属表' : 'Cell → cell-type assignment'} description={lang === 'zh' ? '每个细胞的最终细胞类型（含 cluster / 样本 / 分组，可搜索）—— 即“每一类由哪些细胞组成”。' : 'Final cell type per cell (with cluster / sample / group; searchable).'} limit={config.tablePageSize} />
             </div>
             <GeneExplorer
@@ -733,6 +796,9 @@ export default function ResultPage() {
                 return typeof org === 'string' ? org : undefined
               })()}
             />
+            {tableNames.includes('06_umap_coords.csv') && (
+              <UmapExplorer projectId={id} lang={lang} colors={config.chartPalette} />
+            )}
           </section>
         )}
 
@@ -781,11 +847,29 @@ export default function ResultPage() {
                 </div>
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.ecProp} alt="EC subtype proportions" caption={lang === 'zh' ? 'EC 亚群比例。' : 'EC subtype proportions.'} height={300} />
+                  {figureNames.includes('09_ec_modules.png') && (
+                    <ReportFigure src={fig('09_ec_modules.png')} alt="Slot 1 functional modules" caption={lang === 'zh' ? '亚群功能模块评分分布（UCell / AddModuleScore）。' : 'Subtype functional module score distributions (UCell / AddModuleScore).'} height={300} />
+                  )}
+                  {figureNames.includes('09_ec_trajectory_umap.png') && (
+                    <ReportFigure src={fig('09_ec_trajectory_umap.png')} alt="Slot 1 slingshot trajectory" caption={lang === 'zh' ? 'slingshot 拟时序轨迹 UMAP 与主曲线。' : 'slingshot pseudotime trajectory UMAP with principal curves.'} height={300} />
+                  )}
+                  {figureNames.includes('09_ec_trajectory_density.png') && (
+                    <ReportFigure src={fig('09_ec_trajectory_density.png')} alt="Slot 1 pseudotime density" caption={lang === 'zh' ? '各实验组沿拟时序密度分布。' : 'Group pseudotime density distributions.'} height={300} />
+                  )}
+                  {figureNames.includes('09_ec_trajectory_heatmap.png') && (
+                    <ReportFigure src={fig('09_ec_trajectory_heatmap.png')} alt="Slot 1 dynamic genes heatmap" caption={lang === 'zh' ? '沿拟时序显著变化的 Top 动态基因热图。' : 'Top dynamic genes changing along pseudotime.'} height={340} />
+                  )}
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="09_ec_proportion.csv" title={lang === 'zh' ? 'EC 亚群比例表' : 'EC subtype proportions'} limit={config.tablePageSize} />
                   {tableNames.includes('09_ec_proportion_stats.csv') && (
                     <DataTable projectId={id} filename="09_ec_proportion_stats.csv" title={lang === 'zh' ? 'EC 亚群供体级比例检验 (propeller)' : 'EC subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
+                  )}
+                  {tableNames.includes('09_ec_modules.csv') && (
+                    <DataTable projectId={id} filename="09_ec_modules.csv" title={lang === 'zh' ? '亚群功能模块评分表' : 'Subtype functional module scores'} limit={config.tablePageSize} />
+                  )}
+                  {tableNames.includes('09_ec_trajectory_genes.csv') && (
+                    <DataTable projectId={id} filename="09_ec_trajectory_genes.csv" title={lang === 'zh' ? '拟时序动态基因表 (slingshot)' : 'Trajectory dynamic genes (slingshot)'} limit={config.tablePageSize} />
                   )}
                   <DataTable projectId={id} filename="09_ec_subtype_markers.csv" title={lang === 'zh' ? 'EC 亚群 Top Marker' : 'EC subtype top markers'} limit={config.tablePageSize} />
                 </div>
@@ -802,11 +886,29 @@ export default function ResultPage() {
                 </div>
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.lsecProp} alt="LSEC subtype proportions" caption={lang === 'zh' ? 'LSEC 亚群比例。' : 'LSEC subtype proportions.'} height={300} />
+                  {figureNames.includes('10_lsec_modules.png') && (
+                    <ReportFigure src={fig('10_lsec_modules.png')} alt="Slot 2 functional modules" caption={lang === 'zh' ? '亚群功能模块评分分布（UCell / AddModuleScore）。' : 'Subtype functional module score distributions (UCell / AddModuleScore).'} height={300} />
+                  )}
+                  {figureNames.includes('10_lsec_trajectory_umap.png') && (
+                    <ReportFigure src={fig('10_lsec_trajectory_umap.png')} alt="Slot 2 slingshot trajectory" caption={lang === 'zh' ? 'slingshot 拟时序轨迹 UMAP 与主曲线。' : 'slingshot pseudotime trajectory UMAP with principal curves.'} height={300} />
+                  )}
+                  {figureNames.includes('10_lsec_trajectory_density.png') && (
+                    <ReportFigure src={fig('10_lsec_trajectory_density.png')} alt="Slot 2 pseudotime density" caption={lang === 'zh' ? '各实验组沿拟时序密度分布。' : 'Group pseudotime density distributions.'} height={300} />
+                  )}
+                  {figureNames.includes('10_lsec_trajectory_heatmap.png') && (
+                    <ReportFigure src={fig('10_lsec_trajectory_heatmap.png')} alt="Slot 2 dynamic genes heatmap" caption={lang === 'zh' ? '沿拟时序显著变化的 Top 动态基因热图。' : 'Top dynamic genes changing along pseudotime.'} height={340} />
+                  )}
                 </div>
                 <div className={styles.tableGrid}>
                   <DataTable projectId={id} filename="10_lsec_proportion.csv" title={lang === 'zh' ? 'LSEC 亚群比例表' : 'LSEC subtype proportions'} limit={config.tablePageSize} />
                   {tableNames.includes('10_lsec_proportion_stats.csv') && (
                     <DataTable projectId={id} filename="10_lsec_proportion_stats.csv" title={lang === 'zh' ? 'LSEC 亚群供体级比例检验 (propeller)' : 'LSEC subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
+                  )}
+                  {tableNames.includes('10_lsec_modules.csv') && (
+                    <DataTable projectId={id} filename="10_lsec_modules.csv" title={lang === 'zh' ? '亚群功能模块评分表' : 'Subtype functional module scores'} limit={config.tablePageSize} />
+                  )}
+                  {tableNames.includes('10_lsec_trajectory_genes.csv') && (
+                    <DataTable projectId={id} filename="10_lsec_trajectory_genes.csv" title={lang === 'zh' ? '拟时序动态基因表 (slingshot)' : 'Trajectory dynamic genes (slingshot)'} limit={config.tablePageSize} />
                   )}
                   <DataTable projectId={id} filename="10_lsec_subtype_markers.csv" title={lang === 'zh' ? 'LSEC 亚群 Top Marker' : 'LSEC subtype top markers'} limit={config.tablePageSize} />
                 </div>
@@ -824,7 +926,16 @@ export default function ResultPage() {
                 <div className={styles.figureGrid2}>
                   <ReportFigure src={FIGS.macProp} alt="Macrophage subtype proportions" caption={lang === 'zh' ? 'Macrophage 亚群比例。' : 'Macrophage subtype proportions.'} height={300} />
                   {figureNames.includes('11_mac_polarization.png') && (
-                    <ReportFigure src={fig('11_mac_polarization.png')} alt="Macrophage M1/M2 polarization" caption={lang === 'zh' ? '巨噬细胞 M1/M2 极化评分分布与组间检验。' : 'Macrophage M1/M2 polarization score distribution and group comparison.'} height={300} />
+                    <ReportFigure src={fig('11_mac_polarization.png')} alt="Macrophage M1/M2 polarization" caption={lang === 'zh' ? '巨噬细胞功能 / M1/M2 极化评分分布与组间检验（UCell / AddModuleScore）。' : 'Macrophage functional / M1/M2 polarization score distribution and group comparison.'} height={300} />
+                  )}
+                  {figureNames.includes('11_mac_trajectory_umap.png') && (
+                    <ReportFigure src={fig('11_mac_trajectory_umap.png')} alt="Macrophage slingshot trajectory" caption={lang === 'zh' ? '巨噬细胞 slingshot 拟时序轨迹 UMAP 与主曲线。' : 'Macrophage slingshot pseudotime trajectory UMAP with principal curves.'} height={300} />
+                  )}
+                  {figureNames.includes('11_mac_trajectory_density.png') && (
+                    <ReportFigure src={fig('11_mac_trajectory_density.png')} alt="Macrophage pseudotime density" caption={lang === 'zh' ? '巨噬细胞各实验组沿拟时序密度分布。' : 'Macrophage group pseudotime density distributions.'} height={300} />
+                  )}
+                  {figureNames.includes('11_mac_trajectory_heatmap.png') && (
+                    <ReportFigure src={fig('11_mac_trajectory_heatmap.png')} alt="Macrophage dynamic genes heatmap" caption={lang === 'zh' ? '巨噬细胞沿拟时序显著变化的 Top 动态基因热图。' : 'Top dynamic genes changing along macrophage pseudotime.'} height={340} />
                   )}
                 </div>
                 <div className={styles.tableGrid}>
@@ -833,7 +944,10 @@ export default function ResultPage() {
                     <DataTable projectId={id} filename="11_mac_proportion_stats.csv" title={lang === 'zh' ? 'Macrophage 亚群供体级比例检验 (propeller)' : 'Macrophage subtype donor-level proportion test (propeller)'} limit={config.tablePageSize} />
                   )}
                   <DataTable projectId={id} filename="11_mac_subtype_markers.csv" title={lang === 'zh' ? 'Macrophage 亚群 Top Marker' : 'Mac subtype top markers'} limit={config.tablePageSize} />
-                  <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 极化评分' : 'Macrophage polarization'} limit={config.tablePageSize} />
+                  <DataTable projectId={id} filename="11_mac_polarization.csv" title={lang === 'zh' ? 'Macrophage 功能/极化评分' : 'Macrophage functional/polarization scores'} limit={config.tablePageSize} />
+                  {tableNames.includes('11_mac_trajectory_genes.csv') && (
+                    <DataTable projectId={id} filename="11_mac_trajectory_genes.csv" title={lang === 'zh' ? 'Macrophage 拟时序动态基因表 (slingshot)' : 'Macrophage trajectory dynamic genes (slingshot)'} limit={config.tablePageSize} />
+                  )}
                 </div>
               </SubSection>
             )}
@@ -1025,6 +1139,12 @@ export default function ResultPage() {
         projectId={id}
         config={config}
         onChange={setConfig}
+      />
+      <ShareReviewModal
+        projectId={id}
+        open={openShare}
+        lang={lang}
+        onClose={() => setOpenShare(false)}
       />
     </div>
     </ChartCfgContext.Provider>

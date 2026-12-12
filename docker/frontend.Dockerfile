@@ -1,8 +1,11 @@
+# Build context: repository root (.)
+#   docker build -f docker/frontend.Dockerfile -t genflow-frontend:latest .
+
 # Stage 1: deps
 FROM node:20-slim AS deps
 WORKDIR /app
 ARG NPM_REGISTRY=""
-COPY package.json package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json* ./
 RUN --mount=type=cache,target=/root/.npm \
     if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
  && npm ci
@@ -11,7 +14,7 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM node:20-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY frontend/ .
 ENV NEXT_TELEMETRY_DISABLED=1
 # 空值覆盖，确保 Docker 镜像里使用相对 URL，由 nginx 代理路由
 ENV NEXT_PUBLIC_API_URL=""

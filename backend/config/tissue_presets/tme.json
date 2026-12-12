@@ -1,0 +1,77 @@
+{
+  "id": "tme",
+  "order": 3,
+  "label": { "zh": "肿瘤微环境 (TME)", "en": "Tumor Microenvironment (TME)" },
+  "description": {
+    "zh": "实体瘤微环境图谱，覆盖肿瘤上皮、浸润淋巴细胞、TAM 与 CAF 亚群及耗竭/细胞毒性评分",
+    "en": "Solid tumor microenvironment atlas with T-cell, TAM, and CAF subtyping & exhaustion/cytotoxicity modules"
+  },
+  "markers": {
+    "Tumor_Epithelial": ["EPCAM", "KRT8", "KRT18", "KRT19", "CDH1", "CLDN4"],
+    "T_cell":           ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "CD8A", "CD4"],
+    "NK_cell":          ["GNLY", "NKG7", "KLRD1", "KLRF1", "PRF1", "NCAM1"],
+    "B_cell":           ["MS4A1", "CD79A", "CD79B", "CD19", "BANK1"],
+    "Plasma_cell":      ["JCHAIN", "MZB1", "SDC1", "TNFRSF17", "XBP1"],
+    "Macrophage":       ["CD68", "CD163", "C1QA", "C1QB", "APOE", "SPP1", "TREM2"],
+    "Monocyte":         ["CD14", "S100A8", "S100A9", "VCAN", "FCN1"],
+    "DC":               ["CD1C", "FCER1A", "CLEC9A", "LAMP3", "CCR7"],
+    "CAF":              ["COL1A1", "COL1A2", "FAP", "ACTA2", "POSTN", "DCN", "LUM"],
+    "EC":               ["PECAM1", "VWF", "CDH5", "CLDN5", "PLVAP", "ACKR1"],
+    "Mast_cell":        ["TPSAB1", "TPSB2", "CPA3", "KIT", "MS4A2"],
+    "Neutrophil":       ["FCGR3B", "CSF3R", "CXCR2", "S100A8", "CXCL8"]
+  },
+  "subtype_steps": [9, 10, 11],
+  "deg_cell_types": ["T_cell", "Macrophage", "CAF"],
+  "subtype_configs": {
+    "9": {
+      "label": { "zh": "T 细胞耗竭与效应亚群 (Slot 1)", "en": "T-cell Effector / Exhaustion Subtypes (Slot 1)" },
+      "target_cell_types": ["T_cell"],
+      "markers": {
+        "CD8 Effector":  ["CD8A", "GZMB", "PRF1", "FGFBP2", "CX3CR1"],
+        "CD8 Exhausted": ["CD8A", "PDCD1", "LAG3", "HAVCR2", "TIGIT", "TOX", "ENTPD1"],
+        "CD8 TissueRes": ["CD8A", "ITGAE", "ZNF683", "CXCR6", "CD69"],
+        "Treg":          ["FOXP3", "IL2RA", "CTLA4", "TNFRSF4", "TIGIT"],
+        "CD4 Tfh/Helper":["CD4", "CXCL13", "IL7R", "CCR7", "ICOS"],
+        "Proliferating T":["MKI67", "TOP2A", "STMN1", "PCNA"]
+      },
+      "module_markers": {
+        "Cytotoxicity": ["GZMA", "GZMB", "PRF1", "GNLY", "NKG7", "IFNG"],
+        "Exhaustion":   ["PDCD1", "LAG3", "HAVCR2", "TIGIT", "TOX", "CTLA4", "ENTPD1"]
+      }
+    },
+    "10": {
+      "label": { "zh": "CAF 成纤维亚群 (Slot 2)", "en": "CAF Subtypes (Slot 2)" },
+      "target_cell_types": ["CAF"],
+      "markers": {
+        "myCAF": ["ACTA2", "TAGLN", "MYL9", "POSTN", "MMP11", "COL11A1"],
+        "iCAF":  ["IL6", "CXCL12", "CXCL14", "CFD", "DPT", "PDGFRA"],
+        "apCAF": ["HLA-DRA", "HLA-DRB1", "CD74", "SLPI"],
+        "vCAF":  ["RGS5", "MCAM", "NOTCH3", "PDGFRB", "MYH11"]
+      },
+      "module_markers": {
+        "ECM_Remodeling": ["COL1A1", "COL3A1", "FN1", "POSTN", "MMP11", "LOXL2"],
+        "Inflammatory":   ["IL6", "CXCL12", "CXCL14", "CCL2", "CFD"]
+      }
+    },
+    "11": {
+      "label": { "zh": "TAM 肿瘤相关巨噬细胞亚群 (Slot 3)", "en": "TAM Subtypes (Slot 3)" },
+      "target_cell_types": ["Macrophage"],
+      "markers": {
+        "SPP1+ TAM":     ["SPP1", "FN1", "VEGFA", "MMP9", "TREM2"],
+        "C1Q+ TAM":      ["C1QA", "C1QB", "C1QC", "APOE", "FOLR2"],
+        "Inflammatory":  ["IL1B", "TNF", "CXCL8", "CCL3", "NLRP3"],
+        "FCN1+ MonoMac": ["FCN1", "S100A8", "S100A9", "VCAN", "CD14"],
+        "Proliferating": ["MKI67", "TOP2A", "STMN1"]
+      },
+      "polarization_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2", "SPP1"]
+      },
+      "module_markers": {
+        "M1": ["CD86", "NOS2", "TNF", "IL1B", "CXCL9", "CXCL10", "IL6"],
+        "M2": ["CD163", "MRC1", "ARG1", "IL10", "TGFB1", "FOLR2", "SPP1"],
+        "Angiogenesis": ["VEGFA", "SPP1", "HIF1A", "MMP9", "ADM"]
+      }
+    }
+  }
+}

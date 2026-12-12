@@ -114,13 +114,15 @@ def test_oss_storage_crud_and_presign(monkeypatch):
     assert not st.exists("projects/p1/results/summary.json")
 
 
-def test_get_storage_factory_and_reserved_s3(tmp_path, monkeypatch):
+def test_get_storage_factory_and_s3_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "storage_backend", "s3")
-    with pytest.raises(NotImplementedError, match="S3 storage backend is reserved"):
+    monkeypatch.setattr(settings, "s3_bucket", "")
+    with pytest.raises(StorageNotConfiguredError, match="S3_BUCKET"):
         get_storage()
 
     monkeypatch.setattr(settings, "storage_backend", "auto")
     monkeypatch.setattr(settings, "oss_access_key_id", "")
+    monkeypatch.setattr(settings, "s3_bucket", "")
     monkeypatch.setattr(settings, "local_storage_root", str(tmp_path))
     assert get_storage().kind == "local"
 

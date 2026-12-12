@@ -1,0 +1,55 @@
+{{- if .Values.k8sWorkPool.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "genflow.fullname" . }}-k8s-pool
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "genflow.fullname" . }}-k8s-pool
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "genflow.fullname" . }}-k8s-pool
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "genflow.fullname" . }}-k8s-pool
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "genflow.fullname" . }}-k8s-pool
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "genflow.fullname" . }}-k8s-job-template
+  labels:
+    {{- include "genflow.labels" . | nindent 4 }}
+data:
+  base-job-template.json: |
+    {
+      "job_configuration": {
+        "namespace": "{{ .Release.Namespace }}",
+        "image": "{{ .Values.worker.image.repository }}:{{ .Values.worker.image.tag }}",
+        "cpu_limit": "{{ .Values.k8sWorkPool.defaultCpuLimit }}",
+        "memory_limit": "{{ .Values.k8sWorkPool.defaultMemoryLimit }}",
+        "service_account_name": "{{ include "genflow.fullname" . }}-k8s-pool"
+      }
+    }
+{{- end }}

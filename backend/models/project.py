@@ -6,6 +6,12 @@ from typing import List, Optional
 from beanie import Document, PydanticObjectId
 from pydantic import BaseModel, Field
 
+from models.tissue_registry import (
+    TISSUE_PRESETS,
+    get_preset_subtype_config,
+    get_tissue_preset,
+)
+
 # ── Shared sub-models ────────────────────────────────────────────────────────
 
 class GroupDef(BaseModel):
@@ -65,7 +71,7 @@ class Project(Document):
     # Tissue preset (see TISSUE_PRESETS): picks the default marker library for
     # step 6, which subtype steps (9-11) run by default, and step 8's DEG cell
     # types. Existing projects predate presets and were all liver → default.
-    tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | generic")
+    tissue_preset: str = Field(default="liver", description="组织预设：liver | pbmc | tme | lung | brain | kidney | generic")
     # Which STEP_DEFAULT_PARAMS generation this project resolves defaults from.
     # Missing on documents created before versioning -> 1 (legacy values).
     param_defaults_version: int = Field(default=1, description="默认参数版本；旧项目为 1，保持其原有默认值")
@@ -113,7 +119,7 @@ class Project(Document):
         ]
 
     def get_preset(self) -> dict:
-        return TISSUE_PRESETS.get(self.tissue_preset) or TISSUE_PRESETS["liver"]
+        return get_tissue_preset(self.tissue_preset)
 
     def get_default_step_params(self, step_num: int) -> dict:
         """Defaults for this project before any user override: the catalog,
@@ -153,16 +159,22 @@ class Project(Document):
     def has_custom_subtype_markers(self, step_num: int) -> bool:
         stored = self.step_params.get(str(step_num)) or {}
         custom = stored.get("subtype_markers")
+        custom_targets = stored.get("target_cell_types")
+        custom_label = stored.get("slot_label")
+        custom_mod = stored.get("module_markers")
         custom_pol = stored.get("polarization_markers") if step_num == 11 else None
         return bool(
             (isinstance(custom, dict) and len(custom) > 0)
+            or (isinstance(custom_targets, list) and len(custom_targets) > 0)
+            or (isinstance(custom_label, str) and bool(custom_label.strip()))
+            or (isinstance(custom_mod, dict) and len(custom_mod) > 0)
             or (isinstance(custom_pol, dict) and len(custom_pol) > 0)
         )
 
     def get_subtype_config(self, step_num: int) -> dict:
-        """Effective subtype panel for steps 9/10/11: user override if present,
-        else the builtin default from DEFAULT_SUBTYPE_CONFIGS."""
-        base = DEFAULT_SUBTYPE_CONFIGS.get(str(step_num)) or {}
+        """Effective subtype slot config for steps 9/10/11: user override if
+        present, else the project's tissue preset slot, else DEFAULT_SUBTYPE_CONFIGS."""
+        base = get_preset_subtype_config(self.tissue_preset, step_num, DEFAULT_SUBTYPE_CONFIGS)
         stored = self.step_params.get(str(step_num)) or {}
         custom = stored.get("subtype_markers")
         markers = (
@@ -176,18 +188,32 @@ class Project(Document):
             if isinstance(custom_targets, list) and len(custom_targets) > 0
             else list(base.get("target_cell_types") or [])
         )
+        base_label = base.get("label") or DEFAULT_SUBTYPE_CONFIGS.get(str(step_num), {}).get("label") or {"zh": f"亚群槽位 {step_num}", "en": f"Subtype Slot {step_num}"}
+        custom_label = stored.get("slot_label")
+        slot_label = custom_label.strip() if isinstance(custom_label, str) and custom_label.strip() else None
+
+        # Generalized functional module markers (all subtype slots; step 11 stays
+        # backwards-compatible with `polarization_markers`).
+        custom_mod = stored.get("module_markers")
+        custom_pol = stored.get("polarization_markers") if step_num == 11 else None
+        base_mod = base.get("module_markers") or base.get("polarization_markers") or {}
+        if isinstance(custom_mod, dict) and len(custom_mod) > 0:
+            module_markers = {k: list(v) for k, v in custom_mod.items()}
+        elif isinstance(custom_pol, dict) and len(custom_pol) > 0:
+            module_markers = {k: list(v) for k, v in custom_pol.items()}
+        else:
+            module_markers = {k: list(v) for k, v in base_mod.items()}
+
         out = {
+            "label": base_label,
+            "slot_label": slot_label,
             "target_cell_types": targets,
             "markers": markers,
+            "module_markers": module_markers,
             "is_custom": self.has_custom_subtype_markers(step_num),
         }
         if step_num == 11:
-            custom_pol = stored.get("polarization_markers")
-            out["polarization_markers"] = (
-                {k: list(v) for k, v in custom_pol.items()}
-                if isinstance(custom_pol, dict) and len(custom_pol) > 0
-                else {k: list(v) for k, v in (base.get("polarization_markers") or {}).items()}
-            )
+            out["polarization_markers"] = dict(module_markers)
         return out
 
     class Settings:
@@ -208,31 +234,38 @@ class Project(Document):
 PARAM_DEFAULTS_VERSION = 2
 
 STEP_DEFAULT_PARAMS: dict = {
-    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True},
+    1:  {"min_cells": 3, "min_features": 200, "organism": "human", "gene_id_harmonize": True, "bpcells_mode": "auto"},
     2:  {"min_genes": 200, "max_genes": 5000, "max_mt_pct": 20, "max_percent_hb": 5,
-        "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3},
+        "decontx_enable": True, "doublet_enable": True, "qc_method": "fixed", "qc_nmads": 3,
+        "dissociation_score": True},
     3:  {"method": "LogNormalize", "n_variable_features": 2000,
         "scale_factor": 10000, "regress_vars": ["percent.mt"],
         "cellcycle_score": True},  # LogNormalize is more memory-efficient for large cohorts
-    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "orig.ident", "theta": 2, "max_iter": 20},
+    4:  {"integration_method": "harmony", "enable_harmony": True, "batch_key": "orig.ident",
+        "theta": 2, "max_iter": 20, "compute_lisi": True},
     5:  {"n_pcs": 30, "resolution": 0.6, "n_neighbors": 30, "cluster_algo": "Louvain"},
     6:  {"marker_source": "builtin", "min_pct": 0.25, "min_logfc": 0.25,
         "top_markers_per_cluster": 10, "confidence_min": 0.3, "proportion_test": True,
-        "singler_enable": True, "singler_ref": "auto"},
+        "singler_enable": True, "singler_ref": "auto",
+        "milo_enable": True, "milo_k": 30, "milo_prop": 0.1, "milo_fdr": 0.1,
+        "export_h5ad": True},
     # database (step 7) / organism (step 8) are injected per-run from the
     # project-level organism on step 1 — not stored here, to avoid showing a
     # stale species in the report.
     7:  {"min_cells": 10, "compute_centrality": True,
         "db_subset": ["Secreted Signaling", "ECM-Receptor", "Cell-Cell Contact"],
-        "focus_cell_type": ""},
+        "focus_cell_type": "", "liana_consensus": True},
     8:  {"deg_method": "pseudobulk", "deg_test": "wilcox",
         "pvalue_cutoff": 0.05, "log2fc_cutoff": 0.585, "qvalue_cutoff": 0.2,
         "p_adj_method": "BH", "top_terms": 20, "gsea_enable": True,
         "gsea_rank_metric": "log2fc", "filter_housekeeping": True,
         "decoupler_enable": True, "decoupler_top_tfs": 20},
-    9:  {"subtype_resolution": 0.4, "enabled": True},
-    10: {"subtype_resolution": 0.4, "enabled": True},
-    11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True},
+    9:  {"subtype_resolution": 0.4, "enabled": True, "module_score_method": "ucell",
+        "trajectory_enable": True, "trajectory_start_cluster": ""},
+    10: {"subtype_resolution": 0.4, "enabled": True, "module_score_method": "ucell",
+        "trajectory_enable": True, "trajectory_start_cluster": ""},
+    11: {"subtype_resolution": 0.5, "enabled": True, "polarization_score": True,
+        "module_score_method": "ucell", "trajectory_enable": True, "trajectory_start_cluster": ""},
     12: {"title": ""},
 }
 
@@ -251,11 +284,13 @@ LEGACY_DEFAULT_OVERRIDES: dict = {
 
 # Backend parameters without a control in the web UI, and why.
 BACKEND_ONLY_PARAMS: dict = {
-    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"},
+    1:  {"gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples",
+         "bpcells_mode": "auto enables BPCells on-disk sparse matrices for >100k-cell cohorts"},
     4:  {"enable_harmony": "legacy switch; integration_method decides"},
     6:  {"marker_source": "derived: 'custom' when the project has a custom marker library",
          "proportion_test": "always on; no UI control yet"},
-    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"},
+    7:  {"focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift",
+         "liana_consensus": "optional multi-method consensus verification via liana when installed"},
     8:  {"deg_method": "pseudobulk with automatic Wilcoxon fallback; not user-selectable",
          "gsea_rank_metric": "editable via Step 8 param schema (default: log2fc; optional: signed_stat)",
          "filter_housekeeping": "filters MT/ribo/housekeeping genes before ORA/GSEA (default: true)"},
@@ -272,7 +307,9 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "min_genes",      "label": "最少基因数",           "label_en": "Min detected genes",   "type": "int",   "desc": "过滤低质量细胞",          "desc_en": "Lower bound to filter low-quality cells"},
         {"key": "max_genes",      "label": "最多基因数",           "label_en": "Max detected genes",   "type": "int",   "desc": "过滤双联体",              "desc_en": "Upper bound to filter potential doublets"},
         {"key": "max_mt_pct",     "label": "线粒体比例上限 (%)",   "label_en": "Max mitochondrial (%)", "type": "float", "desc": "过滤死亡细胞",            "desc_en": "Upper threshold for mitochondrial transcript percentage"},
-        {"key": "max_percent_hb", "label": "血红蛋白比例上限 (%)", "label_en": "Max hemoglobin (%)",   "type": "float", "desc": "100=关闭；血液污染时下调", "desc_en": "100 disables; lower when erythrocyte contamination is present"},
+        {"key": "max_percent_hb",     "label": "血红蛋白比例上限 (%)", "label_en": "Max hemoglobin (%)",      "type": "float",  "desc": "100=关闭；血液污染时下调",       "desc_en": "100 disables; lower when erythrocyte contamination is present"},
+        {"key": "qc_method",          "label": "QC 过滤策略",         "label_en": "QC filtering strategy",  "type": "select", "options": ["fixed", "adaptive", "scater_mad"], "desc": "fixed 固定阈值；adaptive / scater_mad 按样本多维 MAD 自动识别离群细胞", "desc_en": "fixed thresholds or per-sample adaptive / scater multivariate MAD outlier detection"},
+        {"key": "dissociation_score", "label": "计算解离应激评分",     "label_en": "Dissociation stress score", "type": "bool", "desc": "评估 FOS/JUN/HSP 解离应激转录本占比并预警过度消化样本", "desc_en": "Quantify FOS/JUN/HSP dissociation stress transcripts and flag over-digested samples"},
     ],
     3: [
         {"key": "method",               "label": "标准化方法", "label_en": "Normalization method", "type": "select", "options": ["LogNormalize", "SCTransform"], "desc": "SCTransform 适合多样本", "desc_en": "LogNormalize is memory-lean; SCTransform models sequencing depth via NB regression"},
@@ -281,10 +318,12 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "regress_vars",         "label": "回归变量",   "label_en": "Vars to regress",      "type": "multi",  "options": ["percent.mt", "nCount_RNA", "S.Score", "G2M.Score"], "desc": "ScaleData/SCTransform 回归掉的变量", "desc_en": "Technical covariates regressed out during scaling"},
     ],
     4: [
-        {"key": "enable_harmony", "label": "启用 Harmony", "label_en": "Enable Harmony", "type": "bool",  "desc": "多样本时建议开启",         "desc_en": "Recommended for multi-sample cohorts"},
-        {"key": "batch_key",      "label": "批次字段",     "label_en": "Batch column",   "type": "str",   "desc": "样本元数据中表示批次的列名", "desc_en": "Metadata column used as batch variable"},
-        {"key": "theta",          "label": "Theta 系数",   "label_en": "Harmony theta",  "type": "float", "desc": "越大批次矫正越激进",       "desc_en": "Diversity penalty; higher values mix batches more aggressively"},
-        {"key": "max_iter",       "label": "最大迭代次数", "label_en": "Max iterations", "type": "int",   "desc": "Harmony 最大迭代数",       "desc_en": "Maximum Harmony optimization iterations"},
+        {"key": "integration_method", "label": "批次整合方法", "label_en": "Integration method", "type": "select", "options": ["harmony", "cca", "rpca", "fastmnn", "none"], "desc": "多样本推荐 Harmony 或 fastMNN", "desc_en": "Harmony or fastMNN recommended for multi-sample cohorts"},
+        {"key": "enable_harmony",     "label": "启用 Harmony", "label_en": "Enable Harmony",     "type": "bool",   "desc": "多样本时建议开启", "desc_en": "Recommended for multi-sample cohorts"},
+        {"key": "batch_key",          "label": "批次字段",     "label_en": "Batch column",       "type": "str",    "desc": "样本元数据中表示批次的列名", "desc_en": "Metadata column used as batch variable"},
+        {"key": "theta",              "label": "Theta 系数",   "label_en": "Harmony theta",      "type": "float",  "desc": "越大批次矫正越激进", "desc_en": "Diversity penalty; higher values mix batches more aggressively"},
+        {"key": "max_iter",           "label": "最大迭代次数", "label_en": "Max iterations",     "type": "int",    "desc": "Harmony 最大迭代数", "desc_en": "Maximum Harmony optimization iterations"},
+        {"key": "compute_lisi",       "label": "计算 iLISI / cLISI 整合指标", "label_en": "Compute iLISI / cLISI metrics", "type": "bool", "desc": "量化整合前后批次混合度 (iLISI) 与生物学分组保持度 (cLISI)", "desc_en": "Quantify batch mixing (iLISI) and biological preservation (cLISI) before vs after integration"},
     ],
     5: [
         {"key": "n_pcs",        "label": "PCA 主成分数", "label_en": "PCA dimensions",       "type": "int",    "desc": "建议 20-50",                               "desc_en": "Number of PCs for neighbor graph and UMAP (recommended 20–50)"},
@@ -299,6 +338,11 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "top_markers_per_cluster", "label": "每簇 top N marker", "label_en": "Top N markers per cluster", "type": "int", "desc": "dotplot 每簇展示的 marker 数", "desc_en": "Number of top markers displayed per cluster in DotPlot"},
         {"key": "singler_enable", "label": "启用 SingleR 参考图谱交叉验证", "label_en": "Enable SingleR reference cross-check", "type": "bool", "desc": "使用 celldex 参考图谱与 Marker 打分并行验证", "desc_en": "Cross-check marker-based labels against celldex reference atlases"},
         {"key": "singler_ref", "label": "SingleR 参考图谱", "label_en": "SingleR reference atlas", "type": "select", "options": ["auto", "hpca", "blueprint_encode", "mouse_rnaseq", "immgen"], "desc": "auto 按物种自动选择默认参考图谱", "desc_en": "auto selects the default reference atlas for the project organism"},
+        {"key": "milo_enable", "label": "启用 miloR 邻域差异丰度检验", "label_en": "Enable miloR neighborhood DA", "type": "bool", "desc": "无聚类偏差 kNN 邻域差异丰度检验（与 propeller 互补）", "desc_en": "Cluster-free kNN neighborhood differential abundance testing (complements propeller)"},
+        {"key": "milo_k",      "label": "miloR kNN 近邻数", "label_en": "miloR kNN neighbors", "type": "int", "desc": "构建邻域图的近邻数 (默认 30)", "desc_en": "Number of nearest neighbors for Milo kNN graph (default 30)"},
+        {"key": "milo_prop",   "label": "miloR 邻域采样比例", "label_en": "miloR sampling proportion", "type": "float", "desc": "索引细胞采样比例 (0.05-0.3)", "desc_en": "Proportion of cells sampled as neighborhood indices (0.05–0.3)"},
+        {"key": "milo_fdr",    "label": "miloR SpatialFDR 阈值", "label_en": "miloR SpatialFDR cutoff", "type": "float", "desc": "显著差异丰度邻域的 SpatialFDR 阈值", "desc_en": "SpatialFDR significance threshold for differential neighborhoods"},
+        {"key": "export_h5ad", "label": "导出标准化 .h5ad (AnnData)", "label_en": "Export standard .h5ad (AnnData)", "type": "bool", "desc": "使用 zellkonverter 导出含 counts/UMAP/注释元数据的 .h5ad 文件，便于衔接 Scanpy 与 CELLxGENE", "desc_en": "Export counts, UMAP, and reviewed cell_type metadata to .h5ad for Scanpy / CELLxGENE"},
     ],
     7: [
         {"key": "database",  "label": "CellChat 数据库", "label_en": "CellChat database", "type": "select", "options": ["human", "mouse"], "desc": "对应物种的配受体数据库", "desc_en": "Species-matched ligand-receptor database"},
@@ -319,13 +363,22 @@ STEP_PARAM_SCHEMA: dict = {
         {"key": "decoupler_enable", "label": "启用 decoupleR 通路与 TF 活性推断", "label_en": "Enable decoupleR pathway & TF activity", "type": "bool", "desc": "基于 pseudobulk 统计量推断 PROGENy 信号通路与 CollecTRI 转录因子活性", "desc_en": "Infer PROGENy pathway and CollecTRI transcription factor activities from DEG statistics"},
         {"key": "decoupler_top_tfs", "label": "展示 top N 转录因子", "label_en": "Top N active/repressed TFs", "type": "int", "desc": "CollecTRI 转录因子活性图展示数量", "desc_en": "Number of top activated/repressed transcription factors plotted"},
     ],
-    9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "EC 亚群聚类分辨率", "desc_en": "Clustering resolution for EC subtyping"},
-        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过 EC 亚群分析", "desc_en": "Disable to skip EC subtype analysis"}],
-    10: [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "LSEC 亚群聚类分辨率", "desc_en": "Clustering resolution for LSEC subtyping"},
-        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过 LSEC 亚群分析", "desc_en": "Disable to skip LSEC subtype analysis"}],
-    11: [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "Mac 亚群聚类分辨率", "desc_en": "Clustering resolution for Macrophage subtyping"},
-        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过 Mac 亚群分析", "desc_en": "Disable to skip Macrophage subtype analysis"},
-        {"key": "polarization_score", "label": "M1/M2 极化评分", "label_en": "M1/M2 polarization score", "type": "bool", "desc": "计算巨噬细胞 M1/M2 模块评分", "desc_en": "Compute macrophage M1/M2 functional module scores"}],
+    9:  [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "亚群槽位 1 聚类分辨率", "desc_en": "Clustering resolution for subtype slot 1"},
+        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过此亚群分析", "desc_en": "Disable to skip this subtype analysis"},
+        {"key": "module_score_method", "label": "功能模块打分方法", "label_en": "Module scoring method", "type": "select", "options": ["ucell", "seurat"], "desc": "UCell 基于秩统计无数据集依赖；seurat 为 AddModuleScore", "desc_en": "UCell rank-based scoring (dataset-independent) or Seurat AddModuleScore"},
+        {"key": "trajectory_enable", "label": "启用 slingshot 拟时序轨迹", "label_en": "Enable slingshot trajectory", "type": "bool", "desc": "在亚群 UMAP 上推断拟时序主曲线与动态基因", "desc_en": "Infer pseudotime trajectories and dynamic genes via slingshot"},
+        {"key": "trajectory_start_cluster", "label": "拟时序起点亚群", "label_en": "Trajectory root subtype", "type": "str", "desc": "留空则自动推断高分化潜能起点（CytoTRACE2 / 转录复杂度）", "desc_en": "Leave empty to auto-infer root cluster (CytoTRACE2 / transcriptional complexity)"}],
+    10: [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "亚群槽位 2 聚类分辨率", "desc_en": "Clustering resolution for subtype slot 2"},
+        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过此亚群分析", "desc_en": "Disable to skip this subtype analysis"},
+        {"key": "module_score_method", "label": "功能模块打分方法", "label_en": "Module scoring method", "type": "select", "options": ["ucell", "seurat"], "desc": "UCell 基于秩统计无数据集依赖；seurat 为 AddModuleScore", "desc_en": "UCell rank-based scoring (dataset-independent) or Seurat AddModuleScore"},
+        {"key": "trajectory_enable", "label": "启用 slingshot 拟时序轨迹", "label_en": "Enable slingshot trajectory", "type": "bool", "desc": "在亚群 UMAP 上推断拟时序主曲线与动态基因", "desc_en": "Infer pseudotime trajectories and dynamic genes via slingshot"},
+        {"key": "trajectory_start_cluster", "label": "拟时序起点亚群", "label_en": "Trajectory root subtype", "type": "str", "desc": "留空则自动推断高分化潜能起点（CytoTRACE2 / 转录复杂度）", "desc_en": "Leave empty to auto-infer root cluster (CytoTRACE2 / transcriptional complexity)"}],
+    11: [{"key": "subtype_resolution", "label": "亚群分辨率", "label_en": "Subtype resolution", "type": "float", "desc": "亚群槽位 3 聚类分辨率", "desc_en": "Clustering resolution for subtype slot 3"},
+        {"key": "enabled", "label": "运行此步骤", "label_en": "Enable step", "type": "bool", "desc": "关闭则跳过此亚群分析", "desc_en": "Disable to skip this subtype analysis"},
+        {"key": "polarization_score", "label": "功能/极化模块评分", "label_en": "Functional / polarization score", "type": "bool", "desc": "计算功能模块（如 M1/M2 极化）评分", "desc_en": "Compute functional / polarization module scores"},
+        {"key": "module_score_method", "label": "功能模块打分方法", "label_en": "Module scoring method", "type": "select", "options": ["ucell", "seurat"], "desc": "UCell 基于秩统计无数据集依赖；seurat 为 AddModuleScore", "desc_en": "UCell rank-based scoring (dataset-independent) or Seurat AddModuleScore"},
+        {"key": "trajectory_enable", "label": "启用 slingshot 拟时序轨迹", "label_en": "Enable slingshot trajectory", "type": "bool", "desc": "在亚群 UMAP 上推断拟时序主曲线与动态基因", "desc_en": "Infer pseudotime trajectories and dynamic genes via slingshot"},
+        {"key": "trajectory_start_cluster", "label": "拟时序起点亚群", "label_en": "Trajectory root subtype", "type": "str", "desc": "留空则自动推断高分化潜能起点（CytoTRACE2 / 转录复杂度）", "desc_en": "Leave empty to auto-infer root cluster (CytoTRACE2 / transcriptional complexity)"}],
     12: [{"key": "title", "label": "报告标题", "label_en": "Report title", "type": "str", "desc": "留空则使用项目名称", "desc_en": "Leave empty to default to the project name"}],
 }
 
@@ -348,78 +401,14 @@ STEP_PARAM_SCHEMA: dict = {
 # the endothelial/macrophage signal across many overlapping sets, collapsing
 # real EC clusters to "Unknown". Subtyping is done later by steps 9/10/11, which
 # carry their own marker panels (see DEFAULT_SUBTYPE_MARKERS below for reference).
-DEFAULT_CELLTYPE_MARKERS: dict = {
-    "Hepatocyte":    ["ALB", "APOA1", "APOC3", "TTR", "TF", "TAT", "CYP2E1", "ASGR1"],
-    "Cholangiocyte": ["KRT19", "KRT7", "EPCAM", "SOX9", "CFTR", "DCDC2", "KCNJ16", "ANXA4"],
-    "EC":            ["PECAM1", "VWF", "CDH5", "CD34", "ENG", "KDR", "FLT1", "EGFL7"],
-    "LSEC":          ["CLEC4G", "CLEC4M", "STAB2", "FCN2", "FCN3", "OIT3", "LYVE1", "CRHBP"],
-    "Macrophage":    ["CD68", "CD163", "CD14", "LYZ", "CST3", "AIF1", "C1QA", "C1QB", "MARCO"],
-    "Neutrophil":    ["FCGR3B", "CSF3R", "CXCR2", "S100A8", "S100A9", "CXCL8", "PROK2"],
-    "pDC":           ["LILRA4", "CLEC4C", "IL3RA", "IRF7", "TCF4", "LRRC26"],
-    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "CD2", "IL7R", "CD8A", "CD4"],
-    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "IGHM", "BANK1"],
-    "Plasma_cell":   ["JCHAIN", "MZB1", "SDC1", "TNFRSF17", "XBP1", "IGHG1", "IGHG3"],
-    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "NCAM1", "FGFBP2", "PRF1", "GZMB"],
-    "Fibroblast":    ["COL1A1", "COL1A2", "COL3A1", "DCN", "LUM", "PDGFRB", "ACTA2",
-                      "RGS5", "TAGLN", "MYL9"],
-    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1", "ITGA2B"],
-}
+DEFAULT_CELLTYPE_MARKERS: dict = TISSUE_PRESETS["liver"]["markers"]
 
 # ── Tissue presets ───────────────────────────────────────────────────────────
-# Steps 9-11 (EC / LSEC / macrophage subtyping) are liver-specific, and step 8
-# runs DEG + enrichment on a fixed set of cell types. A preset bundles sensible
-# defaults for a tissue; every value stays user-editable per project.
-#   markers         step-6 annotation library (cell_type names written to Seurat)
-#   subtype_steps   which of steps 9-11 run by default
-#   deg_cell_types  step-8 targets; [] = the most abundant annotated types
+# Loaded declaratively from backend/config/tissue_presets/*.json via
+# models/tissue_registry.py. Keep PBMC / GENERIC aliases for backwards-compat.
 SUBTYPE_STEPS = (9, 10, 11)
-
-PBMC_CELLTYPE_MARKERS: dict = {
-    "T_cell":        ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R", "CD2"],
-    "NK_cell":       ["GNLY", "NKG7", "KLRD1", "KLRF1", "PRF1", "NCAM1"],
-    "B_cell":        ["MS4A1", "CD79A", "CD79B", "CD19", "BANK1"],
-    "Plasma_cell":   ["JCHAIN", "MZB1", "TNFRSF17", "XBP1"],
-    "CD14_Monocyte": ["CD14", "LYZ", "S100A8", "S100A9", "VCAN", "FCN1"],
-    "CD16_Monocyte": ["FCGR3A", "MS4A7", "LST1", "CDKN1C"],
-    "DC":            ["FCER1A", "CD1C", "CLEC10A"],
-    "pDC":           ["LILRA4", "IL3RA", "CLEC4C"],
-    "Platelet":      ["PPBP", "PF4", "GP9", "CMTM5", "TUBB1"],
-}
-
-GENERIC_CELLTYPE_MARKERS: dict = {
-    "Epithelial":   ["EPCAM", "KRT8", "KRT18", "KRT19", "CDH1"],
-    "EC":           ["PECAM1", "VWF", "CDH5", "CLDN5", "KDR"],
-    "Fibroblast":   ["COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"],
-    "Pericyte_SMC": ["RGS5", "ACTA2", "TAGLN", "MYH11", "PDGFRB"],
-    "Macrophage":   ["CD68", "CD163", "C1QA", "C1QB", "AIF1"],
-    "Monocyte":     ["CD14", "LYZ", "S100A8", "S100A9", "FCN1"],
-    "T_cell":       ["CD3D", "CD3E", "CD3G", "TRAC", "IL7R"],
-    "NK_cell":      ["GNLY", "NKG7", "KLRD1", "PRF1"],
-    "B_cell":       ["MS4A1", "CD79A", "CD79B", "CD19"],
-    "Plasma_cell":  ["JCHAIN", "MZB1", "TNFRSF17"],
-    "Mast_cell":    ["TPSAB1", "CPA3", "KIT", "MS4A2"],
-}
-
-TISSUE_PRESETS: dict = {
-    "liver": {
-        "label": {"zh": "肝脏", "en": "Liver"},
-        "markers": DEFAULT_CELLTYPE_MARKERS,
-        "subtype_steps": [9, 10, 11],
-        "deg_cell_types": ["EC", "Macrophage"],
-    },
-    "pbmc": {
-        "label": {"zh": "外周血 (PBMC)", "en": "Blood (PBMC)"},
-        "markers": PBMC_CELLTYPE_MARKERS,
-        "subtype_steps": [],
-        "deg_cell_types": ["T_cell", "CD14_Monocyte", "B_cell"],
-    },
-    "generic": {
-        "label": {"zh": "通用组织", "en": "Other tissue"},
-        "markers": GENERIC_CELLTYPE_MARKERS,
-        "subtype_steps": [],
-        "deg_cell_types": [],
-    },
-}
+PBMC_CELLTYPE_MARKERS: dict = TISSUE_PRESETS["pbmc"]["markers"]
+GENERIC_CELLTYPE_MARKERS: dict = TISSUE_PRESETS["generic"]["markers"]
 
 
 # ── Default subtype marker configurations (Steps 9, 10, 11) ──────────────────

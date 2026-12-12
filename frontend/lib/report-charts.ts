@@ -61,14 +61,23 @@ export type ChartKind = 'volcano' | 'enrich' | 'gsea' | 'proportion' | 'scree'
 // persists with the rest of the report settings.
 export type ChartOverride = { type?: ChartSpec['type']; x?: string; labels?: ChartSpec['labels']; options?: ChartSpec['options'] }
 
-// Global categorical palettes selectable for the whole report.
+// Global categorical palettes selectable for the whole report (Publication Figure Studio, v2.0).
 export const CHART_PALETTES: { id: string; name: { zh: string; en: string }; colors: string[] }[] = [
   { id: 'classic', name: { zh: '经典', en: 'Classic' }, colors: ['#4c78a8', '#f58518', '#54a24b', '#e45756', '#72b7b2', '#ff9da6', '#9d755d', '#bab0ac'] },
-  { id: 'colorblind', name: { zh: '色盲友好', en: 'Colorblind-safe' }, colors: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#CC79A7', '#56B4E9', '#F0E442', '#999999'] },
-  { id: 'npg', name: { zh: '科研 (NPG)', en: 'Science (NPG)' }, colors: ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000'] },
+  { id: 'colorblind', name: { zh: '色盲友好 (Okabe-Ito)', en: 'Colorblind-safe (Okabe-Ito)' }, colors: ['#0072B2', '#E69F00', '#009E73', '#D55E00', '#CC79A7', '#56B4E9', '#F0E442', '#999999'] },
+  { id: 'npg', name: { zh: 'Nature (NPG)', en: 'Nature (NPG)' }, colors: ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000'] },
+  { id: 'aaas', name: { zh: 'Science (AAAS)', en: 'Science (AAAS)' }, colors: ['#3B4992', '#EE0000', '#008B45', '#631879', '#008280', '#BB0021', '#5F559B', '#A20056'] },
+  { id: 'lancet', name: { zh: 'Lancet', en: 'Lancet' }, colors: ['#00468B', '#ED0000', '#42B540', '#0099B4', '#925E9F', '#FDAF91', '#AD002A', '#ADB6B6'] },
+  { id: 'jco', name: { zh: 'JCO 肿瘤学', en: 'JCO Oncology' }, colors: ['#0073C2', '#EFC000', '#868686', '#CD534C', '#7AA6DC', '#003C67', '#8F7700', '#3B3B3B'] },
   { id: 'pastel', name: { zh: '柔和', en: 'Pastel' }, colors: ['#a1c9f4', '#ffb482', '#8de5a1', '#ff9f9b', '#d0bbff', '#debb9b', '#fab0e4', '#cfcfcf'] },
 ]
 export const DEFAULT_PALETTE = CHART_PALETTES[0].colors
+
+export const PUBLICATION_EXPORT_PRESETS = [
+  { id: 'nature_single', label: { zh: 'Nature 单栏 (89mm · 300 DPI)', en: 'Nature Single-Col (89mm · 300 DPI)' }, widthPx: 1051, heightPx: 788, dpi: 300 },
+  { id: 'nature_double', label: { zh: 'Nature 双栏 (183mm · 300 DPI)', en: 'Nature Double-Col (183mm · 300 DPI)' }, widthPx: 2161, heightPx: 1440, dpi: 300 },
+  { id: 'high_res_600',  label: { zh: '高精印刷 (600 DPI)', en: 'High-Res Print (600 DPI)' }, widthPx: 3200, heightPx: 2200, dpi: 600 },
+] as const
 
 export const CHART_BUILDERS: Record<ChartKind, (over?: Partial<ChartSpec>) => ChartSpec> = {
   volcano: volcanoSpec,

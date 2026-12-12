@@ -14,7 +14,7 @@ services:
   mongo:
     image: mongo:7
     restart: unless-stopped
-    # 不映射宿主机端口：服务间走内部网络（Mongo 未开启认证）。调试时见 docker-compose.local.yml
+    # 不映射宿主机端口：服务间走内部网络（Mongo 未开启认证）。调试时见 docker/compose.local.yml
     volumes:
       - mongo_data:/data/db
     environment:
@@ -37,8 +37,8 @@ services:
   # ── Backend API ───────────────────────────────────────────────────────────────
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/backend.Dockerfile
       args:
         APT_MIRROR: ${APT_MIRROR:-}
         UV_INDEX_URL: ${UV_INDEX_URL:-}
@@ -148,8 +148,8 @@ services:
   # ── Frontend ──────────────────────────────────────────────────────────────────
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/frontend.Dockerfile
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-}
     restart: unless-stopped

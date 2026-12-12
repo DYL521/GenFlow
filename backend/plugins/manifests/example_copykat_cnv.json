@@ -1,0 +1,28 @@
+{
+  "id": "copykat-cnv",
+  "name": { "zh": "肿瘤非整倍体 CNV 推断 (CopyKAT)", "en": "Tumor Aneuploidy CNV Inference (CopyKAT)" },
+  "version": "1.0.0",
+  "description": {
+    "zh": "基于 Step 6 注释后的上皮/肿瘤子集推断全基因组拷贝数变异，区分恶性与正常上皮细胞",
+    "en": "Infer genome-wide copy-number variations from Step 6 epithelial subsets to distinguish malignant vs diploid cells"
+  },
+  "runtime": "r",
+  "entrypoint": "plugins/copykat_cnv/run.R",
+  "after_step": 6,
+  "input_artifact": "06_annotated.rds",
+  "params_schema": [
+    {
+      "key": "norm_cell_types",
+      "type": "str",
+      "default": "T_cell,B_cell,Macrophage",
+      "label": { "zh": "二倍体参考免疫细胞类型", "en": "Diploid reference cell types" }
+    }
+  ],
+  "outputs": [
+    "tables/plugin_copykat_prediction.csv",
+    "figures/plugin_copykat_heatmap.png",
+    "results/plugin_copykat_audit.json"
+  ],
+  "author": "GenFlow Ecosystem",
+  "enabled_by_default": false
+}

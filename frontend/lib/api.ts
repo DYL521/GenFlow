@@ -191,9 +191,36 @@ export const getProjectTable = (id: string, filename: string, limit = 80, offset
   api.get<ProjectTable>(`/api/projects/${id}/tables/${encodeURIComponent(filename)}`, {
     params: { limit, offset, q },
   }).then(r => r.data)
-export type ProjectAssets = { figures: string[]; tables: string[] }
+export type ProjectAssets = { figures: string[]; tables: string[]; has_h5ad?: boolean }
 export const getProjectAssets = (id: string) =>
   api.get<ProjectAssets>(`/api/projects/${id}/assets`).then(r => r.data)
+
+export type ShareLinkItem = {
+  id: string
+  project_id: string
+  token_prefix: string
+  label: string
+  expires_at: string
+  revoked: boolean
+  active: boolean
+  access_count: number
+  last_accessed_at?: string | null
+  created_at: string
+  token?: string
+  share_path?: string
+}
+
+export const listShareLinks = (projectId: string) =>
+  api.get<{ items: ShareLinkItem[] }>(`/api/projects/${projectId}/shares`).then(r => r.data)
+
+export const createShareLink = (projectId: string, payload: { label?: string; expires_days?: number }) =>
+  api.post<ShareLinkItem>(`/api/projects/${projectId}/shares`, payload).then(r => r.data)
+
+export const revokeShareLink = (projectId: string, shareId: string) =>
+  api.delete<ShareLinkItem>(`/api/projects/${projectId}/shares/${shareId}`).then(r => r.data)
+
+export const createLocalSession = () =>
+  api.post<{ access_token: string; token_type: string }>('/api/auth/local-session').then(r => r.data)
 
 export type GeneQueryRecord = {
   gene: string
@@ -262,16 +289,21 @@ export const resetMarkers = (id: string) =>
 export type SubtypeStepConfig = {
   step: number
   label: { zh: string; en: string }
+  slot_label?: string | null
   markers: MarkerLibrary
   default: MarkerLibrary
   target_cell_types: string[]
   default_target_cell_types: string[]
+  module_markers?: MarkerLibrary
+  default_module_markers?: MarkerLibrary
   is_custom: boolean
   polarization_markers?: MarkerLibrary
   default_polarization_markers?: MarkerLibrary
 }
 export type SubtypeMarkersResponse = {
   project_id: string
+  tissue_preset?: string
+  available_cell_types?: string[]
   steps: Record<string, SubtypeStepConfig>
 }
 export const getSubtypeMarkers = (id: string) =>
@@ -279,7 +311,13 @@ export const getSubtypeMarkers = (id: string) =>
 export const saveSubtypeMarkers = (
   id: string,
   step: number,
-  payload: { markers?: MarkerLibrary; target_cell_types?: string[]; polarization_markers?: MarkerLibrary },
+  payload: {
+    markers?: MarkerLibrary
+    target_cell_types?: string[]
+    slot_label?: string | null
+    module_markers?: MarkerLibrary
+    polarization_markers?: MarkerLibrary
+  },
 ) =>
   api.put<SubtypeStepConfig>(
     `/api/projects/${id}/annotation/subtype-markers/${step}`, payload).then(r => r.data)
@@ -299,6 +337,7 @@ export const uploadComplete = (project_id: string, sample_name: string, sample_i
 export type TissuePreset = {
   id: string
   label: { zh: string; en: string }
+  description?: { zh: string; en: string }
   /** Subtype steps (9-11) enabled by default for this tissue. */
   subtype_steps: number[]
   /** Step-8 DEG cell types; empty = most abundant annotated types. */
@@ -313,6 +352,7 @@ export type SystemConfig = {
   registration_enabled?: boolean
   /** SMS one-time-code login available (Aliyun SMS configured, or SMS_MOCK in dev). */
   sms_login_enabled?: boolean
+  auth_mode?: 'multi_user' | 'local_single_user'
   tissue_presets?: TissuePreset[]
 }
 export const getSystemConfig = () => api.get<SystemConfig>('/api/admin/config').then(r => r.data)

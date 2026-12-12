@@ -113,6 +113,7 @@ class TablePreviewOut(BaseModel):
 class AssetsOut(BaseModel):
     figures: List[str] = Field(description="生成的图片文件名列表")
     tables: List[str] = Field(description="生成的 CSV 表文件名列表")
+    has_h5ad: bool = Field(default=False, description="是否已生成标准化 .h5ad (AnnData) 导出文件")
 
 
 class ResultZipIn(BaseModel):

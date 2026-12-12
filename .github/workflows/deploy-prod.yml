@@ -125,8 +125,8 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
       - uses: docker/build-push-action@v7
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
+          context: .
+          file: ./docker/backend.Dockerfile
           push: true
           tags: |
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/backend:${{ needs.resolve.outputs.version }}
@@ -151,8 +151,8 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
       - uses: docker/build-push-action@v7
         with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
+          context: .
+          file: ./docker/frontend.Dockerfile
           push: true
           tags: |
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/frontend:${{ needs.resolve.outputs.version }}

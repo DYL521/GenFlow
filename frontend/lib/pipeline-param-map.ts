@@ -70,7 +70,7 @@ export function validatePipelineParams(params: ParamValues, lang: 'zh' | 'en' = 
       } else if (field.type === 'boolean') invalid = typeof value !== 'boolean'
       else if (field.type === 'select') invalid = !field.options?.some(o => o.value === value)
       else if (field.type === 'multi') invalid = !Array.isArray(value) || value.some(v => !field.options?.some(o => o.value === v))
-      else if (field.type === 'text') invalid = typeof value !== 'string' || !value.trim()
+      else if (field.type === 'text') invalid = typeof value !== 'string' || (field.default !== '' && !value.trim())
       if (invalid) errors.push(`${step.num} · ${field.label[lang]}: ${lang === 'zh' ? '请输入有效值' : 'Enter a valid value'}${field.min !== undefined ? ` (${field.min}–${field.max ?? '∞'})` : ''}`)
     }
   }

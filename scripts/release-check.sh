@@ -33,7 +33,10 @@ if [ -x "$BACKEND_PY" ]; then
     tests/test_report_summary_schema.py \
     tests/test_report_snapshot.py \
     tests/test_storage_backend.py \
-    tests/test_subtype_markers.py)
+    tests/test_subtype_markers.py \
+    tests/test_tissue_registry.py \
+    tests/test_v13_features.py \
+    tests/test_v20_features.py)
 else
   (cd "$ROOT/backend" && uv run ruff check . && uv run pytest -q)
 fi
@@ -43,9 +46,9 @@ echo "==> [4/6] Frontend lint, typecheck, interaction tests & build"
 
 echo "==> [5/6] R pipeline syntax parse"
 if command -v Rscript >/dev/null 2>&1; then
-  Rscript -e 'for (f in commandArgs(TRUE)) invisible(parse(f)); cat("R syntax OK\n")' pipeline/r_scripts/*.R
+  Rscript -e 'for (f in commandArgs(TRUE)) invisible(parse(f)); cat("R syntax OK\n")' pipeline/r_scripts/*.R pipeline/r_scripts/utils/*.R
 elif command -v docker >/dev/null 2>&1 && docker compose ps --status running --services 2>/dev/null | grep -qx worker; then
-  docker compose exec -T worker Rscript -e 'for (f in list.files("/r_scripts", pattern="\\.R$", full.names=TRUE)) invisible(parse(f)); cat("R syntax OK (worker)\n")'
+  docker compose exec -T worker Rscript -e 'for (f in c(list.files("/r_scripts", pattern="\\.R$", full.names=TRUE), list.files("/r_scripts/utils", pattern="\\.R$", full.names=TRUE))) invisible(parse(f)); cat("R syntax OK (worker)\n")'
 else
   echo "  (no local Rscript or running worker container; skipped)"
 fi

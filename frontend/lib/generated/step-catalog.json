@@ -10,7 +10,8 @@
         "min_cells": 3,
         "min_features": 200,
         "organism": "human",
-        "gene_id_harmonize": true
+        "gene_id_harmonize": true,
+        "bpcells_mode": "auto"
       },
       "options": {
         "genome": [
@@ -19,7 +20,8 @@
         ]
       },
       "backend_only": {
-        "gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples"
+        "gene_id_harmonize": "automatic Ensembl-ID gene harmonization across 10x samples",
+        "bpcells_mode": "auto enables BPCells on-disk sparse matrices for >100k-cell cohorts"
       }
     },
     {
@@ -34,9 +36,16 @@
         "decontx_enable": true,
         "doublet_enable": true,
         "qc_method": "fixed",
-        "qc_nmads": 3
+        "qc_nmads": 3,
+        "dissociation_score": true
       },
-      "options": {},
+      "options": {
+        "qc_method": [
+          "fixed",
+          "adaptive",
+          "scater_mad"
+        ]
+      },
       "backend_only": {}
     },
     {
@@ -75,9 +84,18 @@
         "enable_harmony": true,
         "batch_key": "orig.ident",
         "theta": 2,
-        "max_iter": 20
+        "max_iter": 20,
+        "compute_lisi": true
       },
-      "options": {},
+      "options": {
+        "integration_method": [
+          "harmony",
+          "cca",
+          "rpca",
+          "fastmnn",
+          "none"
+        ]
+      },
       "backend_only": {
         "enable_harmony": "legacy switch; integration_method decides"
       }
@@ -112,7 +130,12 @@
         "confidence_min": 0.3,
         "proportion_test": true,
         "singler_enable": true,
-        "singler_ref": "auto"
+        "singler_ref": "auto",
+        "milo_enable": true,
+        "milo_k": 30,
+        "milo_prop": 0.1,
+        "milo_fdr": 0.1,
+        "export_h5ad": true
       },
       "options": {
         "marker_source": [
@@ -144,7 +167,8 @@
           "ECM-Receptor",
           "Cell-Cell Contact"
         ],
-        "focus_cell_type": ""
+        "focus_cell_type": "",
+        "liana_consensus": true
       },
       "options": {
         "database": [
@@ -158,7 +182,8 @@
         ]
       },
       "backend_only": {
-        "focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift"
+        "focus_cell_type": "optional override for signaling-changes scatter; empty = auto-select highest shift",
+        "liana_consensus": "optional multi-method consensus verification via liana when installed"
       }
     },
     {
@@ -229,9 +254,17 @@
       "script": "09_ec_subtype.R",
       "defaults": {
         "subtype_resolution": 0.4,
-        "enabled": true
+        "enabled": true,
+        "module_score_method": "ucell",
+        "trajectory_enable": true,
+        "trajectory_start_cluster": ""
       },
-      "options": {},
+      "options": {
+        "module_score_method": [
+          "ucell",
+          "seurat"
+        ]
+      },
       "backend_only": {}
     },
     {
@@ -240,9 +273,17 @@
       "script": "10_lsec_subtype.R",
       "defaults": {
         "subtype_resolution": 0.4,
-        "enabled": true
+        "enabled": true,
+        "module_score_method": "ucell",
+        "trajectory_enable": true,
+        "trajectory_start_cluster": ""
       },
-      "options": {},
+      "options": {
+        "module_score_method": [
+          "ucell",
+          "seurat"
+        ]
+      },
       "backend_only": {}
     },
     {
@@ -252,9 +293,17 @@
       "defaults": {
         "subtype_resolution": 0.5,
         "enabled": true,
-        "polarization_score": true
+        "polarization_score": true,
+        "module_score_method": "ucell",
+        "trajectory_enable": true,
+        "trajectory_start_cluster": ""
       },
-      "options": {},
+      "options": {
+        "module_score_method": [
+          "ucell",
+          "seurat"
+        ]
+      },
       "backend_only": {}
     },
     {
@@ -282,6 +331,10 @@
         "zh": "肝脏",
         "en": "Liver"
       },
+      "description": {
+        "zh": "肝脏主要实质与非实质细胞图谱，内置 EC / LSEC / 巨噬细胞亚群与 M1/M2 极化分析",
+        "en": "Hepatic parenchymal and non-parenchymal atlas with EC, LSEC, and Macrophage subtyping"
+      },
       "subtype_steps": [
         9,
         10,
@@ -298,6 +351,10 @@
         "zh": "外周血 (PBMC)",
         "en": "Blood (PBMC)"
       },
+      "description": {
+        "zh": "外周血单个核细胞免疫图谱，覆盖 T/NK/B/浆细胞、CD14+/CD16+ 单核与树突状细胞",
+        "en": "Peripheral blood mononuclear cell atlas covering T, NK, B, Plasma, Monocyte, and DC lineages"
+      },
       "subtype_steps": [],
       "deg_cell_types": [
         "T_cell",
@@ -306,10 +363,95 @@
       ]
     },
     {
+      "id": "tme",
+      "label": {
+        "zh": "肿瘤微环境 (TME)",
+        "en": "Tumor Microenvironment (TME)"
+      },
+      "description": {
+        "zh": "实体瘤微环境图谱，覆盖肿瘤上皮、浸润淋巴细胞、TAM 与 CAF 亚群及耗竭/细胞毒性评分",
+        "en": "Solid tumor microenvironment atlas with T-cell, TAM, and CAF subtyping & exhaustion/cytotoxicity modules"
+      },
+      "subtype_steps": [
+        9,
+        10,
+        11
+      ],
+      "deg_cell_types": [
+        "T_cell",
+        "Macrophage",
+        "CAF"
+      ]
+    },
+    {
+      "id": "lung",
+      "label": {
+        "zh": "肺组织 (Lung)",
+        "en": "Lung"
+      },
+      "description": {
+        "zh": "肺泡与气道上皮、肺泡巨噬细胞、内皮及成纤维细胞图谱",
+        "en": "Alveolar & airway epithelium, alveolar macrophage, vascular, and fibroblast atlas"
+      },
+      "subtype_steps": [
+        9,
+        11
+      ],
+      "deg_cell_types": [
+        "AT2",
+        "Alveolar_Mac",
+        "EC"
+      ]
+    },
+    {
+      "id": "brain",
+      "label": {
+        "zh": "脑 / 中枢神经 (Brain/CNS)",
+        "en": "Brain / CNS"
+      },
+      "description": {
+        "zh": "中枢神经系统神经元、星形胶质、少突胶质与小胶质细胞图谱，内置 DAM/反应性胶质评分",
+        "en": "CNS neuron, astrocyte, oligodendrocyte, and microglia atlas with DAM & reactive glia modules"
+      },
+      "subtype_steps": [
+        9,
+        11
+      ],
+      "deg_cell_types": [
+        "Microglia",
+        "Astrocyte",
+        "Excitatory_Neuron"
+      ]
+    },
+    {
+      "id": "kidney",
+      "label": {
+        "zh": "肾脏 (Kidney)",
+        "en": "Kidney"
+      },
+      "description": {
+        "zh": "肾单位各节段上皮（近端小管/髓袢/远曲小管/集合管）、足细胞、内皮与免疫细胞图谱",
+        "en": "Nephron segment epithelium (PT/LOH/DCT/CD), podocyte, vascular, and immune atlas"
+      },
+      "subtype_steps": [
+        9,
+        11
+      ],
+      "deg_cell_types": [
+        "PT",
+        "Macrophage",
+        "EC"
+      ]
+    },
+    {
       "id": "generic",
       "label": {
         "zh": "通用组织",
         "en": "Other tissue"
+      },
+      "description": {
+        "zh": "跨器官通用谱系标记库（上皮/内皮/成纤维/周细胞/髓系/淋巴），支持自由配置任意亚群",
+        "en": "Cross-tissue major lineage markers (Epithelial, EC, Fibroblast, Myeloid, Lymphoid)"
       },
       "subtype_steps": [],
       "deg_cell_types": []

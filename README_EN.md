@@ -132,10 +132,10 @@ Downloads and deterministically downsamples [GSE136103](https://www.ncbi.nlm.nih
 
 ```bash
 # Fetch demo data -> demo-data/GSE136103-mini/
-python3 scripts/fetch_demo_data.py
+python3 scripts/demo/fetch_demo_data.py
 
 # Create project & launch pipeline (add --auto-confirm to skip the Step 06 human review pause)
-python3 scripts/create_demo_project.py --email demo@example.com --password 'choose-a-strong-password' --register
+python3 scripts/demo/create_demo_project.py --email demo@example.com --password 'choose-a-strong-password' --register
 ```
 
 > Intended for biomedical research, not clinical diagnosis. All report, figure, table, and download endpoints enforce JWT authentication and project-ownership checks.
@@ -173,10 +173,11 @@ For production clusters, Aliyun OSS integration, and operations runbooks, see [d
 │   ├── components/          # primitives / business (GeneExplorer, ReportChart, PipelineTrack)
 │   └── tests/               # Product interaction tests (node --test)
 ├── pipeline/                # 12-step R analysis scripts + Quarto report templates
-├── docker/                  # r-base / worker / nginx Dockerfiles
+├── docker/                  # Consolidated container files (r-base/worker/backend/frontend Dockerfiles, nginx, compose.local)
 ├── deploy/                  # Helm chart, local K8s helper, and production SOPs
-├── scripts/                 # release-check.sh, secret hygiene, demo data scripts
-└── docs/                    # Architecture docs, release checklist, and P0–P3 roadmap
+├── scripts/                 # release-check.sh, secret hygiene, pre-commit hooks, and demo/ scripts
+├── Makefile                 # Unified shortcuts (make up / build-r-base / check / demo-data / k8s-up)
+└── docs/                    # Architecture docs, release checklist, and evolution roadmaps
 ```
 
 </details>
