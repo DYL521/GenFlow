@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Allow configurable worker CPU limits on smaller Compose hosts. Add an isolated candidate image smoke test.
 
 ### Release notes
-- Research use only. Human review remains necessary. This candidate does not promote production images or include the pending dependency upgrades.
+- Integrate #88–96, including Node 26 and Python 3.13 container bases, the QEMU setup action, and updated frontend and backend dependencies.
+- Fix offline report generation to avoid live requests for ZIP-relative figures. Show unavailable comparison figures explicitly instead of guessing filenames.
+- Research use only. Human review remains necessary. This candidate does not promote production images.
 
 ## [2.0.0] - 2026-12-12
 
