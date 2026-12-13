@@ -9,7 +9,7 @@ interface Props {
   open: boolean
   onClose: () => void
   title?: ReactNode
-  size?: 'sm' | 'md' | 'lg' | 'xl'
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'compare'
   footer?: ReactNode
   children: ReactNode
   closeOnOverlay?: boolean

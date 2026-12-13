@@ -15,7 +15,7 @@ import { useLang, useT } from '@/lib/i18n'
 import { useProgress, type StepEvent } from '@/lib/useProgress'
 import { api, assetUrl, getProject, runStep, runProject, cancelRun, updateStepParams, apiErrorMessage, type Project } from '@/lib/api'
 import {
-  PIPELINE, PHASES, VISIBLE_STEPS, backendToVisible, visibleStepProgress,
+  PIPELINE, PHASES, VISIBLE_STEPS, TRACK_LABELS, visibleStepStatus, backendToVisible, visibleStepProgress,
 } from '@/lib/pipeline-steps'
 import { fromBackendStepParams, toBackendStepParams } from '@/lib/pipeline-param-map'
 import { StepCard } from '@/components/business/StepCard'
@@ -103,6 +103,7 @@ export default function ProgressPage() {
     [selectedVisibleStep]
   )
   const isGroup = visibleStep.backendSteps.length > 1
+  const groupOverview = isGroup && !selectedSubStep
   const effectiveBackendStep = selectedSubStep ?? visibleStep.backendSteps[0]
 
   // Auto-select running/failed events, mapping backend step to visible step + sub-step.
@@ -159,7 +160,7 @@ export default function ProgressPage() {
   const overallPct = Math.round(((visibleDoneCount + runningFraction) / VISIBLE_STEPS.length) * 100)
   const remainingMin = useMemo(() => {
     const total = VISIBLE_STEPS.filter((vs) =>
-      !vs.backendSteps.every((bs) => stepEvents[bs]?.status === 'done')
+      !vs.backendSteps.every((bs) => ['done', 'skipped'].includes(stepEvents[bs]?.status ?? ''))
     ).reduce((sum, vs) => {
       const runningChildren = vs.backendSteps.filter((bs) => stepEvents[bs]?.status === 'running')
       if (runningChildren.length > 0) {
@@ -219,17 +220,7 @@ export default function ProgressPage() {
   const onSelectVisible = (displayNum: number) => {
     setFollowRunning(false)
     setSelectedVisibleStep(displayNum)
-    const vs = VISIBLE_STEPS.find((s) => s.displayNum === displayNum)
-    if (vs && vs.backendSteps.length > 1) {
-      // If a child is currently running or failed, keep it selected; otherwise default to first.
-      const activeChild = vs.backendSteps.find((bs) => {
-        const st = stepEvents[bs]?.status
-        return st === 'running' || st === 'failed'
-      })
-      setSelectedSubStep(activeChild ?? null)
-    } else {
-      setSelectedSubStep(null)
-    }
+    setSelectedSubStep(null)
   }
 
   if (projectError) return <div role="alert"><p>{lang === 'zh' ? '项目加载失败，请重试。' : 'Project could not be loaded.'}</p><Button onClick={() => void mutate()}>{lang === 'zh' ? '重试' : 'Retry'}</Button></div>
@@ -243,6 +234,9 @@ export default function ProgressPage() {
   const selectedReportStep = REPORT_STEPS.find((s) => s.num === selectedVisibleStep)
   const stepLog = logsByStep[effectiveBackendStep]
   const stepPct = Math.round(selectedEvent?.progress_pct ?? 0)
+  const selectedStatus = groupOverview ? visibleStepStatus(visibleStep, stepEvents) : selectedEvent?.status ?? 'pending'
+  const statusText = TRACK_LABELS[selectedStatus][lang]
+  const showPercent = !groupOverview && (selectedStatus === 'running' || selectedStatus === 'done')
   const isRunning = project.pipeline_status === 'running'
 
   let elapsed: number
@@ -358,6 +352,11 @@ export default function ProgressPage() {
         />
       )}
 
+      <section className={styles.card}>
+        <PipelineTrack stepEvents={stepEvents} activeStep={selectedVisibleStep} onSelect={onSelectVisible}
+          followRunning={followRunning} onFollow={() => setFollowRunning(v => !v)} />
+      </section>
+
       <div className={styles.stage}>
         <section className={styles.card} style={{ padding: 0, overflow: 'hidden' }}>
           <div className={styles.cardHead}>
@@ -368,13 +367,13 @@ export default function ProgressPage() {
             <span className={styles.mono}>UMAP</span>
           </div>
           <div className={styles.specimenWrap}>
-            {['done', 'stale'].includes(stepEvents[6]?.status ?? '')
+            {stepEvents[6]?.status === 'done'
               ? <ResultImage src={assetUrl('/api/projects/' + id + '/figures/06_umap_annotated.png')} alt="Cell type UMAP" height={320} />
               : <p role="status" style={{ padding: 32 }}>{lang === 'zh' ? '完成注释后将在此显示真实 UMAP 图。' : 'The real UMAP will appear here after annotation completes.'}</p>}
           </div>
           <div className={styles.metricsRow}>
-            <BigMetric value={`${visibleDoneCount}/${VISIBLE_STEPS.length}`} label={lang === 'zh' ? '步骤' : 'Steps'} accent="coral" />
-            <BigMetric value={`${overallPct}%`} label={lang === 'zh' ? '步骤完成度' : 'Step completion'} />
+            <BigMetric value={`${visibleDoneCount}/${VISIBLE_STEPS.length}`} label={lang === 'zh' ? '已结束（含跳过）' : 'Finished incl. skips'} accent="coral" />
+            <BigMetric value={`${overallPct}%`} label={lang === 'zh' ? '整体进度' : 'Overall progress'} />
             <BigMetric value={fmtElapsed(elapsed)} label={t('run.elapsed')} />
             <BigMetric value={connected ? 'live' : 'offline'} label={lang === 'zh' ? '连接' : 'Stream'} last />
           </div>
@@ -388,7 +387,7 @@ export default function ProgressPage() {
                 : `${lang === 'zh' ? '第' : 'Step'} ${String(selectedVisibleStep).padStart(2, '0')}`}
             </span>
             <span style={{ flex: 1 }} />
-            <span className={styles.stepPct}>{stepPct}%</span>
+            <span className={styles.stepPct}>{showPercent ? statusText + ' · ' + stepPct + '%' : statusText}</span>
           </div>
           <div className={styles.stepBody}>
             {selectedDef && selectedPhase && (
@@ -397,14 +396,15 @@ export default function ProgressPage() {
                   <Pill tone={selectedPhase.color as PillTone} soft dot>
                     {selectedPhase.label[lang]}
                   </Pill>
-                  <h2 className={styles.stepName}>{selectedDef.name[lang]}</h2>
-                  <p className={styles.stepDesc}>{selectedEvent?.message || selectedDef.description[lang]}</p>
+                  <h2 className={styles.stepName}>{groupOverview ? visibleStep.name[lang] : selectedDef.name[lang]}</h2>
+                  <p className={styles.stepDesc}>{groupOverview ? visibleStep.description[lang] : selectedEvent?.message || selectedDef.description[lang]}</p>
                 </div>
 
+                {!groupOverview && <>
                 <div className={styles.progressBlock}>
-                  <div className={styles.progressTrack}>
+                  {showPercent && <div className={styles.progressTrack}>
                     <div className={styles.progressFill} style={{ width: `${stepPct}%` }} />
-                  </div>
+                  </div>}
                   <div className={styles.progressMeta}>
                     <span>{selectedDef.tool}</span>
                     <span>
@@ -418,7 +418,7 @@ export default function ProgressPage() {
                           const dur = (now - new Date(sc.last_started_at).getTime()) / 1000
                           return `${fmtElapsed(dur)} / ${selectedDef.eta_min}min`
                         }
-                        return `${Math.floor((stepPct / 100) * selectedDef.eta_min)}/${selectedDef.eta_min} min`
+                        return showPercent && selectedStatus === 'running' ? `ETA ${selectedDef.eta_min} min` : '—'
                       })()}
                     </span>
                   </div>
@@ -440,14 +440,15 @@ export default function ProgressPage() {
                               ? (lang === 'zh' ? '该步骤执行失败，请查看日志' : 'Step failed — inspect logs')
                               : selectedEvent?.status === 'cancelled'
                                 ? (lang === 'zh' ? '该步骤已终止' : 'Step cancelled')
-                                : (lang === 'zh' ? '等待调度…' : 'queued…')
+                                : statusText
                         )}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {isGroup && !selectedSubStep && (
+                </>}
+                {isGroup && (
                   <div className={styles.subSteps}>
                     <div className={styles.eyebrow} style={{ marginBottom: 10 }}>
                       {lang === 'zh' ? '子分析' : 'Sub-analyses'}
@@ -462,7 +463,8 @@ export default function ProgressPage() {
                             <button
                               type="button"
                               className={styles.subStepButton}
-                              onClick={() => setSelectedSubStep(bs)}
+                              aria-pressed={selectedSubStep === bs}
+                              onClick={() => { setFollowRunning(false); setSelectedSubStep(bs) }}
                             >
                               <span className={styles.subStepNum}>
                                 {String(selectedVisibleStep).padStart(2, '0')}.{i + 1}
@@ -471,7 +473,7 @@ export default function ProgressPage() {
                               <span className={styles.subStepStatus}>
                                 {status === 'running'
                                   ? `${Math.round(ev?.progress_pct ?? 0)}%`
-                                  : t(`status.${status}`)}
+                                  : TRACK_LABELS[status][lang]}
                               </span>
                             </button>
                           </li>
@@ -499,7 +501,7 @@ export default function ProgressPage() {
                   </div>
                 )}
 
-                {selectedEvent?.status === 'done' && !runningEvent ? (
+                {!groupOverview && (selectedEvent?.status === 'done' && !runningEvent ? (
                   <div className={styles.subTask}>
                     <Button
                       variant="outline"
@@ -522,20 +524,15 @@ export default function ProgressPage() {
                       <span style={{ color: 'var(--stain-jade-2)', fontWeight: 600 }}>{overallPct}%</span>
                     </span>
                   </div>
-                )}
+                ))}
               </>
             )}
           </div>
         </section>
       </div>
 
-      <section className={styles.card}>
-        <Button variant="ghost" onClick={() => setFollowRunning(v => !v)} aria-pressed={followRunning}>{lang === 'zh' ? (followRunning ? '已跟随当前步骤' : '跟随当前步骤') : (followRunning ? 'Following active step' : 'Follow active step')}</Button>
-        <PipelineTrack stepEvents={stepEvents} activeStep={selectedVisibleStep} onSelect={onSelectVisible} />
-      </section>
-
-      <section className={styles.card} style={{ padding: 0, overflow: 'hidden' }}>
-        <button className={styles.logToggle} onClick={() => setLogOpen((o) => !o)}>
+      {!groupOverview && <section className={styles.card} style={{ padding: 0, overflow: 'hidden' }}>
+        <button className={styles.logToggle} aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)}>
           <span className={styles.eyebrow}>{lang === 'zh' ? '实时日志' : 'Live log'}</span>
           <span className={styles.pulseDot} />
           <span className={styles.mono}>{stepLog?.lines.length ?? 0} {lang === 'zh' ? '行' : 'lines'}</span>
@@ -547,9 +544,9 @@ export default function ProgressPage() {
             <LogDrawer step={effectiveBackendStep} lines={stepLog?.lines ?? []} droppedFromHead={stepLog?.droppedFromHead ?? 0} />
           </div>
         )}
-      </section>
+      </section>}
 
-      <p>{lang === 'zh' ? '分析在服务器继续运行。保持此页打开（可切到其他标签页），完成时会发送桌面通知；完全关闭页面则需回工作台查看状态。' : 'Analysis continues on the server. Keep this page open (you can switch tabs) to get a desktop notification when it finishes; if you close the page entirely, check the workbench for status.'}</p>
+      {isRunning && <p>{lang === 'zh' ? '分析在服务器继续运行。保持此页打开（可切到其他标签页），完成时会发送桌面通知；完全关闭页面则需回工作台查看状态。' : 'Analysis continues on the server. Keep this page open (you can switch tabs) to get a desktop notification when it finishes; if you close the page entirely, check the workbench for status.'}</p>}
       <Modal open={stopOpen} onClose={() => { if (!stopping) setStopOpen(false) }} title={lang === 'zh' ? '终止本次运行？' : 'Cancel this run?'} footer={<Button variant="danger" loading={stopping} onClick={stop}>{lang === 'zh' ? '确认终止' : 'Cancel run'}</Button>}>
         <p>{lang === 'zh' ? '当前计算将被终止，已完成步骤的结果保留。之后可重新运行未完成步骤；这不是暂停。' : 'Current computation will stop. Completed step results are retained. Unfinished steps can be rerun later; this is not a pause.'}</p>
       </Modal>

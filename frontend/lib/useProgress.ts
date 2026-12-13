@@ -19,7 +19,7 @@ export interface StepEvent {
   project_id: string
   step: number
   step_name: string
-  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+  status: import('./pipeline-steps').StatusKind
   progress_pct: number
   message: string
   timestamp: string
@@ -121,24 +121,18 @@ export function useProgress(projectId: string): UseProgressReturn {
       if (!d || !Array.isArray(d.step_cache)) return
       const seeded: Record<number, StepEvent> = {}
       for (const c of d.step_cache as Array<{
-        step: number; name: string; status: string; error_message?: string
+        step: number; name: string; status: string; stale?: boolean; error_message?: string
       }>) {
-        // step_cache.status is the union of pending/ready/running/done/
-        // failed/skipped/stale. WS StepEvent only knows the first four
-        // (+cancelled). Collapse intermediate states to 'pending' for UI;
-        // stale → 'pending' too so PipelineTrack greys it out properly.
-        const uiStatus: StepEvent['status'] = (
-          c.status === 'done' || c.status === 'failed' || c.status === 'running'
-            ? c.status
-            : 'pending'
-        )
+        const uiStatus: StepEvent['status'] = c.status === 'running' || c.status === 'failed' || c.status === 'cancelled'
+          ? c.status : c.stale || c.status === 'stale' ? 'stale'
+            : c.status === 'done' || c.status === 'skipped' ? c.status : 'pending'
         seeded[c.step] = {
           type: 'progress',
           project_id: projectId,
           step: c.step,
           step_name: c.name,
           status: uiStatus,
-          progress_pct: c.status === 'done' ? 100 : 0,
+          progress_pct: uiStatus === 'done' ? 100 : 0,
           message: c.error_message || '',
           timestamp: new Date().toISOString(),
         }
@@ -147,7 +141,7 @@ export function useProgress(projectId: string): UseProgressReturn {
         // Mount seed: only if we have nothing yet (never clobber live WS state).
         if (!force) return Object.keys(prev).length === 0 ? seeded : prev
         // Forced refresh (post re-run): adopt the fresh cache status for every
-        // step so downstream `stale` → 'pending' (grey) takes effect, but keep
+        // step so downstream stale flags take effect, but keep
         // any step that is live-running locally (WS is fresher for those).
         const merged: Record<number, StepEvent> = { ...seeded }
         for (const k of Object.keys(prev)) {

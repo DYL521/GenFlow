@@ -536,7 +536,16 @@ export const PHASES: Record<Phase, { label: Bilingual; color: string }> = {
   output: { label: { zh: '报告输出', en: 'Output' }, color: 'indigo' },
 }
 
-export type StatusKind = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+export type StatusKind = 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'skipped' | 'stale'
+export type TrackStatus = StatusKind | 'withSkips' | 'partial'
+
+export const TRACK_LABELS: Record<TrackStatus, Bilingual> = {
+  pending: { zh: '待执行', en: 'Pending' }, running: { zh: '运行中', en: 'Running' },
+  done: { zh: '已完成', en: 'Done' }, failed: { zh: '失败', en: 'Failed' },
+  skipped: { zh: '已跳过', en: 'Skipped' }, cancelled: { zh: '已终止', en: 'Cancelled' },
+  stale: { zh: '需更新', en: 'Outdated' }, partial: { zh: '部分结束', en: 'Partial' },
+  withSkips: { zh: '部分跳过', en: 'With skips' },
+}
 
 /** Visible pipeline steps presented to the user.
  *  The backend still runs 12 steps; steps 9–11 are grouped as one visible step. */
@@ -599,12 +608,15 @@ export function backendToVisible(backendStep: number): number {
 export function visibleStepStatus(
   vs: VisibleStep,
   stepEvents: Record<number, { status: StatusKind; progress_pct?: number }>
-): StatusKind {
-  const statuses = vs.backendSteps.map((bs) => stepEvents[bs]?.status)
-  if (statuses.includes('running')) return 'running'
-  if (statuses.includes('failed')) return 'failed'
-  if (statuses.every((s) => s === 'done')) return 'done'
-  return 'pending'
+): TrackStatus {
+  const statuses = vs.backendSteps.map(bs => stepEvents[bs]?.status ?? 'pending')
+  for (const status of ['failed', 'running', 'cancelled', 'stale'] as const) {
+    if (statuses.includes(status)) return status
+  }
+  if (statuses.every(s => s === 'done')) return 'done'
+  if (statuses.every(s => s === 'skipped')) return 'skipped'
+  if (statuses.every(s => s === 'done' || s === 'skipped')) return 'withSkips'
+  return statuses.some(s => s === 'done' || s === 'skipped') ? 'partial' : 'pending'
 }
 
 export function visibleStepProgress(

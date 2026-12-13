@@ -2,7 +2,7 @@
 // Building blocks of the result page: stat cards, method boxes, figures, data tables.
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
+import { Columns2, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import { ResultImage as FigureImg } from '@/components/business/ResultImage'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { Button } from '@/components/primitives/Button'
@@ -14,6 +14,7 @@ import { PARAM_MAP } from '@/lib/step-catalog'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
 import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
 import { tableScope, preferredColumns, columnLabel, filenameFromSrc, provenanceForFile, formatCell } from './report-format'
+import { FigureComparison, comparisonSet, type Comparison, type Plate } from './FigureComparison'
 import { useFigureZoom } from './useFigureZoom'
 import styles from './styles.module.css'
 
@@ -186,7 +187,6 @@ export const FIGURE_TABLES: Record<string, string[]> = {
   '11_mac_proportion.png': ['11_mac_proportion.csv'],
 }
 
-type Plate = { src: string; alt: string; caption: string }
 // Resolve only mounted, visible PNG controls in the chapter's current filter order.
 // Keep authenticated URLs out of extra HTML attributes and offline snapshots.
 const plates = new WeakMap<HTMLButtonElement, Plate>()
@@ -292,8 +292,16 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
   const projectId = useContext(ProjectIdContext)
   const chartCfg = useContext(ChartCfgContext)
   const trigger = useRef<HTMLButtonElement>(null)
+  const [comparison, setComparison] = useState<Comparison | null>(null)
   const [gallery, setGallery] = useState<{ items: Plate[]; index: number } | null>(null)
   const [view, setView] = useState<'png' | 'chart'>('png')
+  const compare = () => {
+    const button = trigger.current
+    if (!button) return
+    const collect = (root: Element | null) => Array.from(root?.querySelectorAll<HTMLButtonElement>('button[data-plate]') ?? [])
+      .filter(el => el.getClientRects().length && plates.has(el)).map(el => plates.get(el)!)
+    setComparison(comparisonSet({ src, alt, caption }, collect(button.closest('section[id]')), collect(button.closest('article'))))
+  }
   const browse = () => {
     const button = trigger.current
     if (!button) return
@@ -342,12 +350,17 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
             <Maximize2 size={16} aria-hidden />{lang === 'zh' ? '查看大图' : 'Open full-size'}
           </button>
         )}
+        {view === 'png' && <button type="button" data-chart-ui className={styles.compareButton}
+          aria-haspopup="dialog" onClick={compare}>
+          <Columns2 size={16} aria-hidden />{lang === 'zh' ? '对比图件' : 'Compare'}
+        </button>}
         {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
           <summary>{lang === 'zh' ? '图件来源与关联数据' : 'Figure source & related data'}</summary>
           {source && <div className={styles.provenance}>{source}</div>}
           {relatedTables.length > 0 && <div className={styles.provenance}>{relatedTables.join(' · ')}</div>}
         </details>}
       </div>
+      {comparison && <FigureComparison {...comparison} zh={lang === 'zh'} close={() => setComparison(null)} />}
       {gallery && <FigureReader items={gallery.items} start={gallery.index} close={() => setGallery(null)} />}
     </figure>
   )

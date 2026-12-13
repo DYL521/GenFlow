@@ -138,7 +138,7 @@
   .filters button:hover { color: var(--primary); background: var(--surface-2); }
   .filters button.filterActive { background: var(--primary-soft); border-color: transparent; }
   .toolbar { background: var(--surface); padding-block: 12px; }
-  .search, .sort, .viewToggle { min-height: 40px; border-radius: 8px; }
+  .search, .sort, .viewToggle { min-height: var(--control-height); border-radius: var(--control-radius); }
   .search input, .sort select { font-size: .875rem; }
   .viewToggle button { width: 34px; height: 32px; border-radius: 5px; }
   .table th { font-size: .8125rem; color: var(--ink-mid); }
