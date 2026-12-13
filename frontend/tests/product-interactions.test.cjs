@@ -685,3 +685,11 @@ test('pinch zoom follows finger distance and clamps at fit and maximum width', (
   assert.equal(pinchScale(2, 5, 1), 6)
   assert.equal(pinchScale(8, 1.1, 1), 8)
 })
+
+test('figure panning stays inside both edges and preserves subpixel positions', () => {
+  const { boundedOffset } = loader()('app/(app)/projects/[id]/result/useFigureZoom.ts')
+  assert.equal(boundedOffset(-12, 900, 390), 0)
+  assert.equal(boundedOffset(601, 900, 390), 510)
+  assert.equal(boundedOffset(120.375, 900, 390), 120.375)
+  assert.equal(boundedOffset(10, 200, 390), 0)
+})

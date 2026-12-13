@@ -41,15 +41,25 @@ function anchorAt(el: HTMLElement, point: Point): Anchor | undefined {
   }
 }
 
+// Use absolute, bounded offsets. Relative scrollBy can compound during
+// asynchronous WebKit scrolling, especially when a second finger lifts.
+export function boundedOffset(target: number, extent: number, viewport: number) {
+  return Math.max(0, Math.min(target, extent - viewport))
+}
+
+function position(el: HTMLElement, x: number, y: number) {
+  el.scrollLeft = boundedOffset(x, el.scrollWidth, el.clientWidth)
+  el.scrollTop = boundedOffset(y, el.scrollHeight, el.clientHeight)
+}
+
 function restore(el: HTMLElement, anchor: Anchor) {
   const box = bounds(el)
   if (!box) return
   const rect = el.getBoundingClientRect()
-  el.scrollBy({
-    left: box.left + box.width * anchor.image.x - rect.left - anchor.viewport.x,
-    top: box.top + box.height * anchor.image.y - rect.top - anchor.viewport.y,
-    behavior: 'instant',
-  })
+  position(el,
+    el.scrollLeft + box.left + box.width * anchor.image.x - rect.left - anchor.viewport.x,
+    el.scrollTop + box.top + box.height * anchor.image.y - rect.top - anchor.viewport.y,
+  )
 }
 
 export function useFigureZoom(index: number) {
@@ -94,7 +104,7 @@ export function useFigureZoom(index: number) {
       } else if (drag && e.touches.length === 1) {
         if (e.cancelable) e.preventDefault()
         const { clientX: x, clientY: y } = e.touches[0]
-        el.scrollBy(drag.x - x, drag.y - y)
+        position(el, el.scrollLeft + drag.x - x, el.scrollTop + drag.y - y)
         drag = { x, y }
       }
     }
@@ -105,17 +115,20 @@ export function useFigureZoom(index: number) {
         pinch = undefined
       } else reset()
     }
+    let width = el.clientWidth
+    let height = el.clientHeight
+    const resized = () => width !== el.clientWidth || height !== el.clientHeight
     const remember = () => {
-      if (width !== el.clientWidth) return
+      if (resized()) return
       const r = el.getBoundingClientRect()
       center.current = anchorAt(el, { x: r.left + r.width / 2, y: r.top + r.height / 2 })?.image
     }
-    let width = el.clientWidth
     const observer = new ResizeObserver(() => {
-      if (width !== el.clientWidth) {
+      if (resized()) {
         reset()
         width = el.clientWidth
-        if (center.current) restore(el, { image: center.current, viewport: { x: width / 2, y: el.clientHeight / 2 } })
+        height = el.clientHeight
+        if (center.current) restore(el, { image: center.current, viewport: { x: width / 2, y: height / 2 } })
       }
       remember()
     })
