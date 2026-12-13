@@ -120,6 +120,8 @@ docker pull rocker/r-ver:4.6.2 &&
 docker build --pull --no-cache --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
 ```
 
+The ARM64 clean build used Bioconductor 3.24, which did not provide the optional `decoupleR` package. PROGENy and CollecTRI activity analyses are skipped without it. For private deployments, publish `r-base:4.6.2` for the target architecture before building the worker.
+
 Open in your browser:
 - **Web Platform**: `http://localhost` (override port with `GENFLOW_HTTP_PORT=18080`)
 - **Prefect UI**: `http://127.0.0.1:4200` (localhost-only, unauthenticated — never expose publicly)

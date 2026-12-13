@@ -121,12 +121,14 @@ Docker 可用 CPU 少于 14 核时，在根目录 `.env` 中设置 `GENFLOW_WORK
 
 `genflow-r-base:4.6.2` 是 Compose 和 Worker 默认引用的本地镜像名与标签。[R 基础镜像定义](docker/r-base.Dockerfile) 从 `rocker/r-ver:4.6.2` 构建。`-t` 只指定输出名称，修改它不会更换上游镜像。上面的快捷命令只检查标签是否存在。若 Dockerfile 或依赖已更新，请显式重新构建。使用自定义标签时，在根目录 `.env` 设置对应的 `R_BASE_IMAGE`。
 
-**检查已有镜像**。以下命令无需联网，不启动 Worker。它会打印实际 R 版本并检查四个常用包，不能代替完整分析验证。
+**检查已有镜像**。以下命令无需联网，不启动 Worker。它会打印实际 R 版本并检查关键依赖，不能代替完整分析验证。
 
 ```bash
 docker run --rm --pull=never --network none genflow-r-base:4.6.2 \
-  Rscript -e 'print(R.version.string); stopifnot(getRversion() == "4.6.2", all(vapply(c("Seurat","edgeR","CellChat","BiocManager"), requireNamespace, logical(1), quietly=TRUE)))'
+  Rscript -e 'print(R.version.string); stopifnot(getRversion() == "4.6.2", all(vapply(c("Seurat","edgeR","CellChat","BiocManager","fs","NMF","qs2","clusterProfiler","org.Hs.eg.db","org.Mm.eg.db","DoubletFinder","presto"), requireNamespace, logical(1), quietly=TRUE)))'
 ```
+
+本地 ARM64 无缓存构建验证中，Bioconductor 3.24 未提供可选包 `decoupleR`。缺少该包时会跳过 PROGENy 和 CollecTRI 活性分析。以上检查不覆盖这些功能。若使用私有仓库部署，请先将对应架构的 `r-base:4.6.2` 发布到目标仓库，再构建 Worker。
 
 **如果在 `load metadata for docker.io/rocker/r-ver:4.6.2` 时报 `EOF` 或 TLS 超时**，先在运行构建的机器上检查 Docker Hub 连接。
 

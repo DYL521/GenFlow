@@ -22,6 +22,7 @@ RUN if [ -n "$APT_MIRROR" ]; then \
     fi \
  && apt-get update && apt-get install -y --no-install-recommends \
     cmake \
+    libuv1-dev \
     libcurl4-openssl-dev \
     libssl-dev \
     libxml2-dev \
