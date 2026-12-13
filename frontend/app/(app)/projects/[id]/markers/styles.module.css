@@ -7,7 +7,9 @@
 .loading { color: var(--ink-dim); font-size: var(--t-14); padding: var(--s-6); }
 
 /* ── Header ──────────────────────────────────────────────────────────── */
-.head { display: flex; flex-direction: column; gap: var(--s-4); }
+.head {
+  composes: panel from "../../../heading.module.css";
+  display: flex; flex-direction: column; gap: var(--s-4); }
 .headLeft { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .headActions { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; }
 

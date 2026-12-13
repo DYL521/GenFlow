@@ -43,3 +43,6 @@
 }
 .link { color: var(--primary); font-weight: var(--w-m); }
 .link:hover { text-decoration: underline; }
+
+.page { background: radial-gradient(ellipse at 50% 0%, var(--primary-soft), transparent 72%), var(--bg); }
+.card { border-radius: var(--panel-radius); box-shadow: var(--shadow-3); border-top: 4px solid var(--primary); }

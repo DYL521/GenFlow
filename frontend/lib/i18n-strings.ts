@@ -16,7 +16,7 @@ export const STRINGS: Record<string, StringEntry> = {
   'cmd.placeholder':     { zh: '搜索项目、样本、细胞类型...', en: 'Search projects, samples, cell types...' },
 
   // ── login ──────────────────────────────────────────────────────────────
-  'login.eyebrow':       { zh: 'GenFlow · v2 预览版', en: 'GenFlow · v2 preview' },
+  'login.eyebrow':       { zh: 'GenFlow · 仅供科研使用', en: 'GenFlow · Research use only' },
   'login.headline':      { zh: '把生信分析\n放在显微镜下', en: 'Bioinformatics, under\nthe microscope.' },
   'login.sub':           { zh: '上传原始 10x 数据，GenFlow 自动完成质控、聚类、注释与通讯分析，输出可发表的交互式报告。', en: 'Drop raw 10x data. GenFlow runs QC, clustering, annotation, and cell communication — then ships a publication-ready interactive report.' },
   'login.welcome':       { zh: '回到实验台',     en: 'Back to the bench' },

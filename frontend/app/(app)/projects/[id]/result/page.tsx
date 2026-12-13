@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ReportAssistant } from './ReportAssistant'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
 import { ArrowUp, Check, ChevronRight, Copy, Download, FileText, Link2, Printer, Sliders, Workflow } from 'lucide-react'
@@ -310,15 +311,19 @@ export default function ResultPage() {
   ])
   const appendixTables = tableNames.filter((name) => !renderedTables.has(name))
   const buildReportHtml = async () => {
-    const toc = document.querySelector(`.${styles.toc}`)?.cloneNode(true) as HTMLElement | null
-    const report = document.querySelector(`.${styles.report}`)?.cloneNode(true) as HTMLElement | null
-    if (!report) throw new Error('Report is not ready')
+    // ZIP-relative image URLs must never resolve against the live project route.
+    const snapshot = document.implementation.createHTMLDocument('')
+    const liveReport = document.querySelector<HTMLElement>(`.${styles.report}`)
+    if (!liveReport) throw new Error('Report is not ready')
+    const liveToc = document.querySelector<HTMLElement>(`.${styles.toc}`)
+    const toc = liveToc && snapshot.importNode(liveToc, true)
+    const report = snapshot.importNode(liveReport, true)
     report.querySelectorAll<HTMLElement>('[data-export-table]').forEach(section => {
-      const slot = document.createElement('div')
+      const slot = snapshot.createElement('div')
       slot.dataset.exportTable = section.dataset.exportTable
       section.replaceWith(slot)
     })
-    report.querySelectorAll('input, select').forEach(el => el.remove())
+    report.querySelectorAll('[data-report-assistant], input, select').forEach(el => el.remove())
     // Strip interactive chart controls (toggle + edit toolbar); the SVG chart
     // (ECharts SVG renderer, so it survives cloneNode/serialization) stays.
     report.querySelectorAll('[data-chart-ui]').forEach((el) => el.remove())
@@ -337,7 +342,7 @@ export default function ResultPage() {
     // Keep the downloadable artifact inventory visible in offline HTML even
     // though interactive <button> controls are hidden in the exported shell.
     report.querySelectorAll(`button.${styles.fileRow}`).forEach((btn) => {
-      const row = document.createElement('div')
+      const row = snapshot.createElement('div')
       row.className = btn.className
       row.innerHTML = btn.innerHTML
       btn.replaceWith(row)
@@ -487,28 +492,30 @@ export default function ResultPage() {
             </div>
           )}
           {project?.display_status !== 'completed' && <p className={styles.reportWarning} role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
-          <div className={styles.coverEyebrow}>
-            <span>GenFlow report</span>
-            <span className={styles.coverSep}>—</span>
-            <span>scRNA-seq</span>
-            <span className={styles.coverSep}>—</span>
-            <span>{comparisonLabel}</span>
-          </div>
-          <div className={styles.coverTitleBlock}>
+          <div className={styles.masthead}>
+            <svg className={styles.wave} aria-hidden="true" viewBox="0 0 480 220" fill="none">
+              {Array.from({ length: 38 }, (_, i) => (
+                <path key={i} stroke="currentColor" strokeWidth=".85"
+                  d={`M0 ${200+i*2} C150 ${260-i*7} 190 ${-120+i*10} 320 ${80+i*3} S450 ${180-i*7} 520 ${-60+i*4}`} />
+              ))}
+            </svg>
+            <div className={styles.coverEyebrow}>GENFLOW &nbsp; / &nbsp; scRNA-seq &nbsp; · &nbsp; {comparisonLabel}</div>
             <h1 className={styles.coverTitle}>{reportName}</h1>
             <p className={styles.coverSubtitle}>{analysisTitle}</p>
+            <p className={styles.groups}>{lang === 'zh' ? '分组设计' : 'Groups'} · {groupSummary}</p>
           </div>
           <div className={styles.coverMetaGrid}>
-            <CoverMeta label={lang === 'zh' ? '数据规模' : 'Scale'} value={`${SUM.samples ?? '—'} samples · ${SUM.total_cells.toLocaleString()} cells`} />
-            <CoverMeta label={lang === 'zh' ? '分析对象' : 'Biology'} value={`${SUM.cell_types} types · ${SUM.clusters} clusters`} />
-            <CoverMeta label={lang === 'zh' ? '分组设计' : 'Groups'} value={groupSummary} />
-            <CoverMeta label={lang === 'zh' ? '报告时间' : 'Updated'} value={reportDate} />
+            <CoverMeta label={lang === 'zh' ? '样本' : 'Samples'} value={String(SUM.samples ?? '—')} />
+            <CoverMeta label={lang === 'zh' ? '质控后细胞' : 'Cells after QC'} value={SUM.total_cells.toLocaleString()} />
+            <CoverMeta label={lang === 'zh' ? '聚类' : 'Clusters'} value={String(SUM.clusters)} />
+            <CoverMeta label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={String(SUM.cell_types)} />
           </div>
           <p className={styles.coverDeck}>
             {lang === 'zh'
               ? `本报告整合质控、降维聚类、细胞类型注释、差异表达、GO/KEGG/GSEA 富集、细胞通讯和关键亚群分析。当前分组比较为 ${comparisonSummary}；结果共识别 ${SUM.cell_types} 种主要细胞类型，汇总 ${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路/基因集记录${SUM.cellchat_skipped ? '，本次运行未生成 CellChat 通讯结果。' : `，并汇总 ${SUM.lr_pairs} 条配体-受体通讯记录。`}`
               : `This report combines QC, embedding and clustering, cell-type annotation, differential expression, GO/KEGG/GSEA enrichment, cell communication, and subtype analysis. The reported comparisons are ${comparisonSummary}; outputs summarize ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records, ${SUM.significant_pathways} pathway/gene-set records${SUM.cellchat_skipped ? ', with CellChat skipped in this run.' : `, and ${SUM.lr_pairs} ligand-receptor records.`}`}
           </p>
+          <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <div className={styles.coverByline}>
             <span>{t('res.published')} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>
@@ -996,7 +1003,7 @@ export default function ResultPage() {
                       {lang === 'zh' ? '基于本次运行的真实审计参数与统计结果拼装，可直接粘贴至稿件方法部分。' : 'Assembled strictly from recorded audit parameters and run statistics; ready to paste into a manuscript.'}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
                       className={`${styles.compTab} ${activeMethodsLang === 'zh' ? styles.compTabActive : ''}`}

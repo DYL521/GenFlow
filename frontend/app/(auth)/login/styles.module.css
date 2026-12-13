@@ -120,3 +120,13 @@
   .card { min-width: 0; padding: 24px 16px; }
   .row > :first-child { min-width: 0; flex: 1; }
 }
+
+.hero {
+  background: var(--ocean);
+  --ink: #fff;
+  --primary: #9cf4d6;
+  --ink-mid: #d4eae9;
+  --ink-dim: #b2d4d8;
+  --grad-text: linear-gradient(95deg, #9cf4d6, #8bdaff);
+  color: var(--ink);
+}

@@ -83,14 +83,14 @@ export default function SharedReviewPage() {
     return (
       <main style={{ maxWidth: 680, margin: '80px auto', padding: 24, textAlign: 'center' }}>
         <h1 style={{ fontSize: 22, marginBottom: 10 }}>GenFlow · 只读审稿链接不可用</h1>
-        <p style={{ color: '#64748b' }}>{error}</p>
+        <p style={{ color: 'var(--ink-mid)' }}>{error}</p>
       </main>
     )
   }
 
   if (!data) {
     return (
-      <main style={{ maxWidth: 960, margin: '64px auto', padding: 24, color: '#64748b' }}>
+      <main style={{ maxWidth: 960, margin: '64px auto', padding: 24, color: 'var(--ink-mid)' }}>
         正在加载只读审稿报告… / Loading read-only review report…
       </main>
     )
@@ -101,7 +101,7 @@ export default function SharedReviewPage() {
   const zh = lang === 'zh'
 
   return (
-    <main style={{ maxWidth: 1120, margin: '0 auto', padding: '24px 20px 64px', fontFamily: 'system-ui, sans-serif' }}>
+    <main style={{ maxWidth: 1120, margin: '0 auto', padding: '24px 20px 64px', overflowWrap: 'anywhere', fontFamily: 'var(--ff-sans)' }}>
       <div
         style={{
           display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
@@ -113,13 +113,13 @@ export default function SharedReviewPage() {
           <Eye size={15} />
           <strong>{zh ? 'GenFlow 只读审稿视图' : 'GenFlow Read-Only Review View'}</strong>
           <span>· {data.share_label}</span>
-          <span style={{ color: '#64748b' }}>({zh ? '有效期至' : 'Expires'} {data.expires_at.slice(0, 10)})</span>
+          <span style={{ color: 'var(--ink-mid)' }}>({zh ? '有效期至' : 'Expires'} {data.expires_at.slice(0, 10)})</span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
             onClick={() => setLang(zh ? 'en' : 'zh')}
-            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-strong)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
           >
             {zh ? 'EN' : '中文'}
           </button>
@@ -138,7 +138,7 @@ export default function SharedReviewPage() {
               href={`/api/share/${encodeURIComponent(token)}/export/h5ad`}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px',
-                borderRadius: 8, border: '1px solid #cbd5e1', color: 'inherit', textDecoration: 'none', fontSize: 12, fontWeight: 600,
+                borderRadius: 8, border: '1px solid var(--border-strong)', color: 'inherit', textDecoration: 'none', fontSize: 12, fontWeight: 600,
               }}
             >
               <Download size={13} />
@@ -149,7 +149,7 @@ export default function SharedReviewPage() {
       </div>
 
       <h1 style={{ fontSize: 28, margin: '0 0 6px' }}>{data.project_name}</h1>
-      {data.description && <p style={{ color: '#64748b', margin: '0 0 18px' }}>{data.description}</p>}
+      {data.description && <p style={{ color: 'var(--ink-mid)', margin: '0 0 18px' }}>{data.description}</p>}
 
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 28 }}>
         {[
@@ -159,15 +159,15 @@ export default function SharedReviewPage() {
           { k: zh ? '聚类 / 细胞类型' : 'Clusters / Types', v: `${s.clusters ?? '—'} / ${s.cell_types ?? '—'}` },
           { k: zh ? '差异基因记录' : 'DEG records', v: s.total_degs != null ? s.total_degs.toLocaleString() : '—' },
         ].map((card) => (
-          <div key={card.k} style={{ padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>{card.k}</div>
+          <div key={card.k} style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div style={{ fontSize: 12, color: 'var(--ink-mid)', marginBottom: 4 }}>{card.k}</div>
             <div style={{ fontSize: 20, fontWeight: 700 }}>{card.v}</div>
           </div>
         ))}
       </section>
 
       {methodsText && (
-        <section style={{ marginBottom: 28, padding: 16, borderRadius: 10, border: '1px solid #e2e8f0' }}>
+        <section style={{ marginBottom: 28, padding: 16, borderRadius: 10, border: '1px solid var(--border)' }}>
           <h2 style={{ fontSize: 16, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
             <ShieldCheck size={16} />
             {zh ? '方法学摘要（Materials & Methods）' : 'Materials & Methods (Audit-Backed)'}
@@ -181,9 +181,9 @@ export default function SharedReviewPage() {
           <h2 style={{ fontSize: 18, marginBottom: 14 }}>
             {zh ? `分析图件（${assets!.figures.length}）` : `Analysis Figures (${assets!.figures.length})`}
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 16 }}>
             {assets!.figures.map((fn) => (
-              <figure key={fn} style={{ margin: 0, padding: 12, borderRadius: 10, border: '1px solid #e2e8f0' }}>
+              <figure key={fn} style={{ margin: 0, padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`/api/share/${encodeURIComponent(token)}/figures/${encodeURIComponent(fn)}`}
@@ -191,7 +191,7 @@ export default function SharedReviewPage() {
                   loading="lazy"
                   style={{ width: '100%', height: 280, objectFit: 'contain', display: 'block' }}
                 />
-                <figcaption style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>{fn}</figcaption>
+                <figcaption style={{ marginTop: 8, fontSize: 12, color: 'var(--ink-mid)' }}>{fn}</figcaption>
               </figure>
             ))}
           </div>
@@ -208,7 +208,7 @@ export default function SharedReviewPage() {
             <select
               value={selectedTable}
               onChange={(e) => setSelectedTable(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', fontSize: 13 }}
             >
               {assets!.tables.map((t) => (
                 <option key={t} value={t}>{captionForTable(t, lang)} ({t})</option>
@@ -216,12 +216,12 @@ export default function SharedReviewPage() {
             </select>
           </div>
           {tableData && (
-            <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
+            <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 10 }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
-                  <tr style={{ background: '#f8fafc' }}>
+                  <tr style={{ background: 'var(--surface-2)' }}>
                     {tableData.columns.map((c) => (
-                      <th key={c} style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>{c}</th>
+                      <th key={c} style={{ textAlign: 'left', padding: '8px 10px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap' }}>{c}</th>
                     ))}
                   </tr>
                 </thead>
@@ -229,7 +229,7 @@ export default function SharedReviewPage() {
                   {tableData.rows.map((row, idx) => (
                     <tr key={idx}>
                       {row.map((cell, ci) => (
-                        <td key={ci} style={{ padding: '6px 10px', borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap' }}>{formatCell(cell)}</td>
+                        <td key={ci} style={{ padding: '6px 10px', borderBottom: '1px solid var(--hairline)', whiteSpace: 'nowrap' }}>{formatCell(cell)}</td>
                       ))}
                     </tr>
                   ))}

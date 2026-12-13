@@ -39,3 +39,22 @@
 }
 @media(max-width: 480px) { .breadcrumb > span, .breadcrumb > svg, .divider { display: none; } .right { gap: 4px; } .bar { padding: 0 10px; } }
 @media print { .sidebar, .bar, .skip, .backdrop { display: none; } }
+
+.sidebar {
+  background: var(--ocean);
+  color: #f6ffff;
+  --ink: #f6ffff;
+  --ink-mid: #c6dde2;
+  --ink-dim: #a2c4cc;
+  --surface-2: #ffffff0d;
+  --surface-3: #ffffff19;
+  --border: #ffffff26;
+  --primary: #85eed4;
+  --primary-ink: #083532;
+  --primary-soft: #83ead71f;
+  --stain-jade-2: #acf7e5;
+}
+.link { font-size: 14px; min-height: 44px; border-radius: 10px; }
+.link.active { box-shadow: inset 3px 0 var(--primary); }
+.create { min-height: 44px; border-radius: 10px; }
+.sidebar :focus-visible { outline-color: #fff; }

@@ -108,6 +108,8 @@ docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 docker compose up -d --build
 ```
 
+Docker 可用 CPU 少于 14 核时，在根目录 `.env` 中设置 `GENFLOW_WORKER_CPUS=2`，或填入不超过 Docker 可用核数的值。
+
 启动完成后访问：
 - **Web 平台**：`http://localhost`（端口占用可通过 `GENFLOW_HTTP_PORT=18080` 自定义）
 - **Prefect UI**：`http://127.0.0.1:4200`（仅绑定本机回环地址，请勿暴露公网）

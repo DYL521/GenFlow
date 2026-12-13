@@ -541,3 +541,24 @@ test('v1.2 Materials & Methods, BibTeX and table captions reflect miloR, scater,
   assert.ok(captionForTable('02_dissociation_summary.csv', 'en').toLowerCase().includes('dissociation'))
   assert.ok(captionForTable('09_ec_trajectory_genes.csv', 'en').toLowerCase().includes('trajectory'))
 })
+
+test('report requests only listed comparison figures, including when the inventory is empty', () => {
+  const { DegEnrichmentSection } = loader({}, {
+    '../report-blocks': {
+      ReportNavContext: React.createContext({ sectionNum: () => 8, t: key => key }),
+      SubSection: ({ children }) => children,
+      MethodBox: () => null, StepParams: () => null, ReportFigure: () => null, DataTable: () => null,
+    },
+  })('app/(app)/projects/[id]/result/sections/DegEnrichmentSection.tsx')
+  const requested = []
+  const assets = { volcanoFigures: [], degTables: [], goFigures: [], goTables: [], keggFigures: [], keggTables: [], gseaFigures: [], gseaTables: [] }
+  const render = () => renderToStaticMarkup(React.createElement(DegEnrichmentSection, {
+    id: 'fixture', lang: 'en', config: {}, enrichmentConfig: {}, assets,
+    fig: name => { requested.push(name); return name },
+  }))
+  assert.match(render(), /No figures available/)
+  assert.deepEqual(requested, [])
+  assets.keggFigures.push('08_kegg_fixture.png')
+  render()
+  assert.deepEqual(requested, assets.keggFigures)
+})

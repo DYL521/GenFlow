@@ -123,7 +123,7 @@ export default function LoginPage() {
               <SpecimenViz progress={0.72} />
             </div>
           </div>
-          <div className={styles.heroFooter}>v2.0.0-beta · scRNA-seq · Single-cell RNA sequencing platform</div>
+          <div className={styles.heroFooter}>scRNA-seq · Single-cell RNA sequencing platform</div>
         </div>
       </section>
 

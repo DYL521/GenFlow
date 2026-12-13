@@ -1,6 +1,8 @@
 .page { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-7); animation: fadeUp 0.4s var(--ease-out) both; }
 
-.head { display: flex; flex-direction: column; gap: var(--s-2); }
+.head {
+  composes: panel from "../../heading.module.css";
+  display: flex; flex-direction: column; gap: var(--s-2); }
 .eyebrow { font-family: var(--ff-mono); font-size: var(--t-11); font-weight: var(--w-m); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
 .title { font-family: var(--ff-display); font-weight: var(--w-b); font-size: clamp(var(--t-28), 4vw, var(--t-40)); letter-spacing: -0.02em; margin: 0; }
 .sub { color: var(--ink-mid); margin: 0; font-size: var(--t-14); }

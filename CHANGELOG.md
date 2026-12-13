@@ -4,6 +4,16 @@ All notable changes to GenFlow are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.0.0-rc.2] - 2026-12-13
+
+### Changed
+- Refresh workspace navigation, project filters, account panels and mobile layouts. Put sample and cell counts on the report cover.
+- Include the read-only report assistant from RC1 and check request evidence against the selected run.
+- Allow configurable worker CPU limits on smaller Compose hosts. Add an isolated candidate image smoke test.
+
+### Release notes
+- Research use only. Human review remains necessary. This candidate does not promote production images or include the pending dependency upgrades.
+
 ## [2.0.0] - 2026-12-12
 
 ### Added
