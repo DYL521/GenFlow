@@ -331,3 +331,62 @@
   .readerBar .zoomTools button { flex: 1 0 auto; padding-inline: 6px; font-size: .8125rem; }
   .readerNav { width: 100%; justify-content: space-between; }
 }
+
+.gestureHint { display: none; }
+.zoomBody[data-swipe=true] { touch-action: pan-y pinch-zoom; }
+@media screen and (max-width: 600px) {
+  .mobileToc { border-radius: 12px; box-shadow: 0 4px 14px rgb(8 38 46 / .07); padding: 6px; }
+  .mobileToc select { font-size: .875rem; font-weight: 550; border: none; border-radius: 8px; }
+  .cover { gap: 12px; }
+  .cover .masthead { padding-block: 18px; }
+  .cover .groups { margin-top: 12px; line-height: 1.55; }
+  .coverMetaGrid { gap: 1px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--border); overflow: hidden; }
+  .coverMetaGrid .coverMeta { border: 0; background: var(--surface-2); padding: 10px 12px; }
+  .coverMetaValue { margin-top: 3px; font-size: clamp(1.125rem, 5.4vw, 1.5rem); }
+  .coverMetaLabel, .methodMeta, .methodBody .paramSource { font-size: .8125rem; color: var(--ink-mid); }
+  .cover .coverByline { line-height: 1.55; }
+  .section .figure { margin-inline: -12px; border: none; padding: 6px; }
+  .figure .caption { padding-inline: 8px; line-height: 1.65; }
+  .figureActions { padding-inline: 6px; gap: 4px 10px; }
+  .figurePreview { height: clamp(164px, 50vw, calc(var(--figure-scale, 1) * var(--figure-height, 320px))); }
+  .compSwitcher { padding: 8px; gap: 6px; }
+  .compTab { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: .875rem; }
+}
+@media screen and (max-width: 600px), screen and (max-height: 500px) and (orientation: landscape) {
+  .readerLayout {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+  .readerLayout .readerBar { display: contents; }
+  .readerLayout .readerNav {
+    order: 5;
+    position: sticky;
+    bottom: 0;
+    width: 100%;
+    padding: 6px 14px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    justify-content: space-between;
+    font-size: 1rem;
+  }
+  .readerLayout .readerNav button { width: 52px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
+  .readerLayout .readerBar .zoomTools { padding: 8px; flex: none; gap: 4px; }
+  .readerLayout .readerBar .zoomTools button { flex: 1 0 auto; padding-inline: 5px; font-size: .8125rem; }
+  .readerLayout .zoomBody {
+    border: none;
+    border-radius: 0;
+    max-height: max(200px, 55dvh);
+    overscroll-behavior: auto;
+    overscroll-behavior-x: contain;
+  }
+  .readerLayout .zoomBody[data-fit=true] img { max-height: max(200px, 55dvh); }
+  .gestureHint:not(:empty) { display: block; padding: 8px 14px; background: var(--surface-2); color: var(--ink-mid); text-align: center; font-size: .8125rem; }
+  .readerLayout .caption { flex: none; padding: 14px 16px 6px; line-height: 1.65; }
+  .readerFooter { flex: 1; flex-direction: column; align-items: stretch; border: none; margin: 0; padding: 0 14px 14px; }
+  .readerFooter .provenance { margin: 0 2px 10px; }
+  .readerLayout .readerNav span { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .readerFooter .zoomTools { width: 100%; }
+  .readerFooter button { flex: 1 1 auto; }
+}

@@ -664,3 +664,14 @@ test('figure reader wraps inside the current chapter and stays on a single plate
   assert.equal(adjacentFigure(0, 1, 1), 0)
   assert.equal(adjacentFigure(0, -1, 1), 0)
 })
+
+test('mobile figure swipe requires deliberate horizontal travel', () => {
+  const { figureSwipe } = loader()('app/(app)/projects/[id]/result/report-blocks.tsx')
+  assert.equal(figureSwipe(-100, 5, 390), 1)
+  assert.equal(figureSwipe(80, -10, 320), -1)
+  assert.equal(figureSwipe(50, 0, 390), 0)
+  assert.equal(figureSwipe(-110, 90, 390), 0)
+  assert.equal(figureSwipe(0, 0, 320), 0)
+  assert.equal(figureSwipe(-100, 15, 844), 1)
+  assert.equal(figureSwipe(70, 0, 844), 0)
+})

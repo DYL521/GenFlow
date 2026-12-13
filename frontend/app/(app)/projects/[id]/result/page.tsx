@@ -448,7 +448,7 @@ export default function ResultPage() {
           setActiveSection(event.target.value)
         }}>
           <option value="" disabled>{lang === 'zh' ? '跳至报告章节' : 'Jump to section'}</option>
-          {tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.label}</option>)}
+          {tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.num} · {item.label}</option>)}
         </select>
       </div>
       <aside className={styles.toc} aria-label={lang === 'zh' ? '报告目录' : 'Report contents'}>
