@@ -62,8 +62,7 @@ export function CellChatSection({ id, lang, config, fig, cellchatSkipped, cellch
 
   return (
       <section id="step7" className={styles.section}>
-        <div className={styles.sectionNum}>§ {sectionNum('step7')} · Step 07</div>
-        <h2 className={styles.sectionH}>{sectionNum('step7')} · {t('res.step7')}</h2>
+        <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step7')}</span>{t('res.step7')}</h2>
         <div className={styles.prose}>
           <p>{lang === 'zh'
             ? 'CellChat 基于细胞类型表达谱和配体-受体先验数据库估计通讯概率，并用于比较不同分组中的候选信号轴。气泡图用于定位 source-target 与配体-受体对；这些结果代表转录层面的推断，不能直接等同于蛋白互作或功能验证。'

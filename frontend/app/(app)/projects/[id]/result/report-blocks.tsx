@@ -2,7 +2,7 @@
 // Building blocks of the result page: stat cards, method boxes, figures, data tables.
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { ChevronRight, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import { ResultImage as FigureImg } from '@/components/business/ResultImage'
 import { AssetDownload } from '@/components/business/AssetDownload'
 import { Button } from '@/components/primitives/Button'
@@ -185,22 +185,88 @@ export const FIGURE_TABLES: Record<string, string[]> = {
   '11_mac_proportion.png': ['11_mac_proportion.csv'],
 }
 
+type Plate = { src: string; alt: string; caption: string }
+// Resolve only mounted, visible PNG controls in the chapter's current filter order.
+// Keep authenticated URLs out of extra HTML attributes and offline snapshots.
+const plates = new WeakMap<HTMLButtonElement, Plate>()
+
+export function adjacentFigure(index: number, direction: -1 | 1, count: number) {
+  return count <= 1 ? 0 : (index + direction + count) % count
+}
+
+function FigureReader({ items, start, close }: { items: Plate[]; start: number; close: () => void }) {
+  const zh = useLang().lang === 'zh'
+  const [index, setIndex] = useState(start)
+  const [scale, setScale] = useState<'fit' | 'native' | '150%' | '200%'>('fit')
+  const { src, alt, caption } = items[index]
+  const [copied, setCopied] = useState<{ index: number; ok: boolean }>()
+  const copyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(caption)
+      setCopied({ index, ok: true })
+    } catch { setCopied({ index, ok: false }) }
+  }
+  const move = (delta: -1 | 1) => {
+    setIndex(i => adjacentFigure(i, delta, items.length))
+    setCopied(undefined)
+  }
+  return (
+    <Modal open onClose={close} size="xl" title={<span aria-live="polite">{alt}</span>}>
+      <div className={styles.readerBar}>
+        {items.length > 1 && (
+          <div className={styles.readerNav} role="group" aria-label={zh ? '本节图件' : 'Figures in section'}>
+            <button type="button" onClick={() => move(-1)} aria-label={zh ? '上一张' : 'Previous figure'}><ChevronLeft size={18} /></button>
+            <span aria-live="polite">{index + 1} / {items.length}</span>
+            <button type="button" onClick={() => move(1)} aria-label={zh ? '下一张' : 'Next figure'}><ChevronRight size={18} /></button>
+          </div>
+        )}
+        <div className={styles.zoomTools} role="group" aria-label={zh ? '图件缩放' : 'Figure zoom'}>
+          {(['fit', 'native', '150%', '200%'] as const).map(mode => (
+            <button type="button" key={mode} aria-pressed={scale === mode}
+              title={mode === '150%' || mode === '200%' ? (zh ? `按窗口宽度的 ${mode} 显示` : `${mode} of viewer width`) : undefined}
+              onClick={() => setScale(mode)}>
+              {mode === 'fit' ? (zh ? '适应窗口' : 'Fit') : mode === 'native' ? (zh ? '原始尺寸' : 'Actual size') : mode}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div key={index} className={styles.zoomBody} data-actual-size={scale === 'native'} data-fit={scale === 'fit'}
+        tabIndex={0} role="region" aria-label={alt}>
+        <div style={{ width: scale === 'fit' || scale === 'native' ? '100%' : scale }}>
+          <FigureImg src={src} alt={alt} natural actualSize={scale === 'native'} eager />
+        </div>
+      </div>
+      <p className={styles.caption}>{caption}</p>
+      <div className={styles.readerFooter}>
+        <div className={styles.provenance}>{filenameFromSrc(src)}</div>
+        <div className={styles.zoomTools}>
+          <button type="button" onClick={copyCaption} aria-live="polite">{copied?.index === index && copied.ok ? (zh ? '已复制图注' : 'Caption copied') : (zh ? '复制图注' : 'Copy caption')}</button>
+          <AssetDownload key={src} src={src} filename={filenameFromSrc(src)}>{zh ? '下载原图' : 'Download original'}</AssetDownload>
+        </div>
+      </div>
+      {copied?.index === index && !copied.ok && <p role="alert">{zh ? '无法复制，请手动选择上方图注。' : 'Copy failed. Select the caption above to copy it manually.'}</p>}
+    </Modal>
+  )
+}
+
 export function ReportFigure({ src, alt, caption, height = 320, wide = false }: {
   src: string; alt: string; caption: string; height?: number; wide?: boolean
 }) {
   const { lang } = useLang()
   const projectId = useContext(ProjectIdContext)
   const chartCfg = useContext(ChartCfgContext)
-  const [open, setOpen] = useState(false)
-  const [actualSize, setActualSize] = useState(false)
-  const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle')
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [gallery, setGallery] = useState<{ items: Plate[]; index: number } | null>(null)
   const [view, setView] = useState<'png' | 'chart'>('png')
-  const copyCaption = async () => {
-    try {
-      await navigator.clipboard.writeText(caption)
-      setCopyState('done')
-      window.setTimeout(() => setCopyState('idle'), 1600)
-    } catch { setCopyState('failed') }
+  const browse = () => {
+    const button = trigger.current
+    if (!button) return
+    button.focus({ preventScroll: true })
+    const section = button.closest('section[id]') ?? button.closest('figure')
+    const buttons = Array.from(section?.querySelectorAll<HTMLButtonElement>('button[data-plate]') ?? [])
+      .filter(el => el.getClientRects().length && plates.has(el))
+    const index = buttons.indexOf(button)
+    if (index >= 0) setGallery({ items: buttons.map(el => plates.get(el)!), index })
   }
   const source = provenanceForFile(filenameFromSrc(src))
   const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
@@ -221,7 +287,7 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
           <div
             className={wide ? styles.figureScroller : styles.figurePreview}
             onClick={e => {
-              if (e.target instanceof HTMLImageElement) setOpen(true)
+              if (e.target instanceof HTMLImageElement) browse()
             }}
           >
             <FigureImg src={src} alt={alt} height={height} natural />
@@ -231,9 +297,13 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
       <figcaption className={styles.caption}>{caption}</figcaption>
       <div className={styles.figureActions}>
         {view === 'png' && (
-          <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)}
+          <button type="button" className={styles.zoomButton} onClick={browse} data-plate=""
+            ref={el => {
+              trigger.current = el
+              if (el) plates.set(el, { src, alt, caption })
+            }}
             aria-haspopup="dialog" aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
-            <Search size={16} aria-hidden />{lang === 'zh' ? '查看大图' : 'Open full-size'}
+            <Maximize2 size={16} aria-hidden />{lang === 'zh' ? '查看大图' : 'Open full-size'}
           </button>
         )}
         {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
@@ -242,20 +312,7 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
           {relatedTables.length > 0 && <div className={styles.provenance}>{relatedTables.join(' · ')}</div>}
         </details>}
       </div>
-      <Modal open={open} onClose={() => { setOpen(false); setActualSize(false); setCopyState('idle') }} size="xl" title={alt}>
-        <div className={styles.zoomTools}>
-          <button type="button" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>{lang === 'zh' ? '适应窗口' : 'Fit to window'}</button>
-          <button type="button" aria-pressed={actualSize} onClick={() => setActualSize(true)}>{lang === 'zh' ? '原始尺寸' : 'Actual size'}</button>
-          <button type="button" onClick={copyCaption} aria-live="polite">{copyState === 'done' ? (lang === 'zh' ? '已复制图注' : 'Caption copied') : (lang === 'zh' ? '复制图注' : 'Copy caption')}</button>
-          <AssetDownload src={src} filename={filenameFromSrc(src)}>{lang === 'zh' ? '下载原图' : 'Download original'}</AssetDownload>
-        </div>
-        <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>
-          <FigureImg src={src} alt={alt} natural actualSize={actualSize} eager />
-        </div>
-        {copyState === 'failed' && <p role="alert">{lang === 'zh' ? '无法复制，请手动选择下方图注。' : 'Copy failed. Select the caption below to copy it manually.'}</p>}
-        <p className={styles.caption}>{caption}</p>
-        <div className={styles.provenance}>{filenameFromSrc(src)}</div>
-      </Modal>
+      {gallery && <FigureReader items={gallery.items} start={gallery.index} close={() => setGallery(null)} />}
     </figure>
   )
 }
