@@ -311,11 +311,15 @@ export default function ResultPage() {
   ])
   const appendixTables = tableNames.filter((name) => !renderedTables.has(name))
   const buildReportHtml = async () => {
-    const toc = document.querySelector(`.${styles.toc}`)?.cloneNode(true) as HTMLElement | null
-    const report = document.querySelector(`.${styles.report}`)?.cloneNode(true) as HTMLElement | null
-    if (!report) throw new Error('Report is not ready')
+    // ZIP-relative image URLs must never resolve against the live project route.
+    const snapshot = document.implementation.createHTMLDocument('')
+    const liveReport = document.querySelector<HTMLElement>(`.${styles.report}`)
+    if (!liveReport) throw new Error('Report is not ready')
+    const liveToc = document.querySelector<HTMLElement>(`.${styles.toc}`)
+    const toc = liveToc && snapshot.importNode(liveToc, true)
+    const report = snapshot.importNode(liveReport, true)
     report.querySelectorAll<HTMLElement>('[data-export-table]').forEach(section => {
-      const slot = document.createElement('div')
+      const slot = snapshot.createElement('div')
       slot.dataset.exportTable = section.dataset.exportTable
       section.replaceWith(slot)
     })
@@ -338,7 +342,7 @@ export default function ResultPage() {
     // Keep the downloadable artifact inventory visible in offline HTML even
     // though interactive <button> controls are hidden in the exported shell.
     report.querySelectorAll(`button.${styles.fileRow}`).forEach((btn) => {
-      const row = document.createElement('div')
+      const row = snapshot.createElement('div')
       row.className = btn.className
       row.innerHTML = btn.innerHTML
       btn.replaceWith(row)

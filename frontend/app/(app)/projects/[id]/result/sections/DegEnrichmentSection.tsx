@@ -130,7 +130,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
               : 'Differential expression is modeled at sample level when possible, with a cell-level Wilcoxon fallback when the design is underpowered. Volcano plots show effect size and significance; tables retain the generated statistical columns for review.'}</p>
           </div>
           <div className={styles.figureGrid2}>
-            {(fVolcano.length ? fVolcano : (volcanoFigures.length ? [] : ['08_volcano_EC.png', '08_volcano_Macrophage.png'])).map((name) => (
+            {!fVolcano.length && <p>{lang === 'zh' ? '当前选择下暂无可用图件。' : 'No figures available for this selection.'}</p>}
+            {fVolcano.map((name) => (
               <ReportFigure
                 key={name}
                 src={fig(name)}
@@ -157,7 +158,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.go !== false && (
           <SubSection stepId="step8" subId="go" labelKey="res.sub.go">
             <div className={styles.figureGrid2}>
-              {(fGoFig.length ? fGoFig : (goFigures.length ? [] : ['08_go_EC.png', '08_go_Macrophage.png'])).filter((name) =>
+              {!fGoFig.length && <p>{lang === 'zh' ? '当前选择下暂无可用图件。' : 'No figures available for this selection.'}</p>}
+              {fGoFig.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -193,7 +195,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.kegg !== false && (
           <SubSection stepId="step8" subId="kegg" labelKey="res.sub.kegg">
             <div className={styles.figureGrid2}>
-              {(fKeggFig.length ? fKeggFig : (keggFigures.length ? [] : ['08_kegg_EC.png', '08_kegg_Macrophage.png'])).filter((name) =>
+              {!fKeggFig.length && <p>{lang === 'zh' ? '当前选择下暂无可用图件。' : 'No figures available for this selection.'}</p>}
+              {fKeggFig.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
@@ -265,7 +268,8 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
         {enrichmentConfig.gsea !== false && (
           <SubSection stepId="step8" subId="gsea" labelKey="res.sub.gsea">
             <div className={styles.figureGrid2}>
-              {(fGseaFig.length ? fGseaFig : (gseaFigures.length ? [] : ['08_gsea_go_EC.png', '08_gsea_go_Macrophage.png'])).filter((name) =>
+              {!fGseaFig.length && <p>{lang === 'zh' ? '当前选择下暂无可用图件。' : 'No figures available for this selection.'}</p>}
+              {fGseaFig.filter((name) =>
                 enrichmentConfig.ec !== false || !name.includes('_EC')
               ).filter((name) =>
                 enrichmentConfig.macrophage !== false || !name.includes('_Macrophage')
