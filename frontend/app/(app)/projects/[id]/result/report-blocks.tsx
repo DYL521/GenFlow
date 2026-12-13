@@ -14,6 +14,7 @@ import { PARAM_MAP } from '@/lib/step-catalog'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
 import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
 import { tableScope, preferredColumns, columnLabel, filenameFromSrc, provenanceForFile, formatCell } from './report-format'
+import { useFigureZoom } from './useFigureZoom'
 import styles from './styles.module.css'
 
 // Provides the project id to ReportFigure (deeply nested) without threading it
@@ -202,7 +203,7 @@ export function figureSwipe(dx: number, dy: number, width: number) {
 function FigureReader({ items, start, close }: { items: Plate[]; start: number; close: () => void }) {
   const zh = useLang().lang === 'zh'
   const [index, setIndex] = useState(start)
-  const [scale, setScale] = useState<'fit' | 'native' | '150%' | '200%'>('fit')
+  const { region, scale, selectScale } = useFigureZoom(index)
   const { src, alt, caption } = items[index]
   const touch = useRef<{ x: number; y: number } | null>(null)
   const canSwipe = items.length > 1 && scale === 'fit'
@@ -230,21 +231,22 @@ function FigureReader({ items, start, close }: { items: Plate[]; start: number; 
             </div>
           )}
           <div className={styles.zoomTools} role="group" aria-label={zh ? '图件缩放' : 'Figure zoom'}>
-            {(['fit', 'native', '150%', '200%'] as const).map(mode => (
+            {(['fit', 'native', 1.5, 2] as const).map(mode => (
               <button type="button" key={mode} aria-pressed={scale === mode}
-                title={mode === '150%' || mode === '200%' ? (zh ? `按窗口宽度的 ${mode} 显示` : `${mode} of viewer width`) : undefined}
-                onClick={() => setScale(mode)}>
-                {mode === 'fit' ? (zh ? '适应窗口' : 'Fit') : mode === 'native' ? (zh ? '原始尺寸' : 'Actual size') : mode}
+                title={typeof mode === 'number' ? (zh ? `按窗口宽度的 ${mode * 100}% 显示` : `${mode * 100}% of viewer width`) : undefined}
+                onClick={() => selectScale(mode)}>
+                {mode === 'fit' ? (zh ? '适应窗口' : 'Fit') : mode === 'native' ? (zh ? '原始尺寸' : 'Actual size') : mode * 100 + '%'}
               </button>
             ))}
           </div>
         </div>
-        <div key={index} className={styles.zoomBody} data-actual-size={scale === 'native'} data-fit={scale === 'fit'}
+        <div key={index} ref={region} className={styles.zoomBody} data-actual-size={scale === 'native'} data-fit={scale === 'fit'}
           tabIndex={0} role="region" aria-label={alt}
           data-swipe={canSwipe}
           onTouchStart={event => {
             const point = event.touches[0]
-            touch.current = canSwipe && event.touches.length === 1 && event.target instanceof HTMLImageElement
+            touch.current = canSwipe && event.touches.length === 1
+                && event.currentTarget.querySelector('img')?.naturalWidth
               ? { x: point.clientX, y: point.clientY } : null
           }}
           onTouchCancel={cancelSwipe}
@@ -257,23 +259,27 @@ function FigureReader({ items, start, close }: { items: Plate[]; start: number; 
             const direction = figureSwipe(point.clientX - start.x, point.clientY - start.y, event.currentTarget.clientWidth)
             if (direction) move(direction)
           }}>
-          <div style={{ width: scale === 'fit' || scale === 'native' ? '100%' : scale }}>
+          <div style={{ width: typeof scale === 'number' ? scale * 100 + '%' : '100%' }}>
             <FigureImg src={src} alt={alt} natural actualSize={scale === 'native'} eager />
           </div>
         </div>
         <div className={styles.gestureHint}>
-          {canSwipe ? (zh ? '左右滑动切换本节图件' : 'Swipe to browse this section')
-            : scale !== 'fit' ? (zh ? '拖动查看细节' : 'Drag to inspect details') : null}
+          {typeof scale === 'number' && <strong>{Math.round(scale * 100)}% · </strong>}
+          {scale !== 'fit' ? (zh ? '拖动查看细节' : 'Drag to pan')
+            : canSwipe ? (zh ? '双指缩放 · 左右滑动翻图' : 'Pinch to zoom · Swipe to browse')
+            : (zh ? '双指缩放' : 'Pinch to zoom')}
         </div>
-        <p className={styles.caption}>{caption}</p>
-        <div className={styles.readerFooter}>
-          <div className={styles.provenance}>{filenameFromSrc(src)}</div>
-          <div className={styles.zoomTools}>
-            <button type="button" onClick={copyCaption} aria-live="polite">{copied?.index === index && copied.ok ? (zh ? '已复制图注' : 'Caption copied') : (zh ? '复制图注' : 'Copy caption')}</button>
-            <AssetDownload key={src} src={src} filename={filenameFromSrc(src)}>{zh ? '下载原图' : 'Download original'}</AssetDownload>
+        <div className={styles.readerNotes}>
+          <p className={styles.caption}>{caption}</p>
+          <div className={styles.readerFooter}>
+            <div className={styles.provenance}>{filenameFromSrc(src)}</div>
+            <div className={styles.zoomTools}>
+              <button type="button" onClick={copyCaption} aria-live="polite">{copied?.index === index && copied.ok ? (zh ? '已复制图注' : 'Caption copied') : (zh ? '复制图注' : 'Copy caption')}</button>
+              <AssetDownload key={src} src={src} filename={filenameFromSrc(src)}>{zh ? '下载原图' : 'Download original'}</AssetDownload>
+            </div>
           </div>
+          {copied?.index === index && !copied.ok && <p role="alert">{zh ? '无法复制，请手动选择上方图注。' : 'Copy failed. Select the caption above to copy it manually.'}</p>}
         </div>
-        {copied?.index === index && !copied.ok && <p role="alert">{zh ? '无法复制，请手动选择上方图注。' : 'Copy failed. Select the caption above to copy it manually.'}</p>}
       </div>
     </Modal>
   )

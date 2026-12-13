@@ -675,3 +675,13 @@ test('mobile figure swipe requires deliberate horizontal travel', () => {
   assert.equal(figureSwipe(-100, 15, 844), 1)
   assert.equal(figureSwipe(70, 0, 844), 0)
 })
+
+test('pinch zoom follows finger distance and clamps at fit and maximum width', () => {
+  const { pinchScale } = loader()('app/(app)/projects/[id]/result/useFigureZoom.ts')
+  assert.equal(pinchScale(1, 2, 1), 2)
+  assert.equal(pinchScale(2, .5, 1), 'fit')
+  assert.equal(pinchScale(.5, 1.5, .5), .75)
+  assert.equal(pinchScale(.75, .4, .5), 'fit')
+  assert.equal(pinchScale(2, 5, 1), 6)
+  assert.equal(pinchScale(8, 1.1, 1), 8)
+})
