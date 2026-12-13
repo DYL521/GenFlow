@@ -21,6 +21,7 @@ RUN if [ -n "$APT_MIRROR" ]; then \
         /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
     fi \
  && apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
     libcurl4-openssl-dev \
     libssl-dev \
     libxml2-dev \
@@ -76,11 +77,13 @@ RUN R -e "options(timeout=600); install.packages(c( \
     'jsonlite','optparse', \
     'patchwork','viridis','scales','ggrepel', \
     'pheatmap','RColorBrewer','circlize', \
-    'Matrix','igraph','NMF', \
+    'Matrix','igraph', \
     'clustree','qs2' \
-  ), repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS})"
+  ), repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS}); \
+  stopifnot(requireNamespace('qs2'), requireNamespace('clustree'))"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
+# NMF needs Biobase, so install it with both Bioconductor and CRAN available.
 # BiocNeighbors is a CellChat dependency that the GitHub installer doesn't
 # auto-pull; CellChat install silently fails without it.
 # glmGamPoi: SCTransform(vst.flavor='v2') needs it for the fast/memory-lean GLM
@@ -89,14 +92,14 @@ RUN R -e "options(timeout=600); install.packages(c( \
 RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
   options(timeout=600, repos=c(CRAN='${CRAN_MIRROR}')); \
   BiocManager::install(c( \
-    'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
+    'Biobase','NMF','clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
     'celda','scDblFinder','edgeR','limma','speckle', \
     'bluster','SingleR','celldex','decoupleR','OmnipathR', \
     'scater','batchelor','miloR','UCell','slingshot','zellkonverter' \
   ), ask=FALSE, update=FALSE, Ncpus=${R_BUILD_JOBS}); \
-  stopifnot(requireNamespace('edgeR'), requireNamespace('BiocNeighbors'))"
+  stopifnot(requireNamespace('Biobase'), requireNamespace('NMF'), requireNamespace('edgeR'), requireNamespace('BiocNeighbors'))"
 
 # scater       — multivariate MAD outlier QC metrics (step 2).
 # batchelor    — fastMNN mutual-nearest-neighbor batch integration (step 4).
