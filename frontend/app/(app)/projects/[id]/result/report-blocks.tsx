@@ -13,7 +13,7 @@ import { PIPELINE, formatValue } from '@/lib/pipeline-steps'
 import { PARAM_MAP } from '@/lib/step-catalog'
 import { InlineChart, ChartToggle } from '@/components/business/ReportChart'
 import { chartForFigure, type ChartOverride } from '@/lib/report-charts'
-import { preferredColumns, columnLabel, filenameFromSrc, provenanceForFile, formatCell } from './report-format'
+import { tableScope, preferredColumns, columnLabel, filenameFromSrc, provenanceForFile, formatCell } from './report-format'
 import styles from './styles.module.css'
 
 // Provides the project id to ReportFigure (deeply nested) without threading it
@@ -193,14 +193,14 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
   const chartCfg = useContext(ChartCfgContext)
   const [open, setOpen] = useState(false)
   const [actualSize, setActualSize] = useState(false)
-  const [captionCopied, setCaptionCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle')
   const [view, setView] = useState<'png' | 'chart'>('png')
   const copyCaption = async () => {
     try {
       await navigator.clipboard.writeText(caption)
-      setCaptionCopied(true)
-      window.setTimeout(() => setCaptionCopied(false), 1600)
-    } catch { /* ignore clipboard denial */ }
+      setCopyState('done')
+      window.setTimeout(() => setCopyState('idle'), 1600)
+    } catch { setCopyState('failed') }
   }
   const source = provenanceForFile(filenameFromSrc(src))
   const relatedTables = FIGURE_TABLES[filenameFromSrc(src)] ?? []
@@ -217,31 +217,44 @@ export function ReportFigure({ src, alt, caption, height = 320, wide = false }: 
           palette={chartCfg?.palette}
         />
       ) : (
-      <div className={styles.figureFrame}>
-      <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)} aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
-        <Search size={14} />
-      </button>
-      <div className={wide ? styles.figureScroller : styles.figurePreview} onClick={() => setOpen(true)} role="button" aria-label={lang === 'zh' ? `放大图件：${alt}` : `Enlarge figure: ${alt}`} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}>
-        <FigureImg src={src} alt={alt} height={height} natural />
-      </div>
-      </div>
+        <div className={styles.figureFrame}>
+          <div
+            className={wide ? styles.figureScroller : styles.figurePreview}
+            onClick={e => {
+              if (e.target instanceof HTMLImageElement) setOpen(true)
+            }}
+          >
+            <FigureImg src={src} alt={alt} height={height} natural />
+          </div>
+        </div>
       )}
       <figcaption className={styles.caption}>{caption}</figcaption>
-      {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
-        <summary>{lang === 'zh' ? '图件来源与关联数据' : 'Figure source & related data'}</summary>
-        {source && <div className={styles.provenance}>{source}</div>}
-        {relatedTables.length > 0 && <div className={styles.provenance}>{relatedTables.join(' · ')}</div>}
-      </details>}
-      <Modal open={open} onClose={() => setOpen(false)} size="xl" title={alt}>
+      <div className={styles.figureActions}>
+        {view === 'png' && (
+          <button type="button" className={styles.zoomButton} onClick={() => setOpen(true)}
+            aria-haspopup="dialog" aria-label={lang === 'zh' ? `查看大图：${alt}` : `Open full-size: ${alt}`}>
+            <Search size={16} aria-hidden />{lang === 'zh' ? '查看大图' : 'Open full-size'}
+          </button>
+        )}
+        {(source || relatedTables.length > 0) && <details className={styles.figureSources}>
+          <summary>{lang === 'zh' ? '图件来源与关联数据' : 'Figure source & related data'}</summary>
+          {source && <div className={styles.provenance}>{source}</div>}
+          {relatedTables.length > 0 && <div className={styles.provenance}>{relatedTables.join(' · ')}</div>}
+        </details>}
+      </div>
+      <Modal open={open} onClose={() => { setOpen(false); setActualSize(false); setCopyState('idle') }} size="xl" title={alt}>
         <div className={styles.zoomTools}>
           <button type="button" aria-pressed={!actualSize} onClick={() => setActualSize(false)}>{lang === 'zh' ? '适应窗口' : 'Fit to window'}</button>
           <button type="button" aria-pressed={actualSize} onClick={() => setActualSize(true)}>{lang === 'zh' ? '原始尺寸' : 'Actual size'}</button>
-          <button type="button" onClick={copyCaption}>{captionCopied ? (lang === 'zh' ? '已复制图注' : 'Caption copied') : (lang === 'zh' ? '复制图注' : 'Copy caption')}</button>
+          <button type="button" onClick={copyCaption} aria-live="polite">{copyState === 'done' ? (lang === 'zh' ? '已复制图注' : 'Caption copied') : (lang === 'zh' ? '复制图注' : 'Copy caption')}</button>
           <AssetDownload src={src} filename={filenameFromSrc(src)}>{lang === 'zh' ? '下载原图' : 'Download original'}</AssetDownload>
         </div>
         <div className={styles.zoomBody} data-actual-size={actualSize} tabIndex={0} role="region" aria-label={alt}>
           <FigureImg src={src} alt={alt} natural actualSize={actualSize} eager />
         </div>
+        {copyState === 'failed' && <p role="alert">{lang === 'zh' ? '无法复制，请手动选择下方图注。' : 'Copy failed. Select the caption below to copy it manually.'}</p>}
+        <p className={styles.caption}>{caption}</p>
+        <div className={styles.provenance}>{filenameFromSrc(src)}</div>
       </Modal>
     </figure>
   )
@@ -277,6 +290,7 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
   )
   const columns = preferredColumns(filename, data?.columns ?? [])
   const total = data?.filtered_rows ?? data?.total_rows ?? 0
+  const pending = isLoading || query !== debouncedQuery
   const canPrev = offset > 0
   const canNext = offset + limit < total
   return (
@@ -288,7 +302,7 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
           {description && <p>{description}</p>}
         </div>
         <span className={styles.tableMeta}>
-          {!visible ? (zh ? '按需加载' : 'On demand') : isLoading ? (zh ? '加载中' : 'Loading') : error ? (zh ? '不可用' : 'Unavailable') : `${Math.min(offset + 1, total || 0)}-${Math.min(offset + (data?.rows.length ?? 0), total)}/${total}`}
+          {!visible ? (zh ? '按需加载' : 'On demand') : pending ? (zh ? '加载中' : 'Loading') : error ? (zh ? '不可用' : 'Unavailable') : `${Math.min(offset + 1, total || 0)}-${Math.min(offset + (data?.rows.length ?? 0), total)}/${total}`}
         </span>
       </div>
       {error ? (
@@ -312,10 +326,14 @@ export function DataTable({ projectId, filename, title, description, limit = 80 
                 src={assetUrl(`/api/projects/${projectId}/tables/${encodeURIComponent(filename)}?download=true`)}
                 filename={filename}
               >
-                {zh ? '下载 CSV' : 'CSV'}
+                {zh ? '下载完整 CSV' : 'Download full CSV'}
               </AssetDownload>
-              <button type="button" disabled={!canPrev || isLoading} onClick={() => setOffset(Math.max(0, offset - limit))}>{zh ? '上一页' : 'Previous'}</button>
-              <button type="button" disabled={!canNext || isLoading} onClick={() => setOffset(offset + limit)}>{zh ? '下一页' : 'Next'}</button>
+              <button type="button" disabled={!canPrev || pending} onClick={() => setOffset(Math.max(0, offset - limit))}>{zh ? '上一页' : 'Previous'}</button>
+              <button type="button" disabled={!canNext || pending} onClick={() => setOffset(offset + limit)}>{zh ? '下一页' : 'Next'}</button>
+            </div>
+            <div className={styles.filterScope} role="status">
+              {query.trim() && (pending ? (zh ? '正在筛选…' : 'Filtering…')
+                : data && tableScope(data.filtered_rows, data.total_rows, zh))}
             </div>
           </div>
           <div className={styles.dataTableWrap} tabIndex={0} role="region" aria-label={title}>
