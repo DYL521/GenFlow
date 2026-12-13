@@ -399,3 +399,9 @@ export function comparisonEvidence(tables: string[], groups: string[], types: st
   }
   return Array.from(rows, ([label, files]) => ({ label, files }))
 }
+
+export function tableScope(matches: number, total: number, zh: boolean) {
+  return zh
+    ? `匹配 ${matches} 行，共 ${total} 行。下载包含全部 ${total} 行。`
+    : `${matches} of ${total} rows match. Download includes all ${total} rows.`
+}

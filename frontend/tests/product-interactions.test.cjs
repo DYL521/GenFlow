@@ -641,3 +641,9 @@ test('report evidence matches only unambiguous DEG files and keeps UTC explicit'
   assert.equal(evidenceTime('2026-12-13T12:00:00', false), 'Not recorded')
   assert.equal(evidenceTime('2026-12-13T12:00:00+08:00', false), '2026-12-13 04:00:00 UTC')
 })
+
+test('filtered previews disclose that CSV downloads contain all rows', () => {
+  const { tableScope } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  assert.equal(tableScope(0, 410, true), '匹配 0 行，共 410 行。下载包含全部 410 行。')
+  assert.equal(tableScope(2, 410, false), '2 of 410 rows match. Download includes all 410 rows.')
+})
