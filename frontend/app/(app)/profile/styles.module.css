@@ -162,3 +162,22 @@
   .formFooter { flex-direction: column; align-items: stretch; }
   .formActions { justify-content: flex-end; }
 }
+
+.identityCard {
+  border-radius: var(--panel-radius);
+  background: linear-gradient(112deg, var(--primary-soft), transparent 65%), var(--surface);
+  box-shadow: var(--shadow-2);
+  padding: clamp(16px, 3vw, 32px);
+}
+.avatar { background: var(--ocean); color: #abf8e6; border-radius: 20px; }
+.metric { background: var(--surface); border-radius: 12px; }
+.metricLabel, .metricSub { font-size: 12px; }
+.idMeta { overflow-wrap: anywhere; }
+@media(max-width: 540px) {
+  .metrics { width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .metric { padding: 10px; overflow-wrap: anywhere; }
+}
+@media(max-width: 600px) {
+  .tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .tab { white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
+}

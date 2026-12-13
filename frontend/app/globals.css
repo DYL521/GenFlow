@@ -273,3 +273,27 @@ button { font: inherit; cursor: pointer; }
 [data-theme="light"] { color-scheme: light; }
 /* Clip horizontal overflow without making a non-scrolling sticky ancestor. */
 .app { overflow-x: clip; }
+
+/* Shared workspace surfaces */
+:root {
+  --ocean: radial-gradient(ellipse at 95% 0%, #126962, transparent 62%), linear-gradient(115deg, #10283c, #0c414a);
+  --panel-radius: 16px;
+}
+:root:not([data-theme="dark"]), [data-theme="light"] {
+  --bg: #f1f6f7;
+  --ink-dim: #586e7b;
+  --stain-jade: #087570;
+  --stain-jade-soft: #08757012;
+  --shadow-2: 0 8px 26px -12px #10283c26;
+}
+[data-theme="dark"] {
+  --bg: #0c151e;
+  --surface: #142330;
+  --stain-jade: #61dbc3;
+  --stain-jade-2: #83ead7;
+  --primary-ink: #082d2a;
+}
+.workspace :is(input,textarea,select):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .workspace :is(input,textarea,select):focus { font-size: 16px; }
+}

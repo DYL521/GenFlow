@@ -6,7 +6,9 @@
   animation: fadeUp 0.4s var(--ease-out) both;
 }
 .canvas { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
-.head { display: flex; flex-direction: column; gap: var(--s-4); }
+.head {
+  composes: panel from "../heading.module.css";
+  display: flex; flex-direction: column; gap: var(--s-4); }
 .backLink {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
   background: transparent; border: 0; padding: 0; cursor: pointer;

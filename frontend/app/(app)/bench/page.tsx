@@ -30,7 +30,9 @@ export default function BenchPage() {
   const { data: projects = [], isLoading, isValidating, error, mutate } = useSWR<Project[]>('/projects', listProjects, { revalidateOnFocus: true, refreshInterval: 8000 })
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'updated' | 'name'>('updated')
-  const [view, setView] = useState<'list' | 'grid'>('list')
+  const [view, setView] = useState<'list' | 'grid'>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? 'grid' : 'list'
+  )
   const [pendingDelete, setPendingDelete] = useState<Project | null>(null)
   const [deleting, setDeleting] = useState(false)
   const changeFilter = (value: ProjectFilter) => router.replace(value === 'all' ? '/bench' : `/bench?status=${value}`, { scroll: false })
@@ -63,7 +65,7 @@ export default function BenchPage() {
         <div className={styles.headActions}><Button href="/guide" variant="outline" leading={<BookOpen size={15} />}>{zh ? '分析指南' : 'Analysis guide'}</Button><Button href="/new" leading={<Plus size={16} />}>{zh ? '新建分析' : 'New analysis'}</Button></div>
       </header>
       <section className={styles.stats} aria-label={zh ? '项目统计' : 'Project statistics'}>
-        {stats.map(stat => <button type="button" key={stat.filter} className={styles.stat} onClick={() => changeFilter(stat.filter)}><div className={styles.statLabel}><span>{stat.label}</span><stat.icon size={18} /></div><strong>{available ? count(stat.filter).toLocaleString() : '—'}</strong><div className={styles.statDetail}>{stat.detail}<ArrowUpRight size={13} /></div></button>)}
+        {stats.map(stat => <button type="button" key={stat.filter} aria-pressed={filter === stat.filter} className={styles.stat} onClick={() => changeFilter(stat.filter)}><div className={styles.statLabel}><span>{stat.label}</span><stat.icon size={18} /></div><strong>{available ? count(stat.filter).toLocaleString() : '—'}</strong><div className={styles.statDetail}>{stat.detail}<ArrowUpRight size={13} /></div></button>)}
       </section>
       <div className={styles.columns}>
         <div className={styles.primaryColumn}>

@@ -488,22 +488,23 @@ export default function ResultPage() {
             </div>
           )}
           {project?.display_status !== 'completed' && <p className={styles.reportWarning} role="status">{lang === 'zh' ? '本项目尚未完成，或已有结果需要更新。请先在流程页核对状态。' : 'This project is incomplete or results need updating. Check the pipeline status.'}</p>}
-          <div className={styles.coverEyebrow}>
-            <span>GenFlow report</span>
-            <span className={styles.coverSep}>—</span>
-            <span>scRNA-seq</span>
-            <span className={styles.coverSep}>—</span>
-            <span>{comparisonLabel}</span>
-          </div>
-          <div className={styles.coverTitleBlock}>
+          <div className={styles.masthead}>
+            <svg className={styles.wave} aria-hidden="true" viewBox="0 0 480 220" fill="none">
+              {Array.from({ length: 38 }, (_, i) => (
+                <path key={i} stroke="currentColor" strokeWidth=".85"
+                  d={`M0 ${200+i*2} C150 ${260-i*7} 190 ${-120+i*10} 320 ${80+i*3} S450 ${180-i*7} 520 ${-60+i*4}`} />
+              ))}
+            </svg>
+            <div className={styles.coverEyebrow}>GENFLOW &nbsp; / &nbsp; scRNA-seq &nbsp; · &nbsp; {comparisonLabel}</div>
             <h1 className={styles.coverTitle}>{reportName}</h1>
             <p className={styles.coverSubtitle}>{analysisTitle}</p>
+            <p className={styles.groups}>{lang === 'zh' ? '分组设计' : 'Groups'} · {groupSummary}</p>
           </div>
           <div className={styles.coverMetaGrid}>
-            <CoverMeta label={lang === 'zh' ? '数据规模' : 'Scale'} value={`${SUM.samples ?? '—'} samples · ${SUM.total_cells.toLocaleString()} cells`} />
-            <CoverMeta label={lang === 'zh' ? '分析对象' : 'Biology'} value={`${SUM.cell_types} types · ${SUM.clusters} clusters`} />
-            <CoverMeta label={lang === 'zh' ? '分组设计' : 'Groups'} value={groupSummary} />
-            <CoverMeta label={lang === 'zh' ? '报告时间' : 'Updated'} value={reportDate} />
+            <CoverMeta label={lang === 'zh' ? '样本' : 'Samples'} value={String(SUM.samples ?? '—')} />
+            <CoverMeta label={lang === 'zh' ? '质控后细胞' : 'Cells after QC'} value={SUM.total_cells.toLocaleString()} />
+            <CoverMeta label={lang === 'zh' ? '聚类' : 'Clusters'} value={String(SUM.clusters)} />
+            <CoverMeta label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={String(SUM.cell_types)} />
           </div>
           <p className={styles.coverDeck}>
             {lang === 'zh'
@@ -998,7 +999,7 @@ export default function ResultPage() {
                       {lang === 'zh' ? '基于本次运行的真实审计参数与统计结果拼装，可直接粘贴至稿件方法部分。' : 'Assembled strictly from recorded audit parameters and run statistics; ready to paste into a manuscript.'}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
                       className={`${styles.compTab} ${activeMethodsLang === 'zh' ? styles.compTabActive : ''}`}
