@@ -429,3 +429,54 @@
   .readerNotes .readerFooter { padding: 0 10px 10px; }
   .readerLayout .readerNav { grid-area: 4 / 2; position: static; padding: 6px 8px; }
 }
+
+.tocList { display: contents; }
+.tocLink[hidden] { display: none; }
+@media screen and (min-width: 1201px) {
+  .page { --toc-width: clamp(202px, 15.5vw, 248px); gap: 20px; }
+  .page .toc {
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px;
+    gap: 10px;
+    box-shadow: var(--shadow-1);
+  }
+  .page .tocHead { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 6px; font-size: .9375rem; color: var(--ink); letter-spacing: 0; }
+  .toc button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: none; background: transparent; color: var(--ink-mid); border-radius: 7px; cursor: pointer; }
+  .toc button:hover { color: var(--primary); background: var(--primary-soft); }
+  .tocSearch { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); padding: 0 3px 0 9px; min-height: 38px; border-radius: 8px; color: var(--ink-mid); }
+  .tocSearch:focus-within { outline: 2px solid var(--primary); }
+  .tocSearch svg { flex: none; }
+  .tocSearch input { min-width: 0; width: 100%; padding: 0; outline: none; color: var(--ink); font-size: .8125rem; background: transparent; border: 0; }
+  .page .tocList { position: relative; display: block; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+  .tocList p { color: var(--ink-mid); padding-inline: 8px; font-size: .875rem; }
+  .page .tocLink { padding: 10px 6px; border-radius: 7px; border: none; line-height: 1.45; font-size: .875rem; }
+  .page .tocLink:focus-visible { outline-offset: -2px; }
+  .page .tocNum { font-size: .75rem; font-variant-numeric: tabular-nums; }
+  .page .tocSubLink { padding: 7px 5px 7px 18px; font-size: .8125rem; }
+  .page .active { box-shadow: inset 3px 0 var(--primary); }
+  .page[data-collapsed=true] { --toc-width: 44px; gap: 12px; }
+  .page[data-collapsed=true] .toc { padding: 5px; border-radius: 10px; }
+  .page[data-collapsed=true] .tocHead { padding: 0; }
+  .page[data-collapsed=true] :is(.tocSearch, .tocList, .tocHead span) { display: none; }
+  .page[data-collapsed=true] .report { max-width: none; }
+  .page .cover { gap: 14px; box-shadow: var(--shadow-1); padding-bottom: 20px; }
+  .page .masthead { padding-block: 24px; }
+  .page .wave { width: 45%; opacity: .48; mask-image: linear-gradient(90deg, transparent, black); }
+  .page .coverTitle { font-size: clamp(1.875rem, 2.35vw, 2.625rem); margin: 12px 0 5px; }
+  .page .coverEyebrow { letter-spacing: .045em; }
+  .page .groups { border-top: 1px solid #ffffff30; padding-top: 12px; margin-top: 14px; color: #e0f3f1; }
+  .page .coverMetaGrid { padding: 4px 0 16px; }
+  .page .coverMeta:first-child { padding-left: 0; }
+  .page .coverMetaLabel { font-size: .8125rem; }
+  .page .coverMetaValue { font-size: clamp(1.5rem, 1.9vw, 2rem); }
+  .page .coverByline span { display: inline-flex; align-items: center; gap: 8px; }
+  .page .coverByline span + span::before { content: ''; height: 1em; width: 1px; background: var(--border-strong); }
+  .page .coverByline { gap: 8px; }
+  .page .reportNotice { padding: 8px 12px; border-left: 3px solid var(--primary); }
+  .page .actions { margin: 0; gap: 10px; }
+  .page .actions > * { font-size: .875rem; border-radius: 9px; }
+  .page .moreActions:not([open]) { margin-inline-start: auto; }
+}

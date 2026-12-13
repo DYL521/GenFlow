@@ -405,3 +405,8 @@ export function tableScope(matches: number, total: number, zh: boolean) {
     ? `匹配 ${matches} 行，共 ${total} 行。下载包含全部 ${total} 行。`
     : `${matches} of ${total} rows match. Download includes all ${total} rows.`
 }
+
+export function matchesChapter(item: { label: string; num: string }, query: string) {
+  const text = (item.num + ' ' + item.label).normalize('NFKC').toLowerCase()
+  return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every(term => text.includes(term))
+}

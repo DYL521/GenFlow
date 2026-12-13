@@ -118,3 +118,50 @@
 .clearScope { background: var(--primary-soft); color: var(--primary); border-radius: 8px; padding: 8px 12px; min-height: 44px; font-size: .875rem; border: 1px solid transparent; cursor: pointer; }
 .clearScope:hover { border-color: currentColor; }
 .filters button { min-height: 44px; font-size: .875rem; }
+
+@media screen and (min-width: 1024px) {
+  .page { gap: 20px; }
+  .head { padding: 0; }
+  .head h1 { font-size: clamp(1.75rem, 2.2vw, 2.125rem); }
+  .head p { margin-top: 5px; }
+  .stats { gap: 12px; }
+  .stat { padding: 16px 18px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
+  .statLabel { flex-direction: row-reverse; justify-content: flex-end; font-weight: 600; }
+  .statLabel svg { flex: none; }
+  .stat > strong { margin: 0; font-size: 1.875rem; grid-area: 1 / 2; }
+  .statDetail { grid-column: 1 / -1; color: var(--ink-mid); }
+  .sectionHead { padding: 18px 20px 12px; }
+  .sectionHead h2 { font-size: 1.125rem; }
+  .sectionHead p { font-size: .8125rem; }
+  .filters { gap: 6px; padding-bottom: 12px; flex-wrap: wrap; }
+  .filters button { font-size: .8125rem; min-height: 34px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; }
+  .filters button:hover { color: var(--primary); background: var(--surface-2); }
+  .filters button.filterActive { background: var(--primary-soft); border-color: transparent; }
+  .toolbar { background: var(--surface); padding-block: 12px; }
+  .search, .sort, .viewToggle { min-height: 40px; border-radius: 8px; }
+  .search input, .sort select { font-size: .875rem; }
+  .viewToggle button { width: 34px; height: 32px; border-radius: 5px; }
+  .table th { font-size: .8125rem; color: var(--ink-mid); }
+  .table td { padding-block: 14px; }
+  .projectIdentity strong { font-size: .875rem; }
+  .projectIdentity small, .date, .tableFooter, .stepCount, .sampleMeta { font-size: .75rem; color: var(--ink-mid); }
+  .iconButton, .deleteButton { width: 34px; height: 34px; }
+  .rowActions { gap: 4px; }
+}
+@media screen and (min-width: 1024px) and (max-width: 1419px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: grid; grid-template-columns: 1fr 1fr; }
+  .scope { grid-column: 1 / -1; }
+}
+@media screen and (min-width: 1024px) and (max-width: 1199px) {
+  .stats { gap: 8px; }
+  .stat { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .statLabel { font-size: .8125rem; gap: 6px; }
+  .stat > strong { grid-area: auto; font-size: 1.625rem; }
+  .statDetail { display: none; }
+  .table :is(th, td) { padding-inline: 7px; }
+  .table :is(th, td):first-child { padding-left: 12px; }
+  .projectIdentity { gap: 7px; min-width: 135px; }
+  .projectIdentity :is(strong, small) { max-width: clamp(140px, 15vw, 180px); }
+  .rowActions { gap: 0; }
+}
