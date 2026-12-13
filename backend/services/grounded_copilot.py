@@ -9,19 +9,21 @@ from __future__ import annotations
 import csv
 import io
 import json
-from typing import Dict, List, Optional
-
-from services.storage import StorageBackend
+from typing import Dict, List, Optional, Protocol
 
 
-def _read_json(storage: StorageBackend, key: str) -> Optional[object]:
+class EvidenceReader(Protocol):
+    def read_text(self, key: str) -> str: ...
+
+
+def _read_json(storage: EvidenceReader, key: str) -> Optional[object]:
     try:
         return json.loads(storage.read_text(key))
     except Exception:
         return None
 
 
-def _read_csv_rows(storage: StorageBackend, key: str, max_rows: int = 2000) -> List[dict]:
+def _read_csv_rows(storage: EvidenceReader, key: str, max_rows: int = 2000) -> List[dict]:
     try:
         raw = storage.read_text(key)
     except Exception:
@@ -34,7 +36,7 @@ def _read_csv_rows(storage: StorageBackend, key: str, max_rows: int = 2000) -> L
     return out
 
 
-def build_annotation_suggestions(storage: StorageBackend, project_id: str) -> dict:
+def build_annotation_suggestions(storage: EvidenceReader, project_id: str) -> dict:
     """Synthesize evidence-backed cluster annotation recommendations for Step 6 review."""
     clusters = _read_json(storage, f"projects/{project_id}/results/06_cluster_summary.json")
     if not isinstance(clusters, list):
@@ -99,7 +101,7 @@ def build_annotation_suggestions(storage: StorageBackend, project_id: str) -> di
     }
 
 
-def build_grounded_results_summary(storage: StorageBackend, project_id: str, project_name: str = "") -> dict:
+def build_grounded_results_summary(storage: EvidenceReader, project_id: str, project_name: str = "") -> dict:
     """Generate audit-grounded bilingual Results prose with explicit file citations."""
     prefix = f"projects/{project_id}"
     audits: Dict[str, dict] = {}

@@ -27,6 +27,7 @@ from schemas.project import (
     ResultZipIn,
     TablePreviewOut,
 )
+from services.evidence_snapshot import EvidenceChanged, EvidenceUnavailable
 from services.jwt_service import get_current_user
 from services.report_assistant import Question, answer
 from services.report_params import read_report_params
@@ -1020,7 +1021,12 @@ async def ask_copilot(project_id: str, request: Question, user: User = Depends(g
         storage = get_storage()
     except (StorageNotConfiguredError, NotImplementedError) as exc:
         raise HTTPException(503, str(exc)) from None
-    result = await answer(request, storage, project_id)
+    try:
+        result = await answer(request, storage, project_id)
+    except EvidenceUnavailable as exc:
+        raise HTTPException(503, "Unable to verify report evidence") from exc
+    except EvidenceChanged as exc:
+        raise HTTPException(409, "Report evidence changed during the request") from exc
     latest = await get_owned_project(project_id, user)
     if (latest.current_run_id != project.current_run_id
             or _project_cache_signature(latest) != revision or await active_run(project_id)):

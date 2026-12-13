@@ -88,3 +88,39 @@ async def test_run_changed_during_read(monkeypatch, tmp_path):
     with pytest.raises(HTTPException) as error:
         await results.ask_copilot("p", Question(question="报告摘要"), object())
     assert error.value.status_code == 409
+
+
+@pytest.mark.parametrize("original,updated", [(None, b"new"), (b"old", None), (b"old", b"new")])
+def test_snapshot_detects_file_changes(tmp_path, original, updated):
+    from services.evidence_snapshot import EvidenceChanged, EvidenceSnapshot
+
+    storage = LocalStorage(tmp_path)
+    key = "projects/p/results/audit.json"
+    snapshot = EvidenceSnapshot(storage)
+    if original is None:
+        with pytest.raises(FileNotFoundError):
+            snapshot.read_text(key)
+    else:
+        storage.put_bytes(key, original)
+        assert snapshot.read_text(key) == "old"
+    if updated is None:
+        (tmp_path / key).unlink()
+    else:
+        storage.put_bytes(key, updated)
+    if original:
+        assert snapshot.read_text(key) == "old"
+    with pytest.raises(EvidenceChanged):
+        snapshot.verify()
+
+
+@pytest.mark.asyncio
+async def test_storage_outage_is_not_missing_evidence(tmp_path, monkeypatch):
+    from services.evidence_snapshot import EvidenceUnavailable
+
+    def unavailable(key):
+        raise TimeoutError
+
+    storage = LocalStorage(tmp_path)
+    monkeypatch.setattr(storage, "read_bytes", unavailable)
+    with pytest.raises(EvidenceUnavailable):
+        await answer(Question(question="summary"), storage, "p")

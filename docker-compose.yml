@@ -140,7 +140,7 @@ services:
         # memory (Settings → Resources → Memory) — set that to ~56G on a 64G
         # host so big runs have headroom. `reservations` keeps a floor.
         limits:
-          cpus: "14"
+          cpus: "${GENFLOW_WORKER_CPUS:-14}"
           memory: 48G
         reservations:
           memory: 8G

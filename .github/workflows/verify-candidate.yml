@@ -6,9 +6,6 @@ on:
         description: Candidate tag
         required: true
         type: string
-  push:
-    branches: [codex/rc2-evidence]
-    paths: [.github/workflows/verify-candidate.yml]
 
 permissions:
   contents: read
@@ -18,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CANDIDATE: ${{ inputs.candidate || 'v3.0.0-rc.1' }}
+      CANDIDATE: ${{ inputs.candidate }}
       GENFLOW_HTTP_PORT: 127.0.0.1:18187
       GENFLOW_PREFECT_PORT: '14287'
     steps:

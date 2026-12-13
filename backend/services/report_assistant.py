@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from config import settings
+from services.evidence_snapshot import EvidenceSnapshot
 from services.grounded_copilot import build_annotation_suggestions, build_grounded_results_summary
 from services.storage import StorageBackend
 
@@ -84,13 +85,15 @@ async def answer(request: Question, storage: StorageBackend, project_id: str) ->
     }
     if tool == "unsupported":
         return result
+    snapshot = EvidenceSnapshot(storage)
     if tool == "annotation":
-        evidence = await asyncio.to_thread(build_annotation_suggestions, storage, project_id)
+        evidence = await asyncio.to_thread(build_annotation_suggestions, snapshot, project_id)
         result["text"] = "\n".join(
             f"Cluster {row['cluster_id']} · {row['rationale'][request.language]}" for row in evidence["suggestions"]
         )
     else:
-        evidence = await asyncio.to_thread(build_grounded_results_summary, storage, project_id)
+        evidence = await asyncio.to_thread(build_grounded_results_summary, snapshot, project_id)
         result["text"] = evidence["draft"][request.language]
+    result["evidence_sha256"] = await asyncio.to_thread(snapshot.verify)
     result["evidence_files"] = evidence["evidence_files"]
     return result

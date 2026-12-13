@@ -108,6 +108,8 @@ docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
 docker compose up -d --build
 ```
 
+If Docker has fewer than 14 CPUs, set `GENFLOW_WORKER_CPUS=2` in the root `.env` or choose a value within the available CPU count.
+
 Open in your browser:
 - **Web Platform**: `http://localhost` (override port with `GENFLOW_HTTP_PORT=18080`)
 - **Prefect UI**: `http://127.0.0.1:4200` (localhost-only, unauthenticated — never expose publicly)
