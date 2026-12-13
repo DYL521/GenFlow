@@ -1,6 +1,6 @@
 # ─── Stage: R base with all bioinformatics packages ───────────────────────────
 # Build once, then tag and push to your registry so workers rebuild in seconds.
-#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
 FROM rocker/r-ver:4.6.2
 
 ARG APT_MIRROR=""
@@ -21,6 +21,8 @@ RUN if [ -n "$APT_MIRROR" ]; then \
         /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
     fi \
  && apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    libuv1-dev \
     libcurl4-openssl-dev \
     libssl-dev \
     libxml2-dev \
@@ -54,44 +56,51 @@ RUN update-alternatives --set "libblas.so.3-$(uname -m)-linux-gnu" \
       "/usr/lib/$(uname -m)-linux-gnu/openblas-pthread/liblapack.so.3" 2>/dev/null || true
 
 # ── Layer 1: BiocManager + remotes (small, cached first) ──────────────────────
-RUN R -e "install.packages(c('BiocManager','remotes'), repos='${CRAN_MIRROR}')"
+# install.packages can return success after a download or compilation failure.
+ARG R_BUILD_JOBS=4
+RUN Rscript -e "options(timeout=600); \
+  install.packages(c('BiocManager','remotes'), repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS}); \
+  stopifnot(requireNamespace('BiocManager'), requireNamespace('remotes'))"
 
 # ── Layer 2: Seurat ecosystem (largest, cache separately) ─────────────────────
-RUN R -e "install.packages('Seurat', repos='${CRAN_MIRROR}')"
+RUN Rscript -e "options(timeout=600); install.packages('Seurat', repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS}); stopifnot(requireNamespace('Seurat'))"
 
 # ── Layer 3: harmony ──────────────────────────────────────────────────────────
-RUN R -e "install.packages('harmony', repos='${CRAN_MIRROR}')"
+RUN Rscript -e "options(timeout=600); install.packages('harmony', repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS}); stopifnot(requireNamespace('harmony'))"
 
 # ── Layer 4: Visualization + utilities ────────────────────────────────────────
 # qs2: multi-threaded zstd (de)serialization for the large (~1.9 GB) Seurat
 # checkpoints passed between steps. Replaces gzip saveRDS in utils/oss_io.R —
 # 5-10× faster read/write, smaller on disk. utils/oss_io.R falls back to
 # saveRDS/readRDS if qs2 is somehow absent, so this line is what activates it.
-RUN R -e "install.packages(c( \
+RUN R -e "options(timeout=600); install.packages(c( \
     'ggplot2','dplyr','tidyr','purrr', \
     'jsonlite','optparse', \
     'patchwork','viridis','scales','ggrepel', \
     'pheatmap','RColorBrewer','circlize', \
-    'Matrix','igraph','NMF', \
+    'Matrix','igraph', \
     'clustree','qs2' \
-  ), repos='${CRAN_MIRROR}')"
+  ), repos='${CRAN_MIRROR}', Ncpus=${R_BUILD_JOBS}); \
+  stopifnot(requireNamespace('qs2'), requireNamespace('clustree'))"
 
 # ── Layer 5: Bioconductor ─────────────────────────────────────────────────────
+# NMF needs Biobase, so install it with both Bioconductor and CRAN available.
 # BiocNeighbors is a CellChat dependency that the GitHub installer doesn't
 # auto-pull; CellChat install silently fails without it.
 # glmGamPoi: SCTransform(vst.flavor='v2') needs it for the fast/memory-lean GLM
 # fit; without it Seurat falls back to the native impl which is ~10× slower and
 # OOM-kills on large (>50k cell) merges.
 RUN R -e "if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
-  options(repos=c(CRAN='${CRAN_MIRROR}')); \
+  options(timeout=600, repos=c(CRAN='${CRAN_MIRROR}')); \
   BiocManager::install(c( \
-    'clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
+    'Biobase','NMF','clusterProfiler','org.Hs.eg.db','org.Mm.eg.db', \
     'enrichplot','DOSE','ReactomePA', \
     'ComplexHeatmap','BiocParallel','BiocNeighbors','glmGamPoi', \
     'celda','scDblFinder','edgeR','limma','speckle', \
     'bluster','SingleR','celldex','decoupleR','OmnipathR', \
     'scater','batchelor','miloR','UCell','slingshot','zellkonverter' \
-  ), ask=FALSE, update=FALSE)"
+  ), ask=FALSE, update=FALSE, Ncpus=${R_BUILD_JOBS}); \
+  stopifnot(requireNamespace('Biobase'), requireNamespace('NMF'), requireNamespace('edgeR'), requireNamespace('BiocNeighbors'))"
 
 # scater       — multivariate MAD outlier QC metrics (step 2).
 # batchelor    — fastMNN mutual-nearest-neighbor batch integration (step 4).
@@ -128,7 +137,7 @@ RUN R -e "remotes::install_github('immunogenomics/presto', ref='${PRESTO_REF}', 
 # 04_batch_correct.R has an exact BiocNeighbors-based LISI fallback.
 RUN R -e "tryCatch( \
     remotes::install_github('immunogenomics/lisi', ref='${LISI_REF}', upgrade='never'), \
-    error=function(e) message('lisi skipped (built-in fallback active): ', e$message) \
+    error=function(e) message('lisi skipped (built-in fallback active): ', e\$message) \
   )"
 
 # ── Layer 6d: BPCells & liana (optional v2.0 scale & communication consensus) ─
@@ -136,16 +145,16 @@ RUN R -e "tryCatch( \
 # multi-method ligand-receptor consensus (liana) never block image builds.
 RUN R -e "tryCatch( \
     remotes::install_github('bnprks/BPCells/r', upgrade='never'), \
-    error=function(e) message('BPCells skipped: ', e$message) \
+    error=function(e) message('BPCells skipped: ', e\$message) \
   ); tryCatch( \
     remotes::install_github('saezlab/liana', upgrade='never'), \
-    error=function(e) message('liana skipped: ', e$message) \
+    error=function(e) message('liana skipped: ', e\$message) \
   )"
 
 # ── Layer 7: SeuratDisk / additional IO ───────────────────────────────────────
 RUN R -e "tryCatch( \
     remotes::install_github('mojaveazure/seurat-disk', ref='${SEURATDISK_REF}', upgrade='never'), \
-    error=function(e) message('SeuratDisk skipped: ', e$message) \
+    error=function(e) message('SeuratDisk skipped: ', e\$message) \
   )"
 
 # ── Layer 7b: DoubletFinder (GitHub-only) ─────────────────────────────────────
@@ -173,7 +182,8 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # Annotation DBs are large data packages; install and verify them last so a
 # cached/partial Bioconductor layer cannot produce a worker that fails at
 # `library(org.Hs.eg.db)` in step 8.
-RUN R -e "BiocManager::install(c('org.Hs.eg.db','org.Mm.eg.db'), ask=FALSE, update=FALSE)" && \
+RUN R -e "options(timeout=600); if (nzchar('${BIOC_MIRROR}')) options(BioC_mirror='${BIOC_MIRROR}'); \
+  BiocManager::install(c('org.Hs.eg.db','org.Mm.eg.db'), ask=FALSE, update=FALSE)" && \
     R -e "stopifnot(requireNamespace('org.Hs.eg.db', quietly=TRUE), requireNamespace('org.Mm.eg.db', quietly=TRUE))"
 
 # ── Layer 10: Offline reference caches for SingleR (celldex) & decoupleR ──────

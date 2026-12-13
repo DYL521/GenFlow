@@ -1,6 +1,6 @@
 .PHONY: help up down logs build-r-base build-frontend build-backend check demo-data k8s-up k8s-status k8s-down
 
-R_BASE_IMAGE ?= genflow-r-base:4.5.2
+R_BASE_IMAGE ?= genflow-r-base:4.6.2
 
 help: ## Show available GenFlow commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'

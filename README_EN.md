@@ -102,13 +102,25 @@ cp backend/.env.example backend/.env
 python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
 # 3. Build the R analysis base image (first build compiles R/Bioconductor packages)
-docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+(docker image inspect genflow-r-base:4.6.2 >/dev/null 2>&1 || \
+  docker build --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .) &&
 
 # 4. Launch the full stack
 docker compose up -d --build
 ```
 
+For low-memory builders, add `--build-arg R_BUILD_JOBS=1` to the clean build command below to install R packages serially.
+
 If Docker has fewer than 14 CPUs, set `GENFLOW_WORKER_CPUS=2` in the root `.env` or choose a value within the available CPU count.
+
+For a clean rebuild, run the following from the repository root. If the pull fails with EOF, check the Docker engine’s registry connection and proxy settings before changing CRAN or Bioconductor mirrors.
+
+```bash
+docker pull rocker/r-ver:4.6.2 &&
+docker build --pull --no-cache --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
+```
+
+The ARM64 clean build used Bioconductor 3.24, which did not provide the optional `decoupleR` package. PROGENy and CollecTRI activity analyses are skipped without it. For private deployments, publish `r-base:4.6.2` for the target architecture before building the worker.
 
 Open in your browser:
 - **Web Platform**: `http://localhost` (override port with `GENFLOW_HTTP_PORT=18080`)
@@ -125,7 +137,7 @@ docker build -f docker/r-base.Dockerfile \
   --build-arg CELLCHAT_REF=<commit-sha> \
   --build-arg PRESTO_REF=<commit-sha> \
   --build-arg DOUBLETFINDER_REF=<commit-sha> \
-  -t genflow-r-base:4.5.2 .
+  -t genflow-r-base:4.6.2 .
 ```
 
 </details>

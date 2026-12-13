@@ -21,7 +21,7 @@ permissions:
   packages: write
 
 env:
-  R_BASE_TAG: "4.5.2"
+  R_BASE_TAG: "4.6.2"
 
 jobs:
   images:

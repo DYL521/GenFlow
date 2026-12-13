@@ -5,14 +5,14 @@ name: Build r-base image (manual)
 # workflow manually only when docker/r-base.Dockerfile changes (e.g. adding an R
 # package). All other workflows pull this image as a base.
 #
-# After running, bump R_BASE_TAG in deploy-test.yml / deploy-prod.yml and
+# After running, bump R_BASE_IMAGE in deploy-test.yml / deploy-prod.yml and
 # R_BASE_IMAGE default in docker/worker.Dockerfile.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (e.g. 4.5.2). Bump on every change."
+        description: "Image tag (e.g. 4.6.2). Bump on every change."
         required: true
         type: string
 
@@ -63,6 +63,6 @@ jobs:
           echo "## r-base ${{ inputs.tag }} pushed :white_check_mark:" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Next steps:**" >> $GITHUB_STEP_SUMMARY
-          echo "1. Bump \`R_BASE_TAG\` in \`.github/workflows/deploy-test.yml\` and \`deploy-prod.yml\`" >> $GITHUB_STEP_SUMMARY
+          echo "1. Bump \`R_BASE_IMAGE\` in \`.github/workflows/deploy-test.yml\` and \`deploy-prod.yml\`" >> $GITHUB_STEP_SUMMARY
           echo "2. Update default in \`docker/worker.Dockerfile\` (ARG R_BASE_IMAGE)" >> $GITHUB_STEP_SUMMARY
           echo "3. Open a PR; merging triggers worker rebuild against the new r-base" >> $GITHUB_STEP_SUMMARY

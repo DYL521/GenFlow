@@ -1,9 +1,9 @@
 # ─── Prefect Worker (R + Python) ──────────────────────────────────────────────
 # Requires r-base image to be built first:
-#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+#   docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
 # In CI, pass --build-arg R_BASE_IMAGE=<registry>/<ns>/r-base:<tag> to use
 # the version stored in ACR instead of a local tag.
-ARG R_BASE_IMAGE=genflow-r-base:4.5.2
+ARG R_BASE_IMAGE=genflow-r-base:4.6.2
 FROM ${R_BASE_IMAGE}
 
 ARG APT_MIRROR=""
