@@ -65,8 +65,7 @@ export default function ResultPage() {
     duration:    realSummary?.duration_human || '—',
     total_degs:  realSummary?.total_degs ?? '—',
     significant_pathways: realSummary?.significant_pathways ?? '—',
-    lr_pairs:    realSummary?.lr_pairs ?? '—',
-    cellchat_skipped: realSummary?.cellchat_skipped ?? false,
+    cellchat_skipped: realSummary?.cellchat_skipped,
     top_types: realSummary?.top_types ?? [],
   }
   const fig = (name: string) => assetUrl(`/api/projects/${id}/figures/${name}`)
@@ -147,17 +146,19 @@ export default function ResultPage() {
       await navigator.clipboard.writeText(methodsProse)
       setMethodsCopied(true)
       window.setTimeout(() => setMethodsCopied(false), 1800)
-      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制论文 Methods 段落' : 'Materials & Methods copied to clipboard' })
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制方法核对清单' : 'Methods checklist copied' })
     } catch {
       toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败，请手动选中文本复制' : 'Copy failed — please select and copy the text manually' })
     }
   }
+  const bibtex = useMemo(() => generateBibtexCitations(realSummary), [realSummary])
   const copyBibtex = async () => {
+    if (!bibtex) return
     try {
-      await navigator.clipboard.writeText(generateBibtexCitations(realSummary))
+      await navigator.clipboard.writeText(bibtex)
       setBibtexCopied(true)
       window.setTimeout(() => setBibtexCopied(false), 1800)
-      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制核心算法 BibTeX 引用' : 'BibTeX citations copied to clipboard' })
+      toastBus.emit({ type: 'success', message: lang === 'zh' ? '已复制候选文献，请核对后引用' : 'Candidate references copied for review' })
     } catch {
       toastBus.emit({ type: 'error', message: lang === 'zh' ? '复制失败' : 'Copy failed' })
     }
@@ -217,31 +218,25 @@ export default function ResultPage() {
   }, [tocItems])
 
   const reportName = config.reportTitle.trim() || project?.name || (lang === 'zh' ? '分析报告' : 'Analysis report')
-  const publishedAt = project?.updated_at ? new Date(project.updated_at) : null
-  const reportDate = publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB') : '—'
+  const projectUpdatedAt = project?.updated_at ? new Date(project.updated_at) : null
+  const reportDate = projectUpdatedAt && !Number.isNaN(projectUpdatedAt.getTime()) ? projectUpdatedAt.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB') : '—'
   const retention = typeof SUM.retained_pct === 'number' ? `${SUM.retained_pct}%` : '—'
   const groupNames = project?.grouping?.groups?.map((g) => g.name).filter(Boolean) ?? []
-  const controlGroup = project?.grouping?.control_group || groupNames[0]
-  const nonControlGroups = controlGroup ? groupNames.filter((name) => name !== controlGroup) : groupNames.slice(1)
-  const diseasePairs = controlGroup ? nonControlGroups.map((name) => `${name} vs ${controlGroup}`) : []
-  const diseasePairPairs = nonControlGroups.flatMap((left, i) => nonControlGroups.slice(i + 1).map((right) => `${right} vs ${left}`))
-  const pairwiseLabels = [...diseasePairs, ...diseasePairPairs]
-  const comparisonLabel =
-    groupNames.length > 2
-      ? pairwiseLabels.join(' / ')
-      : project?.grouping?.disease_group && project?.grouping?.control_group
-      ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`
-      : groupNames.length > 0
-        ? groupNames.join(' / ')
-        : (lang === 'zh' ? '组间比较' : 'Group comparison')
+  // Group membership alone does not establish which comparisons produced results.
+  const comparisonLabel = groupNames.length === 2 && project?.grouping?.disease_group && project.grouping.control_group
+    ? `${project.grouping.disease_group} vs ${project.grouping.control_group}`
+    : groupNames.join(' / ') || (lang === 'zh' ? '未记录分组' : 'Groups unavailable')
   const groupSummary = groupNames.length > 0
     ? groupNames.map((name) => {
       const samples = realSummary?.samples_by_group?.[name]
       const cells = realSummary?.cells_by_group?.[name]
-      return `${name}${samples ? ` ${samples} samples` : ''}${cells ? `, ${cells.toLocaleString()} cells` : ''}`
+      return [
+        name,
+        samples != null && (lang === 'zh' ? `${samples} 个样本` : `${samples} samples`),
+        cells != null && (lang === 'zh' ? `输入 ${cells.toLocaleString()} 个细胞` : `${cells.toLocaleString()} input cells`),
+      ].filter(Boolean).join(' · ')
     }).join(' · ')
     : comparisonLabel
-  const comparisonSummary = pairwiseLabels.length > 0 ? pairwiseLabels.join(' / ') : comparisonLabel
   const analysisTitle = config.reportSubtitle.trim() || (lang === 'zh' ? '单细胞转录组综合分析报告' : 'Integrated scRNA-seq Analysis Report')
 
   const accentColor = ACCENT_MAP[config.accent]
@@ -506,18 +501,18 @@ export default function ResultPage() {
           </div>
           <div className={styles.coverMetaGrid}>
             <CoverMeta label={lang === 'zh' ? '样本' : 'Samples'} value={String(SUM.samples ?? '—')} />
-            <CoverMeta label={lang === 'zh' ? '质控后细胞' : 'Cells after QC'} value={SUM.total_cells.toLocaleString()} />
+            <CoverMeta label={lang === 'zh' ? '细胞数（摘要）' : 'Cells (summary)'} value={SUM.total_cells.toLocaleString()} />
             <CoverMeta label={lang === 'zh' ? '聚类' : 'Clusters'} value={String(SUM.clusters)} />
             <CoverMeta label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={String(SUM.cell_types)} />
           </div>
           <p className={styles.coverDeck}>
             {lang === 'zh'
-              ? `本报告整合质控、降维聚类、细胞类型注释、差异表达、GO/KEGG/GSEA 富集、细胞通讯和关键亚群分析。当前分组比较为 ${comparisonSummary}；结果共识别 ${SUM.cell_types} 种主要细胞类型，汇总 ${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路/基因集记录${SUM.cellchat_skipped ? '，本次运行未生成 CellChat 通讯结果。' : `，并汇总 ${SUM.lr_pairs} 条配体-受体通讯记录。`}`
-              : `This report combines QC, embedding and clustering, cell-type annotation, differential expression, GO/KEGG/GSEA enrichment, cell communication, and subtype analysis. The reported comparisons are ${comparisonSummary}; outputs summarize ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records, ${SUM.significant_pathways} pathway/gene-set records${SUM.cellchat_skipped ? ', with CellChat skipped in this run.' : `, and ${SUM.lr_pairs} ligand-receptor records.`}`}
+              ? `分组设计：${comparisonLabel}。摘要记录了 ${SUM.cell_types} 种细胞类型、${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路或基因集记录。${SUM.cellchat_skipped ? '细胞通讯步骤已跳过。' : ''}`
+              : `Study design: ${comparisonLabel}. Summary counts: ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records and ${SUM.significant_pathways} pathway or gene-set records.${SUM.cellchat_skipped ? ' Cell communication was skipped.' : ''}`}
           </p>
           <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <div className={styles.coverByline}>
-            <span>{t('res.published')} {reportDate}</span>
+            <span>{lang === 'zh' ? '项目更新' : 'Project updated'} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>
             <span>QC {retention}</span>
             {realSummary?.gene_harmonization?.harmonized && (
@@ -605,10 +600,10 @@ export default function ResultPage() {
             <h2 className={styles.sectionH}>00 · {lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
           </div>
           <div className={styles.runSummary}>
-            <RunCard label={lang === 'zh' ? '质控后细胞' : 'Cells after QC'} value={SUM.total_cells.toLocaleString()} note={`${lang === 'zh' ? '保留率' : 'Retention'} ${retention}`} primary />
-            <RunCard label={lang === 'zh' ? '样本数量' : 'Samples'} value={`${SUM.samples ?? '—'}`} note={comparisonSummary} />
+            <RunCard label={lang === 'zh' ? '细胞数（摘要）' : 'Cells (summary)'} value={SUM.total_cells.toLocaleString()} note={`${lang === 'zh' ? '保留率' : 'Retention'} ${retention}`} primary />
+            <RunCard label={lang === 'zh' ? '样本数量' : 'Samples'} value={`${SUM.samples ?? '—'}`} note={comparisonLabel} />
             <RunCard label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={`${SUM.cell_types}`} note={`${SUM.clusters} ${lang === 'zh' ? '聚类' : 'clusters'}`} />
-            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={reportDate} />
+            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={`${lang === 'zh' ? '项目更新' : 'Project updated'} · ${reportDate}`} />
           </div>
           <details className={styles.timing}>
             <summary><ChevronRight size={14} />{lang === 'zh' ? '步骤运行时间' : 'Step runtime'}</summary>
@@ -638,7 +633,7 @@ export default function ResultPage() {
               <KeyStat value={`${SUM.samples ?? '—'}`} label={lang === 'zh' ? '样本数' : 'Samples'} />
               <KeyStat value={`${SUM.total_cells.toLocaleString()}`} label={lang === 'zh' ? '总细胞数' : 'Total cells'} />
               <KeyStat value={`${groupNames.length || '—'}`} label={lang === 'zh' ? '分组数' : 'Groups'} />
-              <KeyStat value={comparisonSummary} label={lang === 'zh' ? '比较设计' : 'Comparisons'} />
+              <KeyStat value={comparisonLabel} label={lang === 'zh' ? '分组设计' : 'Study groups'} />
             </div>
             <StepParams step={1} summary={realSummary} lang={lang} />
           </section>
@@ -815,7 +810,7 @@ export default function ResultPage() {
             lang={lang}
             config={config}
             fig={fig}
-            cellchatSkipped={SUM.cellchat_skipped}
+            cellchatSkipped={SUM.cellchat_skipped === true}
             cellchatFigures={cellchatFigures}
             primaryCellchatComparison={primaryCellchatComparison}
           />
@@ -997,10 +992,12 @@ export default function ResultPage() {
                 <div className={styles.methodsHead}>
                   <div>
                     <div className={styles.methodsTitle}>
-                      {lang === 'zh' ? '自动生成的论文 Materials & Methods 草稿' : 'Auto-generated Materials & Methods draft'}
+                      {lang === 'zh' ? '方法与证据核对' : 'Methods and evidence review'}
                     </div>
                     <div className={styles.methodsSub}>
-                      {lang === 'zh' ? '基于本次运行的真实审计参数与统计结果拼装，可直接粘贴至稿件方法部分。' : 'Assembled strictly from recorded audit parameters and run statistics; ready to paste into a manuscript.'}
+                      {bibtex
+                        ? (lang === 'zh' ? '候选文献仅对应记录的设置，引用前请逐项核对。' : 'Candidate references reflect recorded settings. Verify each before citing.')
+                        : (lang === 'zh' ? '当前记录不足以生成候选文献。' : 'No candidate references available from these records.')}
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
@@ -1026,15 +1023,16 @@ export default function ResultPage() {
                       leading={methodsCopied ? <Check size={13} /> : <Copy size={13} />}
                       onClick={copyMethods}
                     >
-                      {methodsCopied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制方法段落' : 'Copy Methods')}
+                      {methodsCopied ? (lang === 'zh' ? '已复制' : 'Copied') : (lang === 'zh' ? '复制核对清单' : 'Copy checklist')}
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       leading={bibtexCopied ? <Check size={13} /> : <Copy size={13} />}
+                      disabled={!bibtex}
                       onClick={copyBibtex}
                     >
-                      {bibtexCopied ? (lang === 'zh' ? '已复制 BibTeX' : 'BibTeX copied') : (lang === 'zh' ? '复制 BibTeX' : 'Copy BibTeX')}
+                      {bibtexCopied ? (lang === 'zh' ? '已复制 BibTeX' : 'BibTeX copied') : (lang === 'zh' ? '复制候选 BibTeX' : 'Copy candidate BibTeX')}
                     </Button>
                   </div>
                 </div>

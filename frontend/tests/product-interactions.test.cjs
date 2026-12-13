@@ -410,31 +410,65 @@ test('Materials & Methods generator uses recorded audit params and omits missing
     cellchat_skipped: false,
     gene_harmonization: { harmonized: true, n_genes_common: 26390 },
     step_params: [
-      { step: 2, params: { min_genes: 200, max_genes: 6000, max_mt_pct: 15, doublet_removal: true } },
-      { step: 4, params: { enable_harmony: true, theta: 2 } },
-      { step: 8, params: { pvalue_cutoff: 0.05, qvalue_cutoff: 0.2, p_adj_method: 'BH' } },
+      { step: 2, source: 'audit', params: { min_genes: 200, max_genes: 6000, max_mt_pct: 15, doublet_removal: true } },
+      { step: 4, source: 'audit', params: { enable_harmony: true, theta: 2 } },
+      { step: 8, source: 'audit', params: { pvalue_cutoff: 0.05, qvalue_cutoff: 0.2, p_adj_method: 'BH' } },
     ],
   }
   const zh = generateMaterialsMethods(summary, 'zh')
   assert.ok(zh.includes('86,251'))
-  assert.ok(zh.includes('scDblFinder'))
-  assert.ok(zh.includes('Ensembl ID'))
+  assert.ok(zh.includes('doublet_removal = true'))
+  assert.ok(zh.includes('26,390'))
   assert.ok(!zh.includes('decontX'))
   const en = generateMaterialsMethods(summary, 'en')
   assert.ok(en.includes('Harmony (theta = 2)'))
-  assert.ok(en.includes('clusterProfiler'))
+  assert.ok(en.includes('pvalue_cutoff = 0.05'))
+  assert.doesNotMatch(en, /clusterProfiler|scDblFinder|edgeR|propeller/)
   assert.ok(!en.includes('decontX'))
 })
 
-test('BibTeX citation generator omits CellChat only when skipped', () => {
-  const load = loader()
-  const { generateBibtexCitations } = load('app/(app)/projects/[id]/result/report-format.ts')
-  const full = generateBibtexCitations({ cellchat_skipped: false })
-  assert.ok(full.includes('@article{hao2024seurat'))
-  assert.ok(full.includes('@article{jin2021cellchat'))
-  const noCc = generateBibtexCitations({ cellchat_skipped: true })
-  assert.ok(noCc.includes('@article{robinson2010edger'))
-  assert.ok(!noCc.includes('@article{jin2021cellchat'))
+test('unknown, conflicting and non-audited settings cannot generate methods or references', () => {
+  const { generateMaterialsMethods, generateBibtexCitations } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const audit = { step: 6, source: 'audit', params: { singler_enable: true } }
+  for (const step_params of [undefined, [], [audit, audit], [{ ...audit, source: 'unavailable' }],
+    [{ ...audit, source: undefined }], [{ ...audit, params: {} }], [{ ...audit, params: { enabled: false, singler_enable: true } }]]) {
+    const summary = { samples: 2, total_cells: 820, cell_types: 9, step_params }
+    for (const lang of ['zh', 'en']) {
+      const text = generateMaterialsMethods(summary, lang)
+      assert.match(text, /820/)
+      assert.match(text, /引用前请核对|Verify the run/)
+      assert.doesNotMatch(text, /SingleR|CellChat|edgeR|propeller|Wilcoxon|人工复核，共注释|were tested/)
+    }
+    assert.equal(generateBibtexCitations(summary), '')
+  }
+})
+
+test('CellChat references require audited settings, outputs and explicit non-skip status', () => {
+  const { generateMaterialsMethods, generateBibtexCitations } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const summary = { cellchat_skipped: false, lr_pairs: 3, step_params: [{ step: 7, source: 'audit', params: { database: 'test' } }] }
+  assert.match(generateBibtexCitations(summary), /jin2021cellchat/)
+  for (const override of [{ cellchat_skipped: true }, { cellchat_skipped: undefined }, { lr_pairs: 0 }, { step_params: [] }]) {
+    const input = { ...summary, ...override }
+    assert.equal(generateBibtexCitations(input), '')
+    assert.doesNotMatch(generateMaterialsMethods(input, 'en'), /CellChat/)
+  }
+  assert.match(generateMaterialsMethods({ ...summary, cellchat_skipped: true }, 'zh'), /已跳过/)
+})
+
+test('partial audits preserve zero and explicit settings without inferring unrecorded steps', () => {
+  const { generateMaterialsMethods, generateBibtexCitations } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const summary = { step_params: [
+    { step: 4, source: 'audit', params: { integration_method: 'fastmnn', enable_harmony: true } },
+    { step: 5, source: 'audit', params: { resolution: 0 } },
+    { step: 6, source: 'defaults', params: { milo_enable: true } },
+  ] }
+  const text = generateMaterialsMethods(summary, 'en')
+  assert.match(text, /resolution = 0/)
+  assert.match(text, /Steps without verifiable settings/)
+  assert.doesNotMatch(text, /Harmony|miloR/)
+  const bib = generateBibtexCitations(summary)
+  assert.match(bib, /fastmnn/)
+  assert.doesNotMatch(bib, /harmony|milor|seurat|propeller|edger|clusterprofiler/)
 })
 
 test('sample table import parses CSV and Excel TSV with aliases and stem matching', () => {
@@ -477,8 +511,8 @@ test('v1.1 Materials & Methods and BibTeX include SingleR and decoupleR only whe
     cell_types: 8,
     cellchat_skipped: false,
     step_params: [
-      { step: 6, params: { singler_enable: true, singler_ref: 'hpca' } },
-      { step: 8, params: { pvalue_cutoff: 0.05, decoupler_enable: true } },
+      { step: 6, source: 'audit', params: { singler_enable: true, singler_ref: 'hpca' } },
+      { step: 8, source: 'audit', params: { pvalue_cutoff: 0.05, decoupler_enable: true } },
     ],
   }
   const en = generateMaterialsMethods(withV11, 'en')
@@ -503,10 +537,10 @@ test('v1.2 Materials & Methods, BibTeX and table captions reflect miloR, scater,
     cell_types: 9,
     cellchat_skipped: true,
     step_params: [
-      { step: 2, params: { qc_method: 'scater_mad', dissociation_score: true } },
-      { step: 4, params: { integration_method: 'fastmnn', compute_lisi: true } },
-      { step: 6, params: { milo_enable: true } },
-      { step: 9, params: { module_score_method: 'ucell', trajectory_enable: true } },
+      { step: 2, source: 'audit', params: { qc_method: 'scater_mad', dissociation_score: true } },
+      { step: 4, source: 'audit', params: { integration_method: 'fastmnn', compute_lisi: true } },
+      { step: 6, source: 'audit', params: { milo_enable: true } },
+      { step: 9, source: 'audit', params: { module_score_method: 'ucell', trajectory_enable: true } },
     ],
   }
   const en = generateMaterialsMethods(withV12, 'en')
@@ -561,4 +595,21 @@ test('report requests only listed comparison figures, including when the invento
   assets.keggFigures.push('08_kegg_fixture.png')
   render()
   assert.deepEqual(requested, assets.keggFigures)
+})
+
+test('sample review counts distinct supplied IDs and never totals incomplete estimates', () => {
+  const { reviewSampleSummary } = loader()('lib/samples.ts')
+  const row = { group: 'control', estCells: 410, donorId: ' D1 ' }
+  const sample = { ...row, group: 'disease', donorId: 'D1' }
+  const result = reviewSampleSummary([row, sample, { group: 'exclude', estCells: 45 }, { group: null, estCells: 500 }])
+  assert.equal(result.estimatedCells, 820)
+  assert.equal(result.uniqueDonors, 1)
+  assert.equal(result.missingDonors, 0)
+  assert.equal(result.included.length, 2)
+  assert.equal(reviewSampleSummary([]).estimatedCells, null)
+  for (const estCells of [undefined, 0, -1, NaN]) {
+    const partial = reviewSampleSummary([row, { ...sample, donorId: ' ', estCells }])
+    assert.equal(partial.estimatedCells, null)
+    assert.equal(partial.missingDonors, 1)
+  }
 })

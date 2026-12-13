@@ -31,3 +31,17 @@ export interface DraftPayload {
   params: Record<string, Record<string, unknown>>
   learnMode: boolean
 }
+
+/** Summarize only included rows. Zero is the upload placeholder for an unknown estimate. */
+export function reviewSampleSummary(samples: DraftSample[]) {
+  const included = samples.filter(s => s.group && s.group !== 'exclude')
+  const donors = included.map(s => s.donorId?.trim()).filter(Boolean)
+  const estimatedCells = included.length && included.every(s => Number.isFinite(s.estCells) && s.estCells > 0)
+    ? included.reduce((sum, s) => sum + s.estCells, 0) : null
+  return {
+    included,
+    estimatedCells,
+    uniqueDonors: new Set(donors).size,
+    missingDonors: included.length - donors.length,
+  }
+}

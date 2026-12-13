@@ -19,6 +19,7 @@ import {
 import { runProject, updateStepParams, updateGrouping, apiErrorMessage, type Grouping } from '@/lib/api'
 import { toBackendStepParams, PARAM_MAP_UNSUPPORTED } from '@/lib/pipeline-param-map'
 import { loadDraft, clearDraft, type ProjectDraft } from '@/lib/project-draft'
+import { reviewSampleSummary } from '@/lib/samples'
 import styles from './styles.module.css'
 
 type Draft = ProjectDraft
@@ -66,14 +67,14 @@ export default function ReviewPage() {
 
   if (!draft) return null
 
-  const activeSamples = draft.samples.filter(s => s.group && s.group !== 'exclude')
+  const { included: activeSamples, estimatedCells, uniqueDonors, missingDonors } = reviewSampleSummary(draft.samples)
   const paramErrors = validatePipelineParams(draft.params, lang)
   const canLaunch = paramErrors.length === 0 && activeSamples.length > 0 && activeSamples.every(s => s.status === 'done')
   const customs = PIPELINE.reduce((sum, step) => sum + diffCount(step, draft.params[step.id]), 0)
   const eta = totalEta(draft.params)
   const controlN = draft.samples.filter((s) => s.group === 'control').length
   const diseaseN = draft.samples.filter((s) => s.group === 'disease').length
-  const totalCells = activeSamples.reduce((sum, s) => sum + (s.estCells ?? 0), 0)
+  const zh = lang === 'zh'
   const enabledSteps = PIPELINE.filter((s) => stepEnabled(draft.params, s.id, s)).length
 
   const launch = async () => {
@@ -111,7 +112,7 @@ export default function ReviewPage() {
       <p>{lang === 'zh' ? '请核对纳入样本与比较方向。第 6 步完成后需要人工审核注释；参考耗时不包含排队与审核等待。' : 'Check included samples and comparison direction. Annotation review is required after step 6; typical duration excludes queueing and review.'}</p>
       {/* Stat tiles */}
       <div className={styles.statGrid}>
-        <ReviewStat label={lang === 'zh' ? '细胞总数' : 'Total cells'} value={totalCells > 0 ? totalCells.toLocaleString() : '—'} />
+        <ReviewStat label={zh ? '预计细胞总数' : 'Estimated cells'} value={estimatedCells?.toLocaleString() ?? '—'} />
         <ReviewStat label={lang === 'zh' ? '样本' : 'Samples'} value={String(activeSamples.length)} sub={lang === 'zh' ? `对照 ${controlN} · 疾病 ${diseaseN} · 排除 ${draft.samples.length - activeSamples.length}` : `${controlN} ctrl · ${diseaseN} dis · ${draft.samples.length - activeSamples.length} excluded`} />
         <ReviewStat label={lang === 'zh' ? '流程步骤' : 'Pipeline steps'} value={`${enabledSteps}/12`} />
         <ReviewStat label={lang === 'zh' ? '参考耗时' : 'Typical duration'} value={`~${eta}`} sub={lang === 'zh' ? '分钟' : 'min'} />
@@ -120,25 +121,35 @@ export default function ReviewPage() {
       {/* Section A — data & groups */}
       <div className={styles.sectionGroup}>
         <SectionLabel num="A" label={lang === 'zh' ? '数据与分组' : 'Data & groups'} />
-        <div className={styles.dataGrid}>
-          <div className={styles.card}>
-            <div className={styles.cardEyebrow}>{lang === 'zh' ? '比较方向' : 'Comparison'}</div>
-            <div className={styles.bubbles}>
-              <GroupBubble color="jade" name={t('new.groups.control')} count={controlN} />
-              <span className={styles.vs}>vs</span>
-              <GroupBubble color="amber" name={t('new.groups.disease')} count={diseaseN} />
-            </div>
+        <div className={styles.card}>
+          <div className={styles.bubbles}>
+            <GroupBubble color="amber" name={t('new.groups.disease')} count={diseaseN} />
+            <span className={styles.vs}>{zh ? '参照组' : 'Reference'}</span>
+            <GroupBubble color="jade" name={t('new.groups.control')} count={controlN} />
           </div>
-          <div className={styles.card}>
-            <div className={styles.cardEyebrow}>{lang === 'zh' ? '样本细胞数' : 'Cells per sample'}</div>
-            <div className={styles.chips}>
-              {activeSamples.map((s) => (
-                <span key={s.id} className={styles.chip}>
-                  {s.name}{s.estCells ? ` · ${Math.round(s.estCells / 1000)}k` : ''}
-                </span>
-              ))}
-            </div>
-          </div>
+          <p className={styles.meta}>
+            {zh
+              ? `已填写的供体 ID 去重后共 ${uniqueDonors} 个。未填写供体的纳入样本：${missingDonors}。`
+              : `${uniqueDonors} distinct donor IDs among included samples. ${missingDonors} samples have no donor ID.`}
+          </p>
+          {activeSamples.length - missingDonors > uniqueDonors && <p className={styles.meta}>
+            {zh ? '多个样本共用供体 ID，请核对样本归属。' : 'Some samples share a donor ID. Check the assignments.'}
+          </p>}
+          <ul className={styles.samples}>
+            {draft.samples.map(s => (
+              <li className={styles.sample} key={s.id}>
+                <strong>{s.name}</strong>
+                <span>{s.group === 'control' ? t('new.groups.control') : s.group === 'disease' ? t('new.groups.disease')
+                  : s.group === 'exclude' ? (zh ? '已排除' : 'Excluded') : (zh ? '未分组，未纳入' : 'Ungrouped, not included')}</span>
+                <span><small>{zh ? '供体 ID' : 'Donor ID'}</small>{s.donorId?.trim() || '—'}</span>
+                <span><small>{zh ? '批次' : 'Batch'}</small>{s.batch?.trim() || '—'}</span>
+                <span><small>{zh ? '预计细胞数' : 'Estimated cells'}</small>{Number.isFinite(s.estCells) && s.estCells > 0 ? s.estCells.toLocaleString() : '—'}</span>
+              </li>
+            ))}
+          </ul>
+          <p className={styles.meta}>{zh
+            ? '— 表示未提供。总数仅在全部纳入样本都有估计值时显示。填写供体与批次不代表运行时已使用。'
+            : '— means unavailable. The total requires estimates for all included samples. Entered metadata does not confirm use during the run.'}</p>
         </div>
       </div>
 
