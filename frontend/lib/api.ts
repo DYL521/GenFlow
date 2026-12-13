@@ -126,6 +126,7 @@ export type Project = {
   steps_done: number; steps_total: number
   step_cache: StepCache[]
   annotation_confirmed?: boolean
+  annotation_confirmed_at?: string | null
   awaiting_annotation_review?: boolean
 }
 

@@ -273,3 +273,9 @@
 .artifactSearch:focus { outline: none; border-color: var(--primary); }
 
 @media print { .figurePreview { height: auto; display: block; overflow: visible; } .figurePreview > div { height: auto; display: block !important; overflow: visible; } .figurePreview img { width: 100% !important; height: auto !important; max-height: none; } .figureScroller { height: auto; } }
+
+.evidence { border: 1px solid var(--border); border-radius: 8px; padding: 16px; overflow-wrap: anywhere; }
+.evidence h3 { font-size: 15px; margin: 0 0 8px; }
+.evidence > div { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 10px; color: var(--ink-mid); font-size: 13px; }
+.evidence summary { border-top: 1px solid var(--border); cursor: pointer; padding: 12px 0; font-weight: 500; min-height: 44px; }
+.evidence ul { padding-left: 20px; font-size: 13px; }

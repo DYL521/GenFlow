@@ -368,3 +368,34 @@ const bibliography = {
   pages   = {477}
 }`,
 }
+
+export function evidenceTime(value: string | null | undefined, zh: boolean) {
+  if (!value || !/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) {
+    return zh ? '未记录' : 'Not recorded'
+  }
+  return new Date(value).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
+}
+
+// Mirror step 08's filename escaping. Match the entire name to avoid splitting
+// cell types and groups on underscores or silently resolving collisions.
+export function comparisonEvidence(tables: string[], groups: string[], types: string[]) {
+  const safe = (name: string) => name.replace(/[^A-Za-z0-9_-]/gu, '_')
+  const files = tables.filter(f => /^08_deg_.+\.csv$/.test(f)).sort()
+  const candidates = new Map<string, Set<string>>(files.map(f => [f, new Set<string>()]))
+  for (const type of types) {
+    const prefix = '08_deg_' + type.replace(/ /g, '_')
+    for (const left of groups) {
+      for (const right of groups) {
+        if (left === right) continue
+        candidates.get(prefix + '_' + safe(left) + '_vs_' + safe(right) + '.csv')?.add(left + ' vs ' + right)
+      }
+    }
+  }
+  const rows = new Map<string, string[]>()
+  for (const [file, matches] of candidates) {
+    const label = matches.size === 1 ? [...matches][0] : ''
+    if (!rows.has(label)) rows.set(label, [])
+    rows.get(label)!.push(file)
+  }
+  return Array.from(rows, ([label, files]) => ({ label, files }))
+}

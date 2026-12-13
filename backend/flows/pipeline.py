@@ -640,7 +640,7 @@ async def pipeline_flow(project_id: str, run_id: str) -> None:
             if step_num == 6:
                 await Project.get_motor_collection().update_one(
                     {"_id": PydanticObjectId(project_id)},
-                    {"$set": {"annotation_confirmed": False}},
+                    {"$set": {"annotation_confirmed": False, "annotation_confirmed_at": None}},
                 )
 
         await _finish_run(run_id, "completed")
@@ -694,7 +694,7 @@ async def step_flow(project_id: str, run_id: str, step_num: int) -> None:
             if step_num == 6:
                 await Project.get_motor_collection().update_one(
                     {"_id": PydanticObjectId(project_id)},
-                    {"$set": {"annotation_confirmed": False, "annotation_overrides": []}},
+                    {"$set": {"annotation_confirmed": False, "annotation_confirmed_at": None, "annotation_overrides": []}},
                 )
             await _finish_run(run_id, "completed")
         else:

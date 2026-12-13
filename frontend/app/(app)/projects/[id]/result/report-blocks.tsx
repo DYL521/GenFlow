@@ -31,6 +31,7 @@ export type RealSummary = {
   total_cells?: number | null
   input_cells?: number | null
   qc_cells?: number | null
+  deg_cell_types?: string[]
   reviewed_cells?: number | null
   samples?: number | null
   retained_pct?: number | null

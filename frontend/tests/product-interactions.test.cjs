@@ -629,3 +629,15 @@ test('report and sharing keep zero counts, stage labels and legacy summaries dis
   assert.match(generateMaterialsMethods(partial, 'zh'), /输入细胞 123 · 质控后细胞 0/)
   assert.doesNotMatch(generateMaterialsMethods(legacy, 'zh'), /质控后细胞/)
 })
+
+test('report evidence matches only unambiguous DEG files and keeps UTC explicit', () => {
+  const { comparisonEvidence, evidenceTime } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const files = ['08_deg_T_cell_A_1_vs_B.csv', '08_deg_X_A_1_vs_B.csv']
+  const result = comparisonEvidence([...files, '08_go_X_A_1_vs_B.csv'], ['A 1', 'B', 'C'], ['T cell', 'X'])
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), [{ label: 'A 1 vs B', files }])
+  assert.equal(comparisonEvidence(files, ['A 1', 'A_1', 'B'], ['T cell', 'X'])[0].label, '')
+  assert.equal(comparisonEvidence(['08_deg_legacy.csv'], ['A', 'B'], [])[0].label, '')
+  assert.equal(evidenceTime(null, true), '未记录')
+  assert.equal(evidenceTime('2026-12-13T12:00:00', false), 'Not recorded')
+  assert.equal(evidenceTime('2026-12-13T12:00:00+08:00', false), '2026-12-13 04:00:00 UTC')
+})

@@ -95,6 +95,7 @@ class Project(Document):
     # confirms (or overrides) the auto-annotation via AnnotationReview. Reset
     # to False whenever step 6 reruns so a re-annotated project re-enters the
     # review queue. Skipping the gate is opt-in via require_annotation_review.
+    annotation_confirmed_at: Optional[datetime] = Field(default=None, description="最近一次注释确认时间")
     annotation_confirmed: bool = Field(default=False, description="用户是否已确认自动注释结果")
     require_annotation_review: bool = Field(default=True, description="是否必须在步骤 6 后进入人工注释审核")
 

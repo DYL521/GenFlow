@@ -66,6 +66,7 @@ async def confirm_annotation(
             c.stale = True
 
     proj.updated_at = datetime.now(timezone.utc)
+    proj.annotation_confirmed_at = proj.updated_at
     await proj.save()
     return {
         "id": str(proj.id),
