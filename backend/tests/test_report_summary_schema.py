@@ -173,3 +173,18 @@ def test_report_cell_stages_preserve_missing_and_zero(tmp_path, monkeypatch, raw
     unconfirmed = asyncio.run(results_api.build_project_summary(project))
     assert unconfirmed["reviewed_cells"] is None
     assert unconfirmed["total_cells"] == (after_qc if after_qc is not None else raw)
+
+
+def test_confirmation_records_utc_time(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from api import annotation
+
+    project = SimpleNamespace(id="fixture", step_cache=[], save=AsyncMock())
+    monkeypatch.setattr(annotation, "get_owned_project", AsyncMock(return_value=project))
+    before = datetime.now(timezone.utc)
+    asyncio.run(annotation.confirm_annotation("fixture", None, None))
+    project.save.assert_awaited_once()
+    assert before <= project.annotation_confirmed_at <= datetime.now(timezone.utc)
+    assert project.annotation_confirmed

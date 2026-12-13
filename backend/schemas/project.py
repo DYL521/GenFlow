@@ -47,6 +47,7 @@ class ProjectOut(BaseModel):
     steps_done: int = Field(description="已完成步骤数")
     steps_total: int = Field(description="总步骤数")
     step_cache: List[dict] = Field(default=[], description="步骤状态缓存（接口内部会再包装为 StepCacheOut）")
+    annotation_confirmed_at: Optional[str] = Field(default=None, description="注释确认时间（ISO 8601）")
     annotation_confirmed: bool = Field(description="是否已确认注释结果")
     awaiting_annotation_review: bool = Field(description="是否等待注释审核")
     current_run_started_at: Optional[str] = Field(default=None, description="当前运行开始时间（ISO 8601）")

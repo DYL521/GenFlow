@@ -110,6 +110,8 @@ async def project_out(proj: Project, active=_UNSET) -> dict:
             for c in cache
         ],
         "annotation_confirmed": proj.annotation_confirmed,
+        "annotation_confirmed_at": aware_iso(getattr(proj, "annotation_confirmed_at", None))
+        if proj.annotation_confirmed else None,
         "awaiting_annotation_review": awaiting_review,
         # Wall-clock start of the currently active run (None when idle) so
         # the Progress page can show "elapsed since pipeline started"

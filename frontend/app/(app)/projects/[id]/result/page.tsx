@@ -16,7 +16,7 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/report-sections'
 import { DEFAULT_PALETTE } from '@/lib/report-charts'
 import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataTable, ProjectIdContext, ChartCfgContext, RealSummary, ReportNavContext, SubSection } from './report-blocks'
-import { cellSummary, captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, generateBibtexCitations } from './report-format'
+import { comparisonEvidence, evidenceTime, cellSummary, captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, generateBibtexCitations } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import { GeneExplorer } from '@/components/business/GeneExplorer'
@@ -251,6 +251,9 @@ export default function ResultPage() {
   // Any step-8 cell type (set by the tissue preset), not just EC / Macrophage.
   const volcanoFigures = pickFigures(/^08_volcano_[^.]+\.png$/)
   const degTables = pickTables(/^08_deg_[^.]+\.csv$/)
+  const degStep = project?.step_cache?.find(s => s.step === 8)
+  const evidence = comparisonEvidence(tableNames, groupNames, realSummary?.deg_cell_types ?? [])
+  const zh = lang === 'zh'
   const goFigures = pickFigures(/^08_go_[^.]+\.png$/)
   const goTables = pickTables(/^08_go_[^.]+\.csv$/)
   const keggFigures = pickFigures(/^08_kegg_[^.]+\.png$/)
@@ -624,6 +627,26 @@ export default function ResultPage() {
               ? `分组设计：${comparisonLabel}。摘要记录了 ${SUM.cell_types} 种细胞类型、${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路或基因集记录。${SUM.cellchat_skipped ? '细胞通讯步骤已跳过。' : ''}`
               : `Study design: ${comparisonLabel}. Summary counts: ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records and ${SUM.significant_pathways} pathway or gene-set records.${SUM.cellchat_skipped ? ' Cell communication was skipped.' : ''}`}
           </p>
+          <section className={styles.evidence} aria-labelledby="comparison-heading">
+            <h3 id="comparison-heading">{zh ? '差异表达 · 结果表核对' : 'Differential expression · Result tables'}</h3>
+            <div>
+              <span>{zh ? '注释确认' : 'Annotation confirmation'} · {project?.annotation_confirmed === false
+                ? (zh ? '未确认' : 'Unconfirmed')
+                : evidenceTime(project?.annotation_confirmed_at, zh)}</span>
+              <span>{zh ? '第 8 步最近结束' : 'Step 8 last finished'} · {evidenceTime(degStep?.last_finished_at, zh)}</span>
+            </div>
+            {(!degStep || degStep.stale || degStep.status !== 'done') && <p>{zh
+              ? '第 8 步尚未核实为最新完成状态。现有表可能来自此前运行。'
+              : 'Step 8 is not verified as current and complete. Tables may be from an earlier run.'}</p>}
+            {!assets ? <p>{assetsError ? (zh ? '无法读取文件清单' : 'File list unavailable') : (zh ? '正在读取清单…' : 'Loading files…')}</p>
+              : !evidence.length ? <p>{zh ? '清单中未找到差异表达表' : 'No differential expression tables listed'}</p>
+              : evidence.map(({ label, files }) => (
+                <details key={files[0]}>
+                  <summary>{label || (zh ? '比较待核对' : 'Comparison unverified')} · {files.length} CSV</summary>
+                  <ul>{files.map(file => <li key={file}>{file}</li>)}</ul>
+                </details>
+              ))}
+          </section>
           <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <details className={styles.timing}>
             <summary><ChevronRight size={14} />{lang === 'zh' ? '步骤运行时间' : 'Step runtime'}</summary>
