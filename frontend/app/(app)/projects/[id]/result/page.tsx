@@ -602,8 +602,7 @@ export default function ResultPage() {
 
         <section id="run-summary" tabIndex={-1} className={`${styles.section} ${styles.summaryPanel}`}>
           <div>
-            <div className={styles.sectionNum}>§ 00 · Executive Summary</div>
-            <h2 className={styles.sectionH}>00 · {lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>00</span>{lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
           </div>
           {hasStages ? (
             <div className={styles.runSummary}>
@@ -673,8 +672,7 @@ export default function ResultPage() {
 
         {isOn('step1') && (
           <section id="step1" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step1')} · Step 01</div>
-            <h2 className={styles.sectionH}>{sectionNum('step1')} · {t('res.step1')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step1')}</span>{t('res.step1')}</h2>
             <div className={styles.prose}>
               <p>{t('res.step1.desc')}</p>
             </div>
@@ -690,8 +688,7 @@ export default function ResultPage() {
 
         {isOn('step2') && (
           <section id="step2" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step2')} · Step 02</div>
-            <h2 className={styles.sectionH}>{sectionNum('step2')} · {t('res.step2')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step2')}</span>{t('res.step2')}</h2>
             <MethodBox
               title={lang === 'zh' ? '质控策略' : 'QC strategy'}
               desc={lang === 'zh'
@@ -720,8 +717,7 @@ export default function ResultPage() {
 
         {isOn('step3') && (
           <section id="step3" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step3')} · Step 03</div>
-            <h2 className={styles.sectionH}>{sectionNum('step3')} · {t('res.step3')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step3')}</span>{t('res.step3')}</h2>
             <MethodBox
               title={lang === 'zh' ? '标准化方法' : 'Normalization method'}
               desc={t('res.step3.desc')}
@@ -739,8 +735,7 @@ export default function ResultPage() {
 
         {isOn('step4') && (
           <section id="step4" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step4')} · Step 04</div>
-            <h2 className={styles.sectionH}>{sectionNum('step4')} · {t('res.step4')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step4')}</span>{t('res.step4')}</h2>
             <MethodBox
               title={lang === 'zh' ? '批次矫正' : 'Batch correction'}
               desc={t('res.step4.desc')}
@@ -764,8 +759,7 @@ export default function ResultPage() {
 
         {isOn('step5') && (
           <section id="step5" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step5')} · Step 05</div>
-            <h2 className={styles.sectionH}>{sectionNum('step5')} · {t('res.step5')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step5')}</span>{t('res.step5')}</h2>
             <MethodBox
               title={lang === 'zh' ? '降维与聚类' : 'Dimensionality reduction & clustering'}
               desc={t('res.step5.desc')}
@@ -794,8 +788,7 @@ export default function ResultPage() {
 
         {isOn('step6') && (
           <section id="step6" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step6')} · Step 06</div>
-            <h2 className={styles.sectionH}>{sectionNum('step6')} · {t('res.step6')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step6')}</span>{t('res.step6')}</h2>
             <MethodBox
               title={lang === 'zh' ? '注释可信度' : 'Annotation confidence'}
               desc={lang === 'zh'
@@ -879,8 +872,7 @@ export default function ResultPage() {
 
         {isOn('step9') && (
           <section id="step9" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step9')} · Step 09</div>
-            <h2 className={styles.sectionH}>{sectionNum('step9')} · {t('res.s7')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step9')}</span>{t('res.s7')}</h2>
             <MethodBox
               title={lang === 'zh' ? '亚群分析策略' : 'Subtype analysis strategy'}
               desc={t('res.subtype.desc')}
@@ -1007,8 +999,7 @@ export default function ResultPage() {
 
         {isOn('step10') && appendixTables.length > 0 && (
           <section id="step10" className={styles.section}>
-            <div className={styles.sectionNum}>§ {sectionNum('step10')} · Step 10</div>
-            <h2 className={styles.sectionH}>{sectionNum('step10')} · {t('res.step12')}</h2>
+            <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step10')}</span>{t('res.step12')}</h2>
             <div className={styles.prose}>
               <p>{t('res.step12.desc')}</p>
             </div>
@@ -1030,7 +1021,7 @@ export default function ResultPage() {
         {isOn('step10') && (
           <section id="step10-references" className={styles.section}>
             <div className={styles.sectionNum}>Methods · References</div>
-            <h2 className={styles.sectionH}>{sectionNum('step10')} · {lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
+            <h2 className={styles.sectionH}>{lang === 'zh' ? '方法依据与解读边界' : 'Method references and interpretation limits'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本报告采用单细胞转录组常见分析框架组织结果：质控与归一化、降维聚类、细胞类型注释、样本层面差异表达、通路富集和配体-受体通讯推断。统计显著性、效应量、样本重复和生物学背景应共同用于解释结果。'
@@ -1100,7 +1091,7 @@ export default function ResultPage() {
         {isOn('step10') && (
           <section id="step10-downloads" className={styles.section}>
             <div className={styles.sectionNum}>Appendix · Reproducibility</div>
-            <h2 className={styles.sectionH}>{sectionNum('step10')} · {lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
+            <h2 className={styles.sectionH}>{lang === 'zh' ? '附件下载' : 'Downloads'}</h2>
             <div className={styles.prose}>
               <p>{lang === 'zh'
                 ? '本次分析的中间产物与最终结果均可下载。建议保留 .rds 文件以便后续自定义分析。'

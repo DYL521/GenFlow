@@ -87,8 +87,7 @@ export function DegEnrichmentSection({ id, lang, config, enrichmentConfig, fig, 
 
   return (
       <section id="step8" className={styles.section}>
-        <div className={styles.sectionNum}>§ {sectionNum('step8')} · Step 08</div>
-        <h2 className={styles.sectionH}>{sectionNum('step8')} · {t('res.step8')}</h2>
+        <h2 className={styles.sectionH}><span className={styles.chapterBadge}>{sectionNum('step8')}</span>{t('res.step8')}</h2>
         <MethodBox
           title={lang === 'zh' ? '统计策略' : 'Statistical strategy'}
           desc={lang === 'zh'

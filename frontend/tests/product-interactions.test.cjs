@@ -655,3 +655,12 @@ test('review failures distinguish access, missing files, network and service err
     assert.equal(reviewFailure(401, zh), reviewFailure(403, zh))
   }
 })
+
+test('figure reader wraps inside the current chapter and stays on a single plate', () => {
+  const { adjacentFigure } = loader()('app/(app)/projects/[id]/result/report-blocks.tsx')
+  assert.equal(adjacentFigure(0, -1, 3), 2)
+  assert.equal(adjacentFigure(2, 1, 3), 0)
+  assert.equal(adjacentFigure(0, 1, 3), 1)
+  assert.equal(adjacentFigure(0, 1, 1), 0)
+  assert.equal(adjacentFigure(0, -1, 1), 0)
+})
