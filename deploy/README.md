@@ -95,7 +95,7 @@ the worker image; it mounts the shared analysis PVC. Resources come from
 Manual equivalent:
 
 ```bash
-docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+docker build -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
 docker build -f docker/worker.Dockerfile -t genflow-worker:dev .
 docker build -t genflow-backend:dev  ./backend
 docker build -t genflow-frontend:dev ./frontend

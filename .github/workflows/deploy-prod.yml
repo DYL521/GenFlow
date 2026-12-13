@@ -180,7 +180,7 @@ jobs:
           context: .
           file: ./docker/worker.Dockerfile
           build-args: |
-            R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.5.2
+            R_BASE_IMAGE=${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/r-base:4.6.2
           push: true
           tags: |
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/worker:${{ needs.resolve.outputs.version }}

@@ -247,13 +247,13 @@ TAG=v0.1.0
 REG=registry.cn-hangzhou.aliyuncs.com/genflow-prod
 
 # Build
-docker build -f docker/r-base.Dockerfile -t $REG/r-base:4.5.2 .
+docker build -f docker/r-base.Dockerfile -t $REG/r-base:4.6.2 .
 docker build -f docker/worker.Dockerfile -t $REG/worker:$TAG .
 docker build -t $REG/backend:$TAG ./backend
 docker build -t $REG/frontend:$TAG ./frontend
 
 # Push
-docker push $REG/r-base:4.5.2
+docker push $REG/r-base:4.6.2
 docker push $REG/worker:$TAG
 docker push $REG/backend:$TAG
 docker push $REG/frontend:$TAG

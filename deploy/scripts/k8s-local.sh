@@ -17,7 +17,7 @@
 #                  (EKS/GKE/AKS ARNs) unless ALLOW_REMOTE_CONTEXT=1.
 #   NAMESPACE      default genflow          RELEASE   default genflow
 #   IMAGE_TAG      default local-<git sha>[-dirty-<timestamp>]
-#   R_BASE_IMAGE   default genflow-r-base:4.5.2 (built if missing when BUILD_R_BASE=1)
+#   R_BASE_IMAGE   default genflow-r-base:4.6.2 (built if missing when BUILD_R_BASE=1)
 #   EXTRA_VALUES   extra "-f file" / "--set k=v" args appended to helm
 #
 # Secrets are generated once into deploy/helm/genflow/values-secrets.local.yaml
@@ -32,7 +32,7 @@ VALUES_SECRETS="$CHART/values-secrets.local.yaml"
 KUBE_CONTEXT="${KUBE_CONTEXT:-orbstack}"
 NAMESPACE="${NAMESPACE:-genflow}"
 RELEASE="${RELEASE:-genflow}"
-R_BASE_IMAGE="${R_BASE_IMAGE:-genflow-r-base:4.5.2}"
+R_BASE_IMAGE="${R_BASE_IMAGE:-genflow-r-base:4.6.2}"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarn:\033[0m %s\n' "$*" >&2; }

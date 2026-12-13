@@ -102,13 +102,14 @@ cp backend/.env.example backend/.env
 python3 -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('UPLOAD_SIGNATURE_KEY=' + secrets.token_urlsafe(48))" >> backend/.env
 
 # 3. 首次构建耗时较长。已有对应版本的可信镜像时直接复用
-if ! docker image inspect genflow-r-base:4.5.2 >/dev/null 2>&1; then
-  docker build --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
-fi &&
+(docker image inspect genflow-r-base:4.6.2 >/dev/null 2>&1 || \
+  docker build --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .) &&
 
 # 4. 启动全栈服务
 docker compose up -d --build
 ```
+
+R 包安装默认最多并行处理 4 个包。若内存不足，可在下方无缓存构建命令中添加 `--build-arg R_BUILD_JOBS=1`。
 
 Docker 可用 CPU 少于 14 核时，在根目录 `.env` 中设置 `GENFLOW_WORKER_CPUS=2`，或填入不超过 Docker 可用核数的值。
 
@@ -118,13 +119,13 @@ Docker 可用 CPU 少于 14 核时，在根目录 `.env` 中设置 `GENFLOW_WORK
 
 ### R 基础镜像检查与排错
 
-`genflow-r-base:4.5.2` 是 Compose 和 Worker 默认引用的本地镜像名与标签。[R 基础镜像定义](docker/r-base.Dockerfile) 从 `rocker/r-ver:4.6.2` 构建。`-t` 只指定输出名称，修改它不会更换上游镜像。上面的快捷命令只检查标签是否存在。若 Dockerfile 或依赖已更新，请显式重新构建。使用自定义标签时，在根目录 `.env` 设置对应的 `R_BASE_IMAGE`。
+`genflow-r-base:4.6.2` 是 Compose 和 Worker 默认引用的本地镜像名与标签。[R 基础镜像定义](docker/r-base.Dockerfile) 从 `rocker/r-ver:4.6.2` 构建。`-t` 只指定输出名称，修改它不会更换上游镜像。上面的快捷命令只检查标签是否存在。若 Dockerfile 或依赖已更新，请显式重新构建。使用自定义标签时，在根目录 `.env` 设置对应的 `R_BASE_IMAGE`。
 
 **检查已有镜像**。以下命令无需联网，不启动 Worker。它会打印实际 R 版本并检查四个常用包，不能代替完整分析验证。
 
 ```bash
-docker run --rm --pull=never --network none genflow-r-base:4.5.2 \
-  Rscript -e 'print(R.version.string); stopifnot(all(vapply(c("Seurat","edgeR","CellChat","BiocManager"), requireNamespace, logical(1), quietly=TRUE)))'
+docker run --rm --pull=never --network none genflow-r-base:4.6.2 \
+  Rscript -e 'print(R.version.string); stopifnot(getRversion() == "4.6.2", all(vapply(c("Seurat","edgeR","CellChat","BiocManager"), requireNamespace, logical(1), quietly=TRUE)))'
 ```
 
 **如果在 `load metadata for docker.io/rocker/r-ver:4.6.2` 时报 `EOF` 或 TLS 超时**，先在运行构建的机器上检查 Docker Hub 连接。
@@ -134,12 +135,13 @@ docker buildx imagetools inspect rocker/r-ver:4.6.2
 curl -I --max-time 10 https://registry-1.docker.io/v2/
 ```
 
-- 匿名请求返回 HTTP 401 表示已连到 Registry 的认证入口。若主机连接也失败，先检查网络、DNS、代理和防火墙。若仅 Docker 失败，检查 Docker Desktop 或构建节点的代理、证书信任和镜像源设置。
+- 匿名请求返回 HTTP 401 表示已连到 Registry 的认证入口。若主机连接也失败，先检查网络、DNS、代理和防火墙。若仅 Docker 失败，检查 Docker Desktop、OrbStack 或构建节点的代理、证书信任和镜像源设置。
 - 此阶段尚未执行 APT、CRAN 或 Bioconductor 安装，修改下方软件包镜像不会解决 Registry 连接错误。若已进入 `RUN R ...`，从构建输出中查找最早的下载或编译错误。
-- 网络恢复后，在仓库根目录运行以下命令。构建成功后再执行第 4 步。
+- 网络恢复后，在仓库根目录运行以下命令验证上游拉取并禁用构建层缓存。Docker 仍会复用校验通过的基础镜像内容。构建成功后再执行第 4 步。
 
 ```bash
-docker build --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.5.2 .
+docker pull rocker/r-ver:4.6.2 &&
+docker build --pull --no-cache --progress=plain -f docker/r-base.Dockerfile -t genflow-r-base:4.6.2 .
 ```
 
 <details>
@@ -160,7 +162,7 @@ docker build -f docker/r-base.Dockerfile \
   --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn \
   --build-arg CRAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CRAN \
   --build-arg BIOC_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/bioconductor \
-  -t genflow-r-base:4.5.2 .
+  -t genflow-r-base:4.6.2 .
 ```
 
 如需确定性复现构建，可通过 `--build-arg CRAN_MIRROR=https://packagemanager.posit.co/cran/YYYY-MM-DD` 与 `CELLCHAT_REF` / `PRESTO_REF` / `DOUBLETFINDER_REF` 锁定具体提交哈希。

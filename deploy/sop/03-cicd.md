@@ -235,17 +235,9 @@ git push origin release-v1.0.0
 
 ### 关于 r-base（worker 的底层 R 镜像）
 
-`r-base` 镜像 5GB，重 build 慢，**只在改 R 依赖时手动跑**：
-- Actions → `Build r-base image` → Run，输入新 tag（如 `4.5.3`）
-- 改 `docker/worker.Dockerfile` 的 `ARG R_BASE_IMAGE` 默认值 + workflows 里的 R_BASE_IMAGE
-- 提 PR → merge → worker 走自动 build 用新 r-base
-
-### 改了 R 依赖（rare）
-- 改 `docker/r-base.Dockerfile`，提 PR 合到 main
-- 手动跑 `Build r-base image` workflow，输入新 tag（如 `4.5.3`）
-- 在 `docker/worker.Dockerfile` 改 `ARG R_BASE_IMAGE` 默认值
-- 在 `.github/workflows/deploy-{test,prod}.yml` 的 build-args 改 r-base tag
-- 提 PR → merge → 后续自动部署用新 r-base
+1. 更新 `docker/r-base.Dockerfile`，用 README 的无缓存命令验证版本及依赖。
+2. 对配置 ACR 的环境，从待合并分支手动运行 `Build r-base image`，指定新标签（如 `4.6.2`）。确认仓库内镜像可拉取后再合并，以便首次自动构建 Worker 时就能找到它。
+3. 同步 Worker、Compose、Makefile、K8s 本地脚本、测试与生产工作流的 `R_BASE_IMAGE` 和 GHCR 的 `R_BASE_TAG`。仅更新依赖时使用独立修订标签，避免覆盖已发布版本。
 
 ---
 
@@ -283,7 +275,7 @@ REG=registry.cn-hangzhou.aliyuncs.com/genflow
 for img in backend frontend worker; do
   if [ $img = worker ]; then
     docker build -f docker/worker.Dockerfile \
-      --build-arg R_BASE_IMAGE=$REG/r-base:4.5.2 \
+      --build-arg R_BASE_IMAGE=$REG/r-base:4.6.2 \
       -t $REG/$img:$TAG .
   else
     docker build -t $REG/$img:$TAG ./$img
