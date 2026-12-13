@@ -613,3 +613,19 @@ test('sample review counts distinct supplied IDs and never totals incomplete est
     assert.equal(partial.missingDonors, 1)
   }
 })
+
+test('report and sharing keep zero counts, stage labels and legacy summaries distinct', () => {
+  const { cellSummary, generateMaterialsMethods } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const legacy = { total_cells: 123 }
+  assert.equal(cellSummary(legacy, 'zh').headline.label, '细胞数（摘要）')
+  assert.equal(cellSummary(legacy, 'zh').hasStages, false)
+  assert.equal(cellSummary({ input_cells: 123 }, 'en').headline.label, 'Input cells')
+  const partial = { input_cells: 123, qc_cells: 0, reviewed_cells: null }
+  assert.equal(cellSummary(partial, 'en').headline.count, 0)
+  assert.equal(cellSummary(partial, 'en').headline.label, 'After QC')
+  const full = { input_cells: 123, qc_cells: 98, reviewed_cells: 90, total_cells: 90 }
+  assert.equal(cellSummary(full, 'en').headline.label, 'After review')
+  assert.match(generateMaterialsMethods(full, 'en'), /Input cells 123 · After QC 98 · After review 90/)
+  assert.match(generateMaterialsMethods(partial, 'zh'), /输入细胞 123 · 质控后细胞 0/)
+  assert.doesNotMatch(generateMaterialsMethods(legacy, 'zh'), /质控后细胞/)
+})

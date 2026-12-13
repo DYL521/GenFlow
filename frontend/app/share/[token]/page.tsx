@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { Download, Eye, FileSpreadsheet, ClipboardList } from 'lucide-react'
-import { generateMaterialsMethods, captionForTable, formatCell } from '@/app/(app)/projects/[id]/result/report-format'
+import { cellSummary, generateMaterialsMethods, captionForTable, formatCell } from '@/app/(app)/projects/[id]/result/report-format'
 
 type SharedSummaryResp = {
   project_name: string
@@ -13,6 +13,9 @@ type SharedSummaryResp = {
   summary: {
     samples?: number | null
     total_cells?: number | null
+    input_cells?: number | null
+    qc_cells?: number | null
+    reviewed_cells?: number | null
     retained_pct?: number | null
     clusters?: number | null
     cell_types?: number | null
@@ -99,6 +102,7 @@ export default function SharedReviewPage() {
   const s = data.summary || {}
   const methodsText = generateMaterialsMethods(s, lang)
   const zh = lang === 'zh'
+  const { stages, headline, hasStages } = cellSummary(s, lang)
 
   return (
     <main style={{ maxWidth: 1120, margin: '0 auto', padding: '24px 20px 64px', overflowWrap: 'anywhere', fontFamily: 'var(--ff-sans)' }}>
@@ -154,7 +158,7 @@ export default function SharedReviewPage() {
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 28 }}>
         {[
           { k: zh ? '样本数' : 'Samples', v: s.samples ?? '—' },
-          { k: zh ? '细胞数（摘要）' : 'Cells (summary)', v: s.total_cells != null ? s.total_cells.toLocaleString() : '—' },
+          ...(hasStages ? stages : [headline]).map(({ label, count }) => ({ k: label, v: count?.toLocaleString() ?? '—' })),
           { k: zh ? '留存率' : 'Retention', v: s.retained_pct != null ? `${s.retained_pct.toFixed(1)}%` : '—' },
           { k: zh ? '聚类 / 细胞类型' : 'Clusters / Types', v: `${s.clusters ?? '—'} / ${s.cell_types ?? '—'}` },
           { k: zh ? '差异基因记录' : 'DEG records', v: s.total_degs != null ? s.total_degs.toLocaleString() : '—' },
