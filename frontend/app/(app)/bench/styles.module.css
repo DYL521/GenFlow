@@ -110,3 +110,11 @@
   .filters { flex-wrap: wrap; gap: 0 16px; }
   .viewToggle button { width: 38px; height: 36px; }
 }
+
+.sectionHead { flex-wrap: wrap; }
+.sectionHead > div { flex: 1 1 12rem; }
+.sectionHead p { font-size: .875rem; color: var(--ink-mid); }
+.sectionHead h2 span { font-size: .8125rem; }
+.clearScope { background: var(--primary-soft); color: var(--primary); border-radius: 8px; padding: 8px 12px; min-height: 44px; font-size: .875rem; border: 1px solid transparent; cursor: pointer; }
+.clearScope:hover { border-color: currentColor; }
+.filters button { min-height: 44px; font-size: .875rem; }

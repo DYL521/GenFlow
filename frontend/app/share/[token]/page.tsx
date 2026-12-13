@@ -1,5 +1,7 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { reviewFailure, useReviewResource } from './resource'
+import styles from './states.module.css'
 import { useParams } from 'next/navigation'
 import { Download, Eye, FileSpreadsheet, ClipboardList } from 'lucide-react'
 import { cellSummary, generateMaterialsMethods, captionForTable, formatCell } from '@/app/(app)/projects/[id]/result/report-format'
@@ -40,55 +42,40 @@ type TablePreview = {
   total_rows: number
 }
 
+function Failure({ title, status, zh, retry }: { title: string; status: number; zh: boolean; retry: () => void }) {
+  return <div className={styles.notice} role="alert">
+    <strong>{title}</strong>
+    <span>{reviewFailure(status, zh)}</span>
+    <button type="button" onClick={retry}>{zh ? '重试' : 'Retry'}</button>
+  </div>
+}
+
 export default function SharedReviewPage() {
   const params = useParams()
   const token = typeof params.token === 'string' ? params.token : ''
+  return <Review key={token} token={token} />
+}
+
+function Review({ token }: { token: string }) {
   const [lang, setLang] = useState<'zh' | 'en'>('zh')
-  const [data, setData] = useState<SharedSummaryResp | null>(null)
-  const [assets, setAssets] = useState<SharedAssetsResp | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [selectedTable, setSelectedTable] = useState<string>('')
-  const [tableData, setTableData] = useState<TablePreview | null>(null)
+  const zh = lang === 'zh'
+  const base = '/api/share/' + encodeURIComponent(token)
+  const summary = useReviewResource<SharedSummaryResp>(base + '/summary')
+  const data = summary.data
+  const inventory = useReviewResource<SharedAssetsResp>(data ? base + '/assets' : null)
+  const assets = inventory.data
+  const [choice, setChoice] = useState('')
+  const selectedTable = assets?.tables.includes(choice) ? choice : assets?.tables[0] ?? ''
+  const preview = useReviewResource<TablePreview>(selectedTable
+    ? base + '/tables/' + encodeURIComponent(selectedTable) + '?limit=30' : null)
+  const tableData = preview.data
+  const toggle = <button type="button" className={styles.selector} onClick={() => setLang(zh ? 'en' : 'zh')}>{zh ? 'EN' : '中文'}</button>
 
-  useEffect(() => {
-    if (!token) return
-    let alive = true
-    Promise.all([
-      fetch(`/api/share/${encodeURIComponent(token)}/summary`).then(async (r) => {
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Link unavailable')
-        return r.json() as Promise<SharedSummaryResp>
-      }),
-      fetch(`/api/share/${encodeURIComponent(token)}/assets`).then((r) => (r.ok ? r.json() as Promise<SharedAssetsResp> : { figures: [], tables: [] })),
-    ])
-      .then(([sumResp, assetResp]) => {
-        if (!alive) return
-        setData(sumResp)
-        setAssets(assetResp)
-        if (assetResp.tables.length > 0) setSelectedTable(assetResp.tables[0])
-      })
-      .catch((e: Error) => {
-        if (alive) setError(e.message)
-      })
-    return () => { alive = false }
-  }, [token])
-
-  useEffect(() => {
-    if (!token || !selectedTable) return
-    let alive = true
-    fetch(`/api/share/${encodeURIComponent(token)}/tables/${encodeURIComponent(selectedTable)}?limit=30`)
-      .then((r) => (r.ok ? r.json() as Promise<TablePreview> : null))
-      .then((d) => { if (alive) setTableData(d) })
-      .catch(() => { if (alive) setTableData(null) })
-    return () => { alive = false }
-  }, [token, selectedTable])
-
-  if (error) {
-    return (
-      <main style={{ maxWidth: 680, margin: '80px auto', padding: 24, textAlign: 'center' }}>
-        <h1 style={{ fontSize: 22, marginBottom: 10 }}>GenFlow · 只读审稿链接不可用</h1>
-        <p style={{ color: 'var(--ink-mid)' }}>{error}</p>
-      </main>
-    )
+  if (summary.error !== undefined) {
+    return <main style={{ maxWidth: 680, margin: '80px auto', padding: 24 }}>
+      {toggle}
+      <Failure title={zh ? '无法加载审稿报告' : 'Review unavailable'} status={summary.error} zh={zh} retry={summary.retry} />
+    </main>
   }
 
   if (!data) {
@@ -101,7 +88,6 @@ export default function SharedReviewPage() {
 
   const s = data.summary || {}
   const methodsText = generateMaterialsMethods(s, lang)
-  const zh = lang === 'zh'
   const { stages, headline, hasStages } = cellSummary(s, lang)
 
   return (
@@ -120,13 +106,7 @@ export default function SharedReviewPage() {
           <span style={{ color: 'var(--ink-mid)' }}>{zh ? '有效期至' : 'Expires'} {data.expires_at.slice(0, 10)}</span>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setLang(zh ? 'en' : 'zh')}
-            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-strong)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
-          >
-            {zh ? 'EN' : '中文'}
-          </button>
+          {toggle}
           <a
             href={`/api/share/${encodeURIComponent(token)}/result.zip`}
             style={{
@@ -180,6 +160,13 @@ export default function SharedReviewPage() {
         </section>
       )}
 
+      {inventory.error !== undefined
+        ? <Failure title={zh ? '无法加载图表清单' : 'File list unavailable'} status={inventory.error} retry={inventory.retry} zh={zh} />
+        : !assets ? <p role="status">{zh ? '正在读取图表清单…' : 'Loading file list…'}</p>
+        : !assets.figures.length && !assets.tables.length && (
+          <p className={styles.notice} role="status">{zh ? '分享清单中没有图件或表格。' : 'No figures or tables are listed in this share.'}</p>
+        )}
+
       {(assets?.figures.length ?? 0) > 0 && (
         <section style={{ marginBottom: 32 }}>
           <h2 style={{ fontSize: 18, marginBottom: 14 }}>
@@ -211,15 +198,22 @@ export default function SharedReviewPage() {
             </h2>
             <select
               value={selectedTable}
-              onChange={(e) => setSelectedTable(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', fontSize: 13 }}
+              onChange={(e) => setChoice(e.target.value)}
+              className={styles.selector}
+              aria-label={zh ? '选择结果表' : 'Choose result table'}
             >
               {assets!.tables.map((t) => (
                 <option key={t} value={t}>{captionForTable(t, lang)} ({t})</option>
               ))}
             </select>
           </div>
-          {tableData && (
+          {preview.error !== undefined
+            ? <Failure title={zh ? '无法加载表格预览' : 'Table preview unavailable'} status={preview.error} retry={preview.retry} zh={zh} />
+            : !tableData ? <p role="status">{zh ? '正在加载表格…' : 'Loading table…'}</p>
+            : <p role="status">{tableData.total_rows === 0
+              ? (zh ? '该表没有数据行。' : 'This table has no rows.')
+              : (zh ? `预览前 ${tableData.rows.length} 行，共 ${tableData.total_rows} 行` : `Showing first ${tableData.rows.length} of ${tableData.total_rows} rows`)}</p>}
+          {tableData && tableData.rows.length > 0 && (
             <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 10 }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>

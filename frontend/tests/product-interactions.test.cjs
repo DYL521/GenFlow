@@ -647,3 +647,11 @@ test('filtered previews disclose that CSV downloads contain all rows', () => {
   assert.equal(tableScope(0, 410, true), '匹配 0 行，共 410 行。下载包含全部 410 行。')
   assert.equal(tableScope(2, 410, false), '2 of 410 rows match. Download includes all 410 rows.')
 })
+
+test('review failures distinguish access, missing files, network and service errors', () => {
+  const { reviewFailure } = loader()('app/share/[token]/resource.ts')
+  for (const zh of [true, false]) {
+    assert.equal(new Set([403, 404, 0, 500].map(status => reviewFailure(status, zh))).size, 4)
+    assert.equal(reviewFailure(401, zh), reviewFailure(403, zh))
+  }
+})
