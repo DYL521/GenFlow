@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:interactions": "node --test tests/product-interactions.test.cjs",
+    "test:safari": "node tests/safari/run.cjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

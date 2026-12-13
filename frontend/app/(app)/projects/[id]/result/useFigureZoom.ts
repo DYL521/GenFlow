@@ -67,13 +67,11 @@ export function useFigureZoom(index: number) {
   const [scale, setScale] = useState<Scale>('fit')
   const applied = useRef<Scale>(scale)
   const pending = useRef<Anchor | undefined>(undefined)
-  const center = useRef<Point | undefined>(undefined)
 
   useLayoutEffect(() => {
     const el = region.current
     if (!el) return
     pending.current = undefined
-    center.current = undefined
     let pinch: { image: Point; distance: number; start: number; fit: number } | undefined
     let drag: Point | undefined
     const reset = () => { pinch = undefined; drag = undefined }
@@ -118,17 +116,34 @@ export function useFigureZoom(index: number) {
     let width = el.clientWidth
     let height = el.clientHeight
     const resized = () => width !== el.clientWidth || height !== el.clientHeight
+    // WebKit rounds scroll offsets. Keep the original normalized anchor across
+    // rotations until a real pan changes the restored position.
+    let saved: { image: Point; offset: Point; width: number; height: number; scale: Scale } | undefined
+    let restored: Point | undefined
     const remember = () => {
       if (resized()) return
+      if (restored && saved?.scale === applied.current && el.scrollLeft === restored.x && el.scrollTop === restored.y) return
+      restored = undefined
       const r = el.getBoundingClientRect()
-      center.current = anchorAt(el, { x: r.left + r.width / 2, y: r.top + r.height / 2 })?.image
+      const image = anchorAt(el, { x: r.left + r.width / 2, y: r.top + r.height / 2 })?.image
+      if (image) saved = {
+        image, offset: { x: el.scrollLeft, y: el.scrollTop },
+        width, height, scale: applied.current,
+      }
     }
     const observer = new ResizeObserver(() => {
       if (resized()) {
         reset()
         width = el.clientWidth
         height = el.clientHeight
-        if (center.current) restore(el, { image: center.current, viewport: { x: width / 2, y: height / 2 } })
+        if (saved && saved.scale === applied.current) {
+          if (width === saved.width && height === saved.height) {
+            position(el, saved.offset.x, saved.offset.y)
+          } else {
+            restore(el, { image: saved.image, viewport: { x: width / 2, y: height / 2 } })
+          }
+          restored = { x: el.scrollLeft, y: el.scrollTop }
+        }
       }
       remember()
     })

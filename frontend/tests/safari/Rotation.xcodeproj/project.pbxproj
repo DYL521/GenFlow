@@ -1,0 +1,14 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+A1 = {isa = PBXProject; buildConfigurationList = A2; compatibilityVersion = "Xcode 14.0"; mainGroup = A3; targets = (A4,); };
+A2 = {isa = XCConfigurationList; buildConfigurations = (A5,); defaultConfigurationName = Debug; };
+A5 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; }; };
+A3 = {isa = PBXGroup; children = (A6,A7,); sourceTree = "<group>"; };
+A6 = {isa = PBXFileReference; path = Rotation.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
+A7 = {isa = PBXFileReference; path = Rotation.xctest; explicitFileType = wrapper.cfbundle; sourceTree = BUILT_PRODUCTS_DIR; };
+A4 = {isa = PBXNativeTarget; buildConfigurationList = A8; buildPhases = (A9,); buildRules = (); dependencies = (); name = Rotation; productName = Rotation; productReference = A7; productType = "com.apple.product-type.bundle.ui-testing"; };
+A8 = {isa = XCConfigurationList; buildConfigurations = (AA,); defaultConfigurationName = Debug; };
+AA = {isa = XCBuildConfiguration; name = Debug; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.genflow.Rotation; PRODUCT_NAME = Rotation; TARGETED_DEVICE_FAMILY = 1; TEST_TARGET_NAME = ""; }; };
+A9 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB,); runOnlyForDeploymentPostprocessing = 0; };
+AB = {isa = PBXBuildFile; fileRef = A6; };
+}; rootObject = A1; }

@@ -693,3 +693,59 @@ test('figure panning stays inside both edges and preserves subpixel positions', 
   assert.equal(boundedOffset(120.375, 900, 390), 120.375)
   assert.equal(boundedOffset(10, 200, 390), 0)
 })
+
+test('rounded Safari offsets do not accumulate across rotations and a fresh pan replaces the anchor', () => {
+  let resize
+  const listeners = {}
+  const effects = []
+  const react = {
+    useRef: current => ({ current }),
+    useState: () => [4.2, () => {}],
+    useLayoutEffect: effect => effects.push(effect),
+  }
+  class ResizeObserver {
+    constructor(callback) { resize = callback }
+    observe() {}
+    disconnect() {}
+  }
+  const { useFigureZoom } = loader({ ResizeObserver }, { react })('app/(app)/projects/[id]/result/useFigureZoom.ts')
+  const { region } = useFigureZoom(0)
+  let x = 673, y = 449
+  const el = region.current = {
+    clientWidth: 402, clientHeight: 317,
+    get scrollWidth() { return Math.round(this.clientWidth * 4.2) },
+    get scrollHeight() { return Math.round(this.clientWidth * 2.94) },
+    get scrollLeft() { return x }, set scrollLeft(v) { x = Math.floor(v) },
+    get scrollTop() { return y }, set scrollTop(v) { y = Math.floor(v) },
+    getBoundingClientRect() { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight } },
+    querySelector: () => ({
+      naturalWidth: 1000, naturalHeight: 700,
+      getBoundingClientRect: () => ({ left: -x, top: -y, width: el.clientWidth * 4.2, height: el.clientWidth * 2.94 }),
+    }),
+    addEventListener(type, handler) { listeners[type] = handler },
+    removeEventListener() {},
+  }
+  const cleanups = effects.map(effect => effect())
+  const rotate = (width, height) => {
+    el.clientWidth = width
+    el.clientHeight = height
+    resize()
+    listeners.scroll()
+  }
+  resize()
+  for (let i = 0; i < 4; i++) {
+    rotate(750, 169)
+    rotate(402, 317)
+    assert.deepEqual([x, y], [673, 449])
+  }
+  rotate(750, 169)
+  x += 70
+  y += 30
+  listeners.scroll()
+  const moved = [x, y]
+  rotate(402, 317)
+  assert.ok(x > 673 && y > 449)
+  rotate(750, 169)
+  assert.deepEqual([x, y], moved)
+  cleanups.forEach(cleanup => cleanup?.())
+})
