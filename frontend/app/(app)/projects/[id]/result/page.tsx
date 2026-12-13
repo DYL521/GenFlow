@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { DesktopContents } from './DesktopContents'
 import { ReportAssistant } from './ReportAssistant'
 import { useParams } from 'next/navigation'
 import useSWR from 'swr'
@@ -129,6 +130,17 @@ export default function ResultPage() {
   }, [config.sections, config.enrichment, config.subtypes, lang, t])
   const sectionNum = (sectionId: string) => tocItems.find((item) => item.id === sectionId)?.num ?? ''
   const [activeSection, setActiveSection] = useState<string>(RUN_SECTION.id)
+  const [collapsed, setCollapsed] = useState(false)
+  const toggleContents = () => {
+    // Keep the visible block in place when wider figure grids reflow.
+    const section = document.getElementById(activeSection)
+    const anchor = Array.from(section?.children ?? []).find(el => el.getBoundingClientRect().bottom > 20) ?? section
+    const top = anchor?.getBoundingClientRect().top
+    setCollapsed(value => !value)
+    if (anchor && top != null) window.requestAnimationFrame(() => {
+      window.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: 'instant' })
+    })
+  }
   const [showBackTop, setShowBackTop] = useState(false)
   const [artifactType, setArtifactType] = useState<string>('all')
   const [artifactQuery, setArtifactQuery] = useState('')
@@ -315,6 +327,8 @@ export default function ResultPage() {
     if (!liveReport) throw new Error('Report is not ready')
     const liveToc = document.querySelector<HTMLElement>(`.${styles.toc}`)
     const toc = liveToc && snapshot.importNode(liveToc, true)
+    toc?.querySelectorAll('[data-toc-ui]').forEach(el => el.remove())
+    toc?.querySelectorAll('a[hidden]').forEach(el => el.removeAttribute('hidden'))
     const report = snapshot.importNode(liveReport, true)
     report.querySelectorAll<HTMLElement>('[data-export-table]').forEach(section => {
       const slot = snapshot.createElement('div')
@@ -439,7 +453,7 @@ export default function ResultPage() {
     <ProjectIdContext.Provider value={id}>
     <ReportNavContext.Provider value={{ sectionNum, t }}>
     <ChartCfgContext.Provider value={{ overrides: config.charts ?? {}, setOverride: (file, o) => setConfig((c) => ({ ...c, charts: { ...c.charts, [file]: o } })), palette: config.chartPalette ?? DEFAULT_PALETTE }}>
-    <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
+    <div className={styles.page} data-collapsed={collapsed} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
       <div className={styles.mobileToc}>
         <a href="#run-summary">{lang === 'zh' ? '查看摘要' : 'Summary'}</a>
         <select id="report-section-jump" aria-label={lang === 'zh' ? '报告目录' : 'Report contents'} value={activeSection === RUN_SECTION.id ? '' : activeSection} onChange={event => {
@@ -451,20 +465,8 @@ export default function ResultPage() {
           {tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.num} · {item.label}</option>)}
         </select>
       </div>
-      <aside className={styles.toc} aria-label={lang === 'zh' ? '报告目录' : 'Report contents'}>
-        <div className={styles.tocHead}>{t('res.toc')}</div>
-        {tocItems.map((item) => (
-          <a
-            key={item.id}
-            href={`#${item.id}`}
-            aria-current={activeSection === item.id ? 'location' : undefined}
-            className={`${styles.tocLink} ${item.depth === 2 ? styles.tocSubLink : ''} ${activeSection === item.id ? styles.active : ''}`}
-          >
-            <span className={styles.tocNum}>{item.num}</span>
-            {item.label}
-          </a>
-        ))}
-      </aside>
+      <DesktopContents items={tocItems} active={activeSection} title={t('res.toc')} zh={zh}
+        collapsed={collapsed} toggle={toggleContents} />
 
       <article
         className={styles.report}

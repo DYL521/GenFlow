@@ -749,3 +749,12 @@ test('rounded Safari offsets do not accumulate across rotations and a fresh pan 
   assert.deepEqual([x, y], moved)
   cleanups.forEach(cleanup => cleanup?.())
 })
+
+test('desktop contents search handles localized chapter labels and full-width numbers', () => {
+  const { matchesChapter } = loader()('app/(app)/projects/[id]/result/report-format.ts')
+  const item = { label: 'GO enrichment', num: '08.2' }
+  assert.ok(matchesChapter(item, ' ０８．２ go '))
+  assert.ok(matchesChapter({ label: '质量控制', num: '02' }, '质 控'))
+  assert.ok(matchesChapter(item, ''))
+  assert.equal(matchesChapter(item, '08.3 GO'), false)
+})
