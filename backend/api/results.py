@@ -583,10 +583,16 @@ async def build_project_summary(proj: Project) -> dict:
     cellchat_skipped = (base / "07_cellchat_skipped.json").exists()
     samples_by_group = {}
     cells_by_group = {}
+    incomplete_groups = set()
     for sample in (parse.get("samples") or {}).values():
         group = sample.get("group") or "Unknown"
         samples_by_group[group] = samples_by_group.get(group, 0) + 1
-        cells_by_group[group] = cells_by_group.get(group, 0) + int(sample.get("cells") or 0)
+        if sample.get("cells") in (None, ""):
+            incomplete_groups.add(group)
+        else:
+            cells_by_group[group] = cells_by_group.get(group, 0) + int(sample["cells"])
+    for group in incomplete_groups:
+        cells_by_group.pop(group, None)
 
     artifacts = []
     for c in proj.step_cache or []:
@@ -632,10 +638,16 @@ async def build_project_summary(proj: Project) -> dict:
     warnings_list.sort(key=lambda w: (severity_rank.get(w["severity"], 9), w["step"], w["code"]))
 
     override_stats = override.get("stats", {})
+    input_cells = parse.get("total_cells")
+    qc_cells = qc.get("stats", {}).get("cells_after")
+    reviewed_cells = override_stats.get("n_cells_now")
     payload = {
         "project_name": proj.name,
         "updated_at": aware_iso(proj.updated_at),
-        "total_cells": override_stats.get("n_cells_now") or qc.get("stats", {}).get("cells_after") or parse.get("total_cells"),
+        "input_cells": input_cells,
+        "qc_cells": qc_cells,
+        "reviewed_cells": reviewed_cells,
+        "total_cells": next((n for n in (reviewed_cells, qc_cells, input_cells) if n is not None), None),
         "samples": parse.get("n_samples"),
         "samples_by_group": samples_by_group,
         "cells_by_group": cells_by_group,

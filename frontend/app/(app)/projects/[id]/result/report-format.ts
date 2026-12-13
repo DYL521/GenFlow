@@ -158,6 +158,9 @@ export function escapeHtml(value: string) {
 export interface MethodsSummaryInput {
   samples?: number | null
   total_cells?: number | null
+  input_cells?: number | null
+  qc_cells?: number | null
+  reviewed_cells?: number | null
   retained_pct?: number | null
   clusters?: number | null
   cell_types?: number | null
@@ -165,6 +168,20 @@ export interface MethodsSummaryInput {
   lr_pairs?: number | null
   step_params?: Array<{ step: number; params?: Record<string, unknown>; source?: string }>
   gene_harmonization?: { harmonized?: boolean; n_symbols_remapped?: number; n_genes_common?: number } | null
+}
+
+export function cellSummary(summary: MethodsSummaryInput | undefined, lang: 'zh' | 'en') {
+  const zh = lang === 'zh'
+  const stages = [
+    { label: zh ? '输入细胞' : 'Input cells', count: summary?.input_cells },
+    { label: zh ? '质控后细胞' : 'After QC', count: summary?.qc_cells },
+    { label: zh ? '注释确认后细胞' : 'After review', count: summary?.reviewed_cells },
+  ]
+  const available = stages.filter(stage => stage.count != null)
+  const headline = available.at(-1) ?? {
+    label: zh ? '细胞数（摘要）' : 'Cells (summary)', count: summary?.total_cells,
+  }
+  return { stages, headline, hasStages: available.length > 0 }
 }
 
 // Only cite tools explicitly represented in the audited settings. A recorded
@@ -245,6 +262,10 @@ export function generateMaterialsMethods(summary: MethodsSummaryInput | undefine
     ? '方法核对清单（非定稿）。审计参数不能证明执行成功或已完成人工复核，引用前请核对运行记录。'
     : 'Methods checklist for review. Audited settings do not confirm execution or human review. Verify the run before citing.']
   const stats: string[] = []
+  const { stages, headline, hasStages } = cellSummary(summary, lang)
+  for (const { label, count } of hasStages ? stages : [headline]) {
+    if (count != null) stats.push(`${label} ${count.toLocaleString('en-US')}`)
+  }
   for (const [key, label] of [
     ['samples', zh ? '样本' : 'Samples'], ['total_cells', zh ? '细胞（摘要值）' : 'Cells (summary)'],
     ['clusters', zh ? '聚类' : 'Clusters'], ['cell_types', zh ? '细胞类型' : 'Cell types'],

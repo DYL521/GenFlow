@@ -29,6 +29,9 @@ export type RealSummary = {
   project_name?: string
   updated_at?: string
   total_cells?: number | null
+  input_cells?: number | null
+  qc_cells?: number | null
+  reviewed_cells?: number | null
   samples?: number | null
   retained_pct?: number | null
   samples_by_group?: Record<string, number>

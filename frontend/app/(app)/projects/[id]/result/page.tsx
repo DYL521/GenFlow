@@ -16,7 +16,7 @@ import { toastBus } from '@/lib/toast-bus'
 import { REPORT_STEPS } from '@/lib/report-sections'
 import { DEFAULT_PALETTE } from '@/lib/report-charts'
 import { KeyStat, RunCard, CoverMeta, MethodBox, StepParams, ReportFigure, DataTable, ProjectIdContext, ChartCfgContext, RealSummary, ReportNavContext, SubSection } from './report-blocks'
-import { captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, generateBibtexCitations } from './report-format'
+import { cellSummary, captionForTable, formatBytes, escapeHtml, generateMaterialsMethods, generateBibtexCitations } from './report-format'
 import { CellChatSection } from './sections/CellChatSection'
 import { DegEnrichmentSection } from './sections/DegEnrichmentSection'
 import { GeneExplorer } from '@/components/business/GeneExplorer'
@@ -56,8 +56,8 @@ export default function ResultPage() {
     id ? ['/project-assets', id] : null,
     () => getProjectAssets(id)
   )
+  const { stages, headline, hasStages } = cellSummary(realSummary, lang)
   const SUM = {
-    total_cells: realSummary?.total_cells ?? '—',
     samples:     realSummary?.samples ?? '—',
     retained_pct: realSummary?.retained_pct ?? '—',
     clusters:    realSummary?.clusters ?? '—',
@@ -190,7 +190,7 @@ export default function ResultPage() {
     const updateActive = () => {
       rafId = 0
       setShowBackTop(window.scrollY > 600)
-      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24
+      const atBottom = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24
       if (atBottom && tocItems.length > 0) {
         setActiveSection(tocItems[tocItems.length - 1].id)
         return
@@ -215,7 +215,7 @@ export default function ResultPage() {
       window.removeEventListener('scroll', scheduleUpdate)
       window.removeEventListener('resize', scheduleUpdate)
     }
-  }, [tocItems])
+  }, [tocItems, projectLoading])
 
   const reportName = config.reportTitle.trim() || project?.name || (lang === 'zh' ? '分析报告' : 'Analysis report')
   const projectUpdatedAt = project?.updated_at ? new Date(project.updated_at) : null
@@ -438,12 +438,15 @@ export default function ResultPage() {
     <ChartCfgContext.Provider value={{ overrides: config.charts ?? {}, setOverride: (file, o) => setConfig((c) => ({ ...c, charts: { ...c.charts, [file]: o } })), palette: config.chartPalette ?? DEFAULT_PALETTE }}>
     <div className={styles.page} style={themeStyle} data-theme={config.theme === 'inherit' ? undefined : config.theme}>
       <div className={styles.mobileToc}>
-        <label htmlFor="report-section-jump">{lang === 'zh' ? '报告目录' : 'Report contents'}</label>
-        <select id="report-section-jump" value={activeSection} onChange={event => {
+        <a href="#run-summary">{lang === 'zh' ? '查看摘要' : 'Summary'}</a>
+        <select id="report-section-jump" aria-label={lang === 'zh' ? '报告目录' : 'Report contents'} value={activeSection === RUN_SECTION.id ? '' : activeSection} onChange={event => {
           const section = document.getElementById(event.target.value)
           section?.scrollIntoView({ behavior: 'instant', block: 'start' })
           setActiveSection(event.target.value)
-        }}>{tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.label}</option>)}</select>
+        }}>
+          <option value="" disabled>{lang === 'zh' ? '跳至报告章节' : 'Jump to section'}</option>
+          {tocItems.map(item => <option key={item.id} value={item.id}>{item.depth === 2 ? '　' : ''}{item.label}</option>)}
+        </select>
       </div>
       <aside className={styles.toc} aria-label={lang === 'zh' ? '报告目录' : 'Report contents'}>
         <div className={styles.tocHead}>{t('res.toc')}</div>
@@ -501,20 +504,19 @@ export default function ResultPage() {
           </div>
           <div className={styles.coverMetaGrid}>
             <CoverMeta label={lang === 'zh' ? '样本' : 'Samples'} value={String(SUM.samples ?? '—')} />
-            <CoverMeta label={lang === 'zh' ? '细胞数（摘要）' : 'Cells (summary)'} value={SUM.total_cells.toLocaleString()} />
+            <CoverMeta label={headline.label} value={headline.count?.toLocaleString() ?? '—'} />
             <CoverMeta label={lang === 'zh' ? '聚类' : 'Clusters'} value={String(SUM.clusters)} />
             <CoverMeta label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={String(SUM.cell_types)} />
           </div>
-          <p className={styles.coverDeck}>
-            {lang === 'zh'
-              ? `分组设计：${comparisonLabel}。摘要记录了 ${SUM.cell_types} 种细胞类型、${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路或基因集记录。${SUM.cellchat_skipped ? '细胞通讯步骤已跳过。' : ''}`
-              : `Study design: ${comparisonLabel}. Summary counts: ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records and ${SUM.significant_pathways} pathway or gene-set records.${SUM.cellchat_skipped ? ' Cell communication was skipped.' : ''}`}
-          </p>
-          <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <div className={styles.coverByline}>
             <span>{lang === 'zh' ? '项目更新' : 'Project updated'} {reportDate}</span>
             <span>{lang === 'zh' ? '耗时' : 'Duration'} {SUM.duration}</span>
-            <span>QC {retention}</span>
+            <span>{lang === 'zh' ? '质控保留率' : 'QC retention'} {retention}</span>
+            <span>{project?.annotation_confirmed === true
+              ? (lang === 'zh' ? '注释已确认' : 'Annotation confirmed')
+              : project?.annotation_confirmed === false
+                ? (lang === 'zh' ? '注释未确认' : 'Annotation unconfirmed')
+                : (lang === 'zh' ? '注释状态未知' : 'Review status unknown')}</span>
             {realSummary?.gene_harmonization?.harmonized && (
               <span>
                 {lang === 'zh'
@@ -524,102 +526,126 @@ export default function ResultPage() {
             )}
           </div>
           <div className={styles.actions}>
-            <Button leading={<Sliders size={14} />} onClick={() => setOpenCustomize(true)}>
-              {t('res.customize')}
-            </Button>
-            {/* Back to the pipeline view — the only place single-step re-runs live.
-                Completed projects land here on /result with no other way to reach
-                /progress, so users can't re-run a step (e.g. re-annotate). */}
-            <Button
-              variant="outline"
-              leading={<Workflow size={14} />}
-              href={`/projects/${id}/progress`}
-            >
-              {lang === 'zh' ? '流程 / 重新运行' : 'Pipeline / Re-run'}
-            </Button>
-            <Button
-              variant="outline"
-              leading={<Link2 size={14} />}
-              onClick={() => setOpenShare(true)}
-            >
-              {lang === 'zh' ? '分享审稿链接' : 'Share review link'}
-            </Button>
-            {assets?.has_h5ad && (
-              <Button
-                variant="outline"
-                leading={<Download size={14} />}
-                onClick={async () => {
-                  try {
-                    const token = localStorage.getItem('token') || ''
-                    const res = await fetch(`/api/projects/${id}/export/h5ad`, {
-                      headers: token ? { Authorization: `Bearer ${token}` } : {},
-                    })
-                    if (!res.ok) throw new Error('Download failed')
-                    const blob = await res.blob()
-                    const url = URL.createObjectURL(blob)
-                    const a = document.createElement('a')
-                    a.href = url
-                    a.download = `${reportName || id}_annotated.h5ad`
-                    a.click()
-                    URL.revokeObjectURL(url)
-                  } catch {
-                    toastBus.emit({ type: 'error', message: lang === 'zh' ? '下载 .h5ad 失败' : 'Failed to download .h5ad' })
-                  }
-                }}
-              >
-                {lang === 'zh' ? '导出 .h5ad' : 'Export .h5ad'}
-              </Button>
-            )}
+            <Button href="#run-summary">{lang === 'zh' ? '查看执行摘要' : 'View summary'}</Button>
             <Button
               variant="outline"
               leading={<Download size={14} />}
               onClick={downloadResultBundle}
               loading={downloadingBundle}
             >
-              {lang === 'zh' ? '下载离线报告与完整表格' : 'Download offline report & full tables'}
+              {lang === 'zh' ? '下载报告与表格' : 'Download report & tables'}
             </Button>
-            <Button
-              variant="outline"
-              leading={<Printer size={14} />}
-              onClick={handlePrintReport}
-              loading={preparingPrint}
-            >
-              {lang === 'zh' ? '打印 / 另存为 PDF' : 'Print / save as PDF'}
-            </Button>
+            <details className={styles.moreActions}>
+              <summary>{lang === 'zh' ? '更多操作' : 'More actions'}</summary>
+              <div className={styles.actionList}>
+                <Button variant="outline" leading={<Sliders size={14} />} onClick={() => setOpenCustomize(true)}>
+                  {t('res.customize')}
+                </Button>
+                {/* Back to the pipeline view — the only place single-step re-runs live.
+                    Completed projects land here on /result with no other way to reach
+                    /progress, so users can't re-run a step (e.g. re-annotate). */}
+                <Button
+                  variant="outline"
+                  leading={<Workflow size={14} />}
+                  href={`/projects/${id}/progress`}
+                >
+                  {lang === 'zh' ? '流程 / 重新运行' : 'Pipeline / Re-run'}
+                </Button>
+                <Button
+                  variant="outline"
+                  leading={<Link2 size={14} />}
+                  onClick={() => setOpenShare(true)}
+                >
+                  {lang === 'zh' ? '分享审稿链接' : 'Share review link'}
+                </Button>
+                {assets?.has_h5ad && (
+                  <Button
+                    variant="outline"
+                    leading={<Download size={14} />}
+                    onClick={async () => {
+                      try {
+                        const token = localStorage.getItem('token') || ''
+                        const res = await fetch(`/api/projects/${id}/export/h5ad`, {
+                          headers: token ? { Authorization: `Bearer ${token}` } : {},
+                        })
+                        if (!res.ok) throw new Error('Download failed')
+                        const blob = await res.blob()
+                        const url = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = `${reportName || id}_annotated.h5ad`
+                        a.click()
+                        URL.revokeObjectURL(url)
+                      } catch {
+                        toastBus.emit({ type: 'error', message: lang === 'zh' ? '下载 .h5ad 失败' : 'Failed to download .h5ad' })
+                      }
+                    }}
+                  >
+                    {lang === 'zh' ? '导出 .h5ad' : 'Export .h5ad'}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  leading={<Printer size={14} />}
+                  onClick={handlePrintReport}
+                  loading={preparingPrint}
+                >
+                  {lang === 'zh' ? '打印 / 另存为 PDF' : 'Print / save as PDF'}
+                </Button>
+              </div>
+            </details>
           </div>
-          {config.showCoverFigure && (
-            <div className={styles.coverViz}>
-              <ReportFigure src={FIGS.umap} alt="Cell type UMAP" caption={lang === 'zh' ? '细胞类型总览 · UMAP' : 'Cell-type overview · UMAP'} height={380} />
-            </div>
-          )}
         </header>
 
-        <section id="run-summary" className={`${styles.section} ${styles.summaryPanel}`}>
+        <section id="run-summary" tabIndex={-1} className={`${styles.section} ${styles.summaryPanel}`}>
           <div>
             <div className={styles.sectionNum}>§ 00 · Executive Summary</div>
             <h2 className={styles.sectionH}>00 · {lang === 'zh' ? '执行摘要' : 'Executive summary'}</h2>
           </div>
-          <div className={styles.runSummary}>
-            <RunCard label={lang === 'zh' ? '细胞数（摘要）' : 'Cells (summary)'} value={SUM.total_cells.toLocaleString()} note={`${lang === 'zh' ? '保留率' : 'Retention'} ${retention}`} primary />
-            <RunCard label={lang === 'zh' ? '样本数量' : 'Samples'} value={`${SUM.samples ?? '—'}`} note={comparisonLabel} />
-            <RunCard label={lang === 'zh' ? '细胞类型' : 'Cell types'} value={`${SUM.cell_types}`} note={`${SUM.clusters} ${lang === 'zh' ? '聚类' : 'clusters'}`} />
-            <RunCard label={lang === 'zh' ? '运行耗时' : 'Runtime'} value={SUM.duration || '—'} note={`${lang === 'zh' ? '项目更新' : 'Project updated'} · ${reportDate}`} />
-          </div>
+          {hasStages ? (
+            <div className={styles.runSummary}>
+              {stages.map(({ label, count }, index) => (
+                <RunCard key={label} label={label} value={count?.toLocaleString() ?? '—'}
+                  note={count == null ? (lang === 'zh' ? '未记录' : 'Not recorded') : [
+                    lang === 'zh' ? '输入解析' : 'Input record',
+                    `${lang === 'zh' ? '质控保留率' : 'QC retention'} ${retention}`,
+                    lang === 'zh' ? '注释确认记录' : 'Review record',
+                  ][index]}
+                  primary={index === 1 && count != null} />
+              ))}
+            </div>
+          ) : (
+            <p className={styles.reportNotice}>{lang === 'zh'
+              ? '本报告缺少分阶段计数，无法核实摘要细胞数所属阶段。'
+              : 'Stage counts are unavailable. The stage of the summary cell count cannot be verified.'}</p>
+          )}
+          <p className={styles.coverDeck}>
+            {lang === 'zh'
+              ? `分组设计：${comparisonLabel}。摘要记录了 ${SUM.cell_types} 种细胞类型、${SUM.total_degs.toLocaleString()} 条差异表达记录和 ${SUM.significant_pathways} 条通路或基因集记录。${SUM.cellchat_skipped ? '细胞通讯步骤已跳过。' : ''}`
+              : `Study design: ${comparisonLabel}. Summary counts: ${SUM.cell_types} cell types, ${SUM.total_degs.toLocaleString()} differential-expression records and ${SUM.significant_pathways} pathway or gene-set records.${SUM.cellchat_skipped ? ' Cell communication was skipped.' : ''}`}
+          </p>
+          <ReportAssistant key={[id, lang, project?.current_run_id, project?.updated_at].join(':')} id={id} zh={lang === 'zh'} />
           <details className={styles.timing}>
             <summary><ChevronRight size={14} />{lang === 'zh' ? '步骤运行时间' : 'Step runtime'}</summary>
+            {!timings.length && <p>{lang === 'zh' ? '未记录步骤耗时' : 'Step times unavailable'}</p>}
             <table className={styles.timingTable}>
               <tbody>
                 {timings.map((row) => (
                   <tr key={row.step}>
                     <td className={styles.timingNum}>{String(row.step).padStart(2, '0')}</td>
                     <td>{row.name}</td>
-                    <td className={styles.timingBar}><i style={{ width: `${Math.max(12, Math.min(100, ((row.duration_sec ?? 0) / maxTimingSec) * 100))}%` }} /></td>
-                    <td className={styles.timingDur}>{row.duration_human || `${Math.round(row.duration_sec ?? 0)}s`}</td>
+                    <td className={styles.timingBar}><i style={{ width: `${Math.max(0, Math.min(100, ((row.duration_sec ?? 0) / maxTimingSec) * 100))}%` }} /></td>
+                    <td className={styles.timingDur}>{row.duration_sec == null ? (row.duration_human || '—') : `${row.duration_sec}s`}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </details>
+          {config.showCoverFigure && (
+            <div className={styles.coverViz}>
+              <ReportFigure src={FIGS.umap} alt="Cell type UMAP" caption={lang === 'zh' ? '细胞类型总览 · UMAP' : 'Cell-type overview · UMAP'} height={380} />
+            </div>
+          )}
         </section>
 
         {isOn('step1') && (
@@ -631,7 +657,7 @@ export default function ResultPage() {
             </div>
             <div className={styles.keyStats}>
               <KeyStat value={`${SUM.samples ?? '—'}`} label={lang === 'zh' ? '样本数' : 'Samples'} />
-              <KeyStat value={`${SUM.total_cells.toLocaleString()}`} label={lang === 'zh' ? '总细胞数' : 'Total cells'} />
+              <KeyStat value={realSummary?.input_cells?.toLocaleString() ?? '—'} label={stages[0].label} />
               <KeyStat value={`${groupNames.length || '—'}`} label={lang === 'zh' ? '分组数' : 'Groups'} />
               <KeyStat value={comparisonLabel} label={lang === 'zh' ? '分组设计' : 'Study groups'} />
             </div>
@@ -646,9 +672,9 @@ export default function ResultPage() {
             <MethodBox
               title={lang === 'zh' ? '质控策略' : 'QC strategy'}
               desc={lang === 'zh'
-                ? `基于 nFeature、nCount、线粒体比例和双细胞评分过滤低质量细胞。质控后保留 ${SUM.total_cells.toLocaleString()} 个细胞（保留率 ${retention}）。`
-                : `Low-quality cells were filtered by nFeature, nCount, mitochondrial percentage, and doublet scores. ${SUM.total_cells.toLocaleString()} cells retained (${retention} retention).`}
-              meta="Seurat · DoubletFinder / Scrublet · mt% filter"
+                ? `质控后细胞数：${realSummary?.qc_cells?.toLocaleString() ?? '—'}。质控保留率：${retention}。`
+                : `Cells after QC: ${realSummary?.qc_cells?.toLocaleString() ?? '—'}. QC retention: ${retention}.`}
+              meta={lang === 'zh' ? '来源：步骤 2 质控记录' : 'Source: step 2 QC record'}
               params={<StepParams step={2} summary={realSummary} lang={lang} />}
             />
             <div id="step2-figures" className={styles.figureGrid2}>

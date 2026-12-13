@@ -142,3 +142,34 @@ def test_gene_query_supports_expression_matrix_and_marker_fallback(tmp_path):
     assert res2["cell_types"] == ["EC"]
     assert res2["groups"] == ["control", "disease"]
     assert len(res2["records"]) == 2
+
+
+@pytest.mark.parametrize(
+    "raw,after_qc,reviewed,expected",
+    [(None, None, None, None), (120, None, None, 120), (120, 0, None, 0),
+     (120, 90, 0, 0), (120, 90, 80, 80)],
+)
+def test_report_cell_stages_preserve_missing_and_zero(tmp_path, monkeypatch, raw, after_qc, reviewed, expected):
+    import asyncio
+
+    pid = tmp_path.name
+    base = tmp_path / "projects" / pid / "results"
+    base.mkdir(parents=True)
+    (base / "parse_stats.json").write_text(json.dumps({
+        "total_cells": raw,
+        "samples": {"a": {"group": "A", "cells": 0}, "b": {"group": "B"}, "c": {"group": "B", "cells": 12}},
+    }))
+    (base / "step_02_audit.json").write_text(json.dumps({"stats": {"cells_after": after_qc}}))
+    (base / "step_00_audit.json").write_text(json.dumps({"stats": {"n_cells_now": reviewed}}))
+    monkeypatch.setattr(results_api.settings, "local_storage_root", str(tmp_path))
+    monkeypatch.setattr(results_api.settings, "oss_access_key_id", "")
+    project = SimpleNamespace(id=pid, name="Fixture", updated_at=datetime.now(timezone.utc),
+                              annotation_confirmed=True, step_cache=[])
+    result = ProjectSummaryOut(**asyncio.run(results_api.build_project_summary(project)))
+    assert (result.input_cells, result.qc_cells, result.reviewed_cells) == (raw, after_qc, reviewed)
+    assert result.total_cells == expected
+    assert result.cells_by_group == {"A": 0}
+    project.annotation_confirmed = False
+    unconfirmed = asyncio.run(results_api.build_project_summary(project))
+    assert unconfirmed["reviewed_cells"] is None
+    assert unconfirmed["total_cells"] == (after_qc if after_qc is not None else raw)
