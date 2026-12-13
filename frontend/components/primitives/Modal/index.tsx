@@ -13,9 +13,10 @@ interface Props {
   footer?: ReactNode
   children: ReactNode
   closeOnOverlay?: boolean
+  mobileFullscreen?: boolean
 }
 
-export function Modal({ open, onClose, title, size = 'md', footer, children, closeOnOverlay = true }: Props) {
+export function Modal({ open, onClose, title, size = 'md', footer, children, mobileFullscreen = false, closeOnOverlay = true }: Props) {
   const dialogRef = useDialogFocus(open, onClose)
   const titleId = useId()
 
@@ -24,6 +25,7 @@ export function Modal({ open, onClose, title, size = 'md', footer, children, clo
   return createPortal(
     <div
       className={styles.overlay}
+      data-fullscreen={mobileFullscreen || undefined}
       onClick={(e) => {
         if (closeOnOverlay && e.target === e.currentTarget) onClose()
       }}
