@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { Download, Eye, FileSpreadsheet, ShieldCheck } from 'lucide-react'
+import { Download, Eye, FileSpreadsheet, ClipboardList } from 'lucide-react'
 import { generateMaterialsMethods, captionForTable, formatCell } from '@/app/(app)/projects/[id]/result/report-format'
 
 type SharedSummaryResp = {
@@ -109,13 +109,13 @@ export default function SharedReviewPage() {
           background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.28)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13 }}>
           <Eye size={15} />
           <strong>{zh ? 'GenFlow 只读审稿视图' : 'GenFlow Read-Only Review View'}</strong>
           <span>· {data.share_label}</span>
-          <span style={{ color: 'var(--ink-mid)' }}>({zh ? '有效期至' : 'Expires'} {data.expires_at.slice(0, 10)})</span>
+          <span style={{ color: 'var(--ink-mid)' }}>{zh ? '有效期至' : 'Expires'} {data.expires_at.slice(0, 10)}</span>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
             onClick={() => setLang(zh ? 'en' : 'zh')}
@@ -154,7 +154,7 @@ export default function SharedReviewPage() {
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 28 }}>
         {[
           { k: zh ? '样本数' : 'Samples', v: s.samples ?? '—' },
-          { k: zh ? '质控后细胞数' : 'Cells retained', v: s.total_cells != null ? s.total_cells.toLocaleString() : '—' },
+          { k: zh ? '细胞数（摘要）' : 'Cells (summary)', v: s.total_cells != null ? s.total_cells.toLocaleString() : '—' },
           { k: zh ? '留存率' : 'Retention', v: s.retained_pct != null ? `${s.retained_pct.toFixed(1)}%` : '—' },
           { k: zh ? '聚类 / 细胞类型' : 'Clusters / Types', v: `${s.clusters ?? '—'} / ${s.cell_types ?? '—'}` },
           { k: zh ? '差异基因记录' : 'DEG records', v: s.total_degs != null ? s.total_degs.toLocaleString() : '—' },
@@ -169,8 +169,8 @@ export default function SharedReviewPage() {
       {methodsText && (
         <section style={{ marginBottom: 28, padding: 16, borderRadius: 10, border: '1px solid var(--border)' }}>
           <h2 style={{ fontSize: 16, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={16} />
-            {zh ? '方法学摘要（Materials & Methods）' : 'Materials & Methods (Audit-Backed)'}
+            <ClipboardList size={16} />
+            {zh ? '方法与证据核对' : 'Methods and evidence review'}
           </h2>
           <p style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.7, margin: 0 }}>{methodsText}</p>
         </section>
