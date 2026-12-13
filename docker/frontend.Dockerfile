@@ -2,7 +2,7 @@
 #   docker build -f docker/frontend.Dockerfile -t genflow-frontend:latest .
 
 # Stage 1: deps
-FROM node:20-slim AS deps
+FROM node:26-slim AS deps
 WORKDIR /app
 ARG NPM_REGISTRY=""
 COPY frontend/package.json frontend/package-lock.json* ./
@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.npm \
  && npm ci
 
 # Stage 2: build
-FROM node:20-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY frontend/ .
@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/app/.next/cache \
     npm run build
 
 # Stage 3: runner
-FROM node:20-slim AS runner
+FROM node:26-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
