@@ -64,3 +64,10 @@
 .v_danger:hover:not(:disabled) { background: var(--stain-rose); color: var(--primary-ink); }
 
 .full { width: 100%; }
+
+@media screen and (min-width: 1024px) {
+  .btn { border-radius: var(--control-radius); }
+  .s_md { min-height: var(--control-height); height: auto; font-size: .875rem; line-height: 1.4; padding-block: 8px; }
+  .s_sm { min-height: 32px; height: auto; line-height: 1.4; }
+  .btn:focus-visible { outline: var(--focus-outline); outline-offset: 2px; box-shadow: none; }
+}

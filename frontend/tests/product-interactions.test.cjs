@@ -758,3 +758,27 @@ test('desktop contents search handles localized chapter labels and full-width nu
   assert.ok(matchesChapter(item, ''))
   assert.equal(matchesChapter(item, '08.3 GO'), false)
 })
+
+test('comparison uses distinct chapter figures first and never invents a cross-chapter match', () => {
+  const { comparisonSet } = loader()('app/(app)/projects/[id]/result/FigureComparison.tsx')
+  const a = { src: 'a' }, b = { src: 'b' }, c = { src: 'c' }
+  const result = comparisonSet(a, [a, b], [c, a, b])
+  assert.deepEqual([...result.items], [a, b, c])
+  assert.equal(result.items[result.initial[1]], b)
+  assert.equal(comparisonSet(b, [a, b], [c]).initial[1], 1)
+  assert.equal(comparisonSet(c, [c], [a, b, c]).initial[1], -1)
+})
+
+test('pipeline groups keep skips, incomplete tasks, stale results and failures distinct', () => {
+  const { visibleStepStatus, VISIBLE_STEPS } = loader()('lib/pipeline-steps.ts')
+  const status = (...states) => visibleStepStatus(VISIBLE_STEPS[8],
+    Object.fromEntries(states.map((value, i) => [9 + i, { status: value }])))
+  assert.equal(status('done', 'done', 'done'), 'done')
+  assert.equal(status('done', 'skipped', 'done'), 'withSkips')
+  assert.equal(status('skipped', 'skipped', 'skipped'), 'skipped')
+  assert.equal(status('done'), 'partial')
+  assert.equal(status('done', 'stale', 'done'), 'stale')
+  assert.equal(status('cancelled', 'pending'), 'cancelled')
+  assert.equal(status('running', 'failed'), 'failed')
+  assert.equal(status('running', 'pending'), 'running')
+})

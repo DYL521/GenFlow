@@ -480,3 +480,11 @@
   .page .actions > * { font-size: .875rem; border-radius: 9px; }
   .page .moreActions:not([open]) { margin-inline-start: auto; }
 }
+
+.compareButton { display: none; }
+@media screen and (min-width: 1024px) {
+  .figureActions { align-items: center; gap: 6px 10px; }
+  .compareButton { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; min-height: 44px; font-size: .875rem; border: 1px solid var(--border-strong); border-radius: var(--control-radius); color: var(--ink); background: var(--surface); }
+  .compareButton:hover { color: var(--primary); border-color: currentColor; }
+  .figureSources { flex-basis: 100%; padding-inline: 4px; }
+}

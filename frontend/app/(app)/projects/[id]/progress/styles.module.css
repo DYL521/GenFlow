@@ -43,7 +43,7 @@
 .card {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   padding: var(--s-5);
   box-shadow: var(--shadow-1);
 }
@@ -200,3 +200,13 @@
   .head { grid-template-columns: 1fr; }
   .actions { justify-content: flex-start; }
 }
+
+@media screen and (min-width: 1024px) {
+  .page { gap: 20px; }
+  .card { border-color: var(--border); }
+  .cardHead { background: var(--surface-2); border-radius: var(--panel-radius) var(--panel-radius) 0 0; }
+  .eyebrow { font: 600 .8125rem var(--ff-sans); letter-spacing: .02em; color: var(--ink-mid); }
+  .stepName { font: 650 1.25rem/1.4 var(--ff-sans); }
+  .stepDesc { font-size: .875rem; line-height: 1.65; }
+}
+.subStepButton[aria-pressed=true] { background: var(--primary-soft); color: var(--primary); }

@@ -1,91 +1,59 @@
 'use client'
-import { Check } from 'lucide-react'
+import { Check, LocateFixed } from 'lucide-react'
 import { useLang } from '@/lib/i18n'
-import { VISIBLE_STEPS, PHASES, type Phase, visibleStepStatus, visibleStepProgress } from '@/lib/pipeline-steps'
+import { VISIBLE_STEPS, PHASES, TRACK_LABELS, type Phase, visibleStepStatus, visibleStepProgress } from '@/lib/pipeline-steps'
 import type { StepEvent } from '@/lib/useProgress'
+import { Button } from '@/components/primitives/Button'
 import styles from './styles.module.css'
 
 interface Props {
   stepEvents: Record<number, StepEvent>
-  activeStep?: number
-  onSelect?: (step: number) => void
+  activeStep: number
+  onSelect: (step: number) => void
+  followRunning: boolean
+  onFollow: () => void
 }
 
-export function PipelineTrack({ stepEvents, activeStep, onSelect }: Props) {
-  const { lang } = useLang()
-  return (
-    <div className={styles.wrap}>
-      <div className={styles.header}>
-        <span className={styles.eyebrow}>{lang === 'zh' ? '流水线' : 'Pipeline'}</span>
-        <span className={styles.spacer} />
-        <div className={styles.legend}>
-          {(Object.entries(PHASES) as [Phase, (typeof PHASES)[Phase]][]).map(([k, v]) => (
-            <span key={k} className={styles.legendItem}>
-              <span className={styles.legendDot} style={{ background: `var(--stain-${v.color})` }} />
-              {v.label[lang]}
-            </span>
-          ))}
-        </div>
-      </div>
+const phases = (Object.keys(PHASES) as Phase[]).map(key => ({
+  ...PHASES[key], key, steps: VISIBLE_STEPS.filter(step => step.phase === key),
+}))
 
+export function PipelineTrack({ stepEvents, activeStep, onSelect, followRunning, onFollow }: Props) {
+  const { lang } = useLang()
+  const zh = lang === 'zh'
+  return (
+    <div>
+      <div className={styles.header}>
+        <h2>{zh ? '分析流程' : 'Analysis pipeline'}</h2>
+        <Button variant="ghost" leading={<LocateFixed size={16} />} onClick={onFollow} aria-pressed={followRunning}>
+          {zh ? (followRunning ? '已跟随当前步骤' : '跟随当前步骤') : (followRunning ? 'Following active step' : 'Follow active step')}
+        </Button>
+      </div>
       <div className={styles.scroll}>
-        <div
-          className={styles.track}
-          role="list"
-          style={{ '--visible-steps': VISIBLE_STEPS.length } as React.CSSProperties}
-        >
-          {VISIBLE_STEPS.map((step, idx) => {
-            const status = visibleStepStatus(step, stepEvents)
-            const phase = PHASES[step.phase]
-            const isActive = activeStep === step.displayNum
-            const pct = status === 'running' ? visibleStepProgress(step, stepEvents) : null
-            return (
-              <button
-                key={step.id}
-                type="button"
-                role="listitem"
-                className={`${styles.node} ${isActive ? styles.active : ''}`}
-                onClick={() => onSelect?.(step.displayNum)}
-                aria-label={step.name[lang]}
-              >
-                {idx < VISIBLE_STEPS.length - 1 && (
-                  <span
-                    className={styles.connector}
-                    style={{ background: status === 'done' ? 'var(--stain-jade)' : 'var(--hairline)' }}
-                  />
-                )}
-                <span
-                  className={`${styles.dot} ${styles[status]}`}
-                  style={
-                    status === 'running'
-                      ? {
-                          background: `var(--stain-${phase.color})`,
-                          borderColor: `var(--stain-${phase.color})`,
-                          boxShadow: `0 0 0 4px var(--stain-${phase.color}-soft)`,
-                        }
-                      : undefined
-                  }
-                >
-                  {status === 'done' ? (
-                    <Check size={14} color="#fff" />
-                  ) : (
-                    String(step.displayNum).padStart(2, '0')
-                  )}
-                </span>
-                <span
-                  className={styles.label}
-                  style={
-                    status === 'running'
-                      ? { color: `var(--stain-${phase.color})`, fontWeight: 700 }
-                      : undefined
-                  }
-                >
-                  {step.name[lang]}
-                </span>
-                {pct !== null && pct > 0 && <span className={styles.pct}>{pct}%</span>}
-              </button>
-            )
-          })}
+        <div className={styles.track} style={{ '--count': VISIBLE_STEPS.length } as React.CSSProperties}>
+          {phases.map(phase => (
+            <div key={phase.key} role="group" aria-label={phase.label[lang]} className={styles.phase}
+              style={{ gridColumn: 'span ' + phase.steps.length, '--phase': 'var(--stain-' + phase.color + ')' } as React.CSSProperties}>
+              <div className={styles.phaseName}>{phase.label[lang]}</div>
+              <div className={styles.steps}>
+                {phase.steps.map(step => {
+                  const status = visibleStepStatus(step, stepEvents)
+                  const pct = status === 'running' ? visibleStepProgress(step, stepEvents) : null
+                  return (
+                    <button key={step.id} type="button" className={styles.node} aria-pressed={activeStep === step.displayNum}
+                      data-status={status} onClick={() => onSelect(step.displayNum)}>
+                      <span className={styles.number}>{String(step.displayNum).padStart(2, '0')}</span>
+                      <span className={styles.label}>{step.name[lang]}</span>
+                      <span className={styles.status}>
+                        {status === 'done' && <Check size={13} aria-hidden />}
+                        {TRACK_LABELS[status][lang]}{pct !== null && pct > 0 ? ' ' + pct + '%' : ''}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

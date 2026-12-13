@@ -278,6 +278,9 @@ button { font: inherit; cursor: pointer; }
 :root {
   --ocean: radial-gradient(ellipse at 95% 0%, #126962, transparent 62%), linear-gradient(115deg, #10283c, #0c414a);
   --panel-radius: 16px;
+  --control-radius: 9px;
+  --control-height: 40px;
+  --focus-outline: 2px solid var(--primary);
 }
 :root:not([data-theme="dark"]), [data-theme="light"] {
   --bg: #f1f6f7;
@@ -296,4 +299,12 @@ button { font: inherit; cursor: pointer; }
 .workspace :is(input,textarea,select):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (max-width: 600px) {
   .workspace :is(input,textarea,select):focus { font-size: 16px; }
+}
+
+@media screen and (min-width: 1024px) {
+  .workspace :where(button, a, summary, [tabindex="0"]):focus-visible,
+  [role="dialog"] :where(button, select, [tabindex="0"]):focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+  }
 }
