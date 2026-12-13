@@ -333,7 +333,7 @@
 }
 
 .gestureHint { display: none; }
-.zoomBody[data-swipe=true] { touch-action: pan-y pinch-zoom; }
+.zoomBody[data-swipe=true] { touch-action: pan-y; }
 @media screen and (max-width: 600px) {
   .mobileToc { border-radius: 12px; box-shadow: 0 4px 14px rgb(8 38 46 / .07); padding: 6px; }
   .mobileToc select { font-size: .875rem; font-weight: 550; border: none; border-radius: 8px; }
@@ -389,4 +389,43 @@
   .readerLayout .readerNav span { color: var(--ink); font-variant-numeric: tabular-nums; }
   .readerFooter .zoomTools { width: 100%; }
   .readerFooter button { flex: 1 1 auto; }
+}
+
+.readerNotes { display: contents; }
+.zoomBody { overflow-anchor: none; touch-action: pan-x pan-y; }
+.zoomBody > div { margin-inline: auto; min-height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.zoomBody img { user-select: none; -webkit-touch-callout: none; }
+.gestureHint strong { font-variant-numeric: tabular-nums; color: var(--primary); }
+@media screen and (max-width: 600px) {
+  .readerLayout .zoomBody {
+    background: var(--surface-2);
+    height: clamp(220px, 44dvh, 440px);
+    flex: none;
+    overscroll-behavior: contain;
+  }
+  .readerLayout .zoomBody[data-fit=true] img { max-height: clamp(220px, 44dvh, 440px); }
+}
+@media screen and (orientation: landscape) and (max-height: 500px) {
+  .readerLayout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(184px, 25vw, 240px);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    height: 100%;
+    min-height: 240px;
+  }
+  .readerLayout .zoomBody {
+    grid-area: 1 / 1 / -1 / 2;
+    min-width: 0;
+    height: 100%;
+    max-height: none;
+    container-type: size;
+    overscroll-behavior: contain;
+  }
+  .readerLayout .zoomBody[data-fit=true] img { max-height: 100cqh; }
+  .readerLayout .readerBar .zoomTools { grid-area: 1 / 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .readerLayout .gestureHint { grid-area: 2 / 2; padding: 6px; font-size: .75rem; }
+  .readerLayout .readerNotes { grid-area: 3 / 2; display: block; overflow: auto; overscroll-behavior: contain; }
+  .readerNotes .caption { padding: 10px; font-size: .875rem; }
+  .readerNotes .readerFooter { padding: 0 10px 10px; }
+  .readerLayout .readerNav { grid-area: 4 / 2; position: static; padding: 6px 8px; }
 }
